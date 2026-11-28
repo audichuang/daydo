@@ -9,6 +9,7 @@ struct ComposerSheet: View {
     @Environment(\.accent) private var accent
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isRegularWindow) private var isRegularWindow
+    @Environment(\.inlineTaskDetailAvailable) private var inlineTaskDetailAvailable
     var request: ComposeRequest
 
     @State private var title = ""
@@ -252,7 +253,7 @@ struct ComposerSheet: View {
             if openDetail {
                 dismiss()
                 try? await Task.sleep(for: .milliseconds(350))
-                model.openTask(t.id, inlineAvailable: isRegularWindow)
+                model.openTask(t.id, inlineAvailable: inlineTaskDetailAvailable)
             } else {
                 // Keep the composer open for the next task, like a quick-capture bar.
                 if title == snapTitle { title = "" }

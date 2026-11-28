@@ -130,4 +130,5 @@ ticktick/*.jpg（使用者 iPad mini 真機截圖）、daydo-now/、audit-agy.md
 
 | 票 | 狀態 | commit |
 |---|---|---|
-| T1 | 進行中 | |
+| T1 | 完成（TestFlight build 33）。偏離：審查 4 輪＋1 次限定複查；額外統一了「下一個行程」主事件、拖曳新增預覽、日期面板時間區塊的配色 | 211bd64..931eee7、b677e99 |
+| T2 | 進行中 | |

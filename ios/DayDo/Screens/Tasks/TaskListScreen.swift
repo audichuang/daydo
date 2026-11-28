@@ -10,6 +10,7 @@ struct TaskListScreen: View {
     @Environment(\.isRegularWindow) private var isRegular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.macSidebarToggle) private var macSidebarToggle
+    @Environment(\.padSidebarToggle) private var padSidebarToggle
     var scope: TaskScope
     var isActive: Bool = true
 
@@ -137,6 +138,16 @@ struct TaskListScreen: View {
         .toolbar(Platform.isMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             if isRegular && !Platform.isMac {
+                if let sidebarToggle = padSidebarToggle {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: sidebarToggle.toggle) {
+                            Image(systemName: "sidebar.left")
+                                .foregroundStyle(Palette.text)
+                        }
+                        .accessibilityLabel(sidebarToggle.isVisible ? "隱藏側邊欄" : "顯示側邊欄")
+                        .accessibilityIdentifier("pad.sidebarToggle")
+                    }
+                }
                 if isDuplicatingCurrentProject {
                     ToolbarItem(placement: .principal) {
                         duplicatingStatusView

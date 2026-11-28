@@ -5,7 +5,7 @@ import DayDoCore
 struct TaskRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
-    @Environment(\.isRegularWindow) private var isRegularWindow
+    @Environment(\.inlineTaskDetailAvailable) private var inlineTaskDetailAvailable
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var task: TodoTask
     var separator: Bool
@@ -16,7 +16,7 @@ struct TaskRow: View {
     var showProject = true
 
     private var usesInlineSelection: Bool {
-        selectsInline && isRegularWindow
+        selectsInline && inlineTaskDetailAvailable
     }
 
     private var isSelected: Bool {

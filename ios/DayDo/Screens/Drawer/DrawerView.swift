@@ -177,7 +177,7 @@ struct DrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !(Platform.isMac && isSidebar) {
+            if !isSidebar {
                 header
             }
             ScrollView {
@@ -189,15 +189,6 @@ struct DrawerView: View {
                     smartRow(.inbox, "收件匣", "tray", model.counts.inbox)
                     if model.projects.contains(where: \.isShared) {
                         smartRow(.assigned, "指派給我", "person", model.counts.assignedToMe)
-                    }
-
-                    if isSidebar && !Platform.isMac {
-                        Rectangle().fill(Palette.separatorSoft).frame(height: 1)
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 8)
-                        tabRow(.calendar, "日曆", "calendar", identifier: "sidebar.calendar")
-                        tabRow(.search, "搜尋", "magnifyingglass", identifier: "sidebar.search")
-                        tabRow(.settings, "設定", "gearshape", identifier: "sidebar.settings")
                     }
 
                     HStack {
@@ -243,7 +234,7 @@ struct DrawerView: View {
                         .padding(.horizontal, 12)
                     }
 
-                    if Platform.isMac && isSidebar {
+                    if isSidebar {
                         Rectangle().fill(Palette.separatorSoft).frame(height: 1)
                             .padding(.vertical, 6)
                             .padding(.horizontal, 8)
@@ -252,7 +243,7 @@ struct DrawerView: View {
                     }
                 }
                 .padding(.horizontal, 8)
-                .padding(.top, Platform.isMac && isSidebar ? 8 : 0)
+                .padding(.top, isSidebar ? 8 : 0)
                 .padding(.bottom, 20)
             }
             .background {
@@ -275,13 +266,13 @@ struct DrawerView: View {
                     closeSwipe()
                 }
             }
-            if !(Platform.isMac && isSidebar) {
+            if !isSidebar {
                 HStack(spacing: 8) {
                     bottomButton("已完成", .completed)
                     bottomButton("垃圾桶", .trash)
                 }
                 .padding(12)
-                .padding(.bottom, isSidebar ? 12 : 20)
+                .padding(.bottom, 20)
                 .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
             }
         }
@@ -359,15 +350,7 @@ struct DrawerView: View {
 
     func smartRow(_ v: SmartView, _ title: String, _ icon: String, _ count: Int) -> some View {
         row(icon: Image(systemName: icon), title: title, count: count, current: isCurrent(.smart(v)), indent: false) { pick(.smart(v)) }
-    }
-
-    func tabRow(_ t: MainTab, _ title: String, _ icon: String, identifier: String) -> some View {
-        row(icon: Image(systemName: icon), title: title, count: nil, current: model.tab == t, indent: false) {
-            swipedId = nil
-            model.tab = t
-            close()
-        }
-        .accessibilityIdentifier(identifier)
+            .accessibilityIdentifier("drawer.smart.\(v.rawValue)")
     }
 
     func row(icon: some View, title: String, count: Int?, current: Bool, indent: Bool, highlighted: Bool = false, trailing: AnyView? = nil, action: @escaping () -> Void) -> some View {

@@ -164,53 +164,80 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertTrue(kanban[5].tasks.isEmpty)
     }
 
-    func testRegularSplitVisibilityPreservesSidebarAcrossKanbanToggle() {
-        // Narrow window (<1100): sidebar manually opened in list (.all) stays open in kanban (.all).
+    func testRegularSplitDefaultVisibilityForMacSplit() {
         XCTAssertEqual(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .all, toKanban: true, wide: false),
-            .all
-        )
-        // Narrow window: sidebar closed in list (.doubleColumn) stays closed in kanban (.detailOnly).
-        XCTAssertEqual(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .doubleColumn, toKanban: true, wide: false),
+            RegularSplitVisibility.defaultVisibility(wide: false, isTasks: true, isKanban: true),
             .detailOnly
         )
-        // Narrow window: sidebar open in kanban (.all or .doubleColumn) stays open in list (.all).
         XCTAssertEqual(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .all, toKanban: false, wide: false),
+            RegularSplitVisibility.defaultVisibility(wide: true, isTasks: true, isKanban: true),
             .all
-        )
-        XCTAssertEqual(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .doubleColumn, toKanban: false, wide: false),
-            .all
-        )
-        // Narrow window: sidebar closed in kanban (.detailOnly) stays closed in list (.doubleColumn).
-        XCTAssertEqual(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .detailOnly, toKanban: false, wide: false),
-            .doubleColumn
         )
     }
 
-    func testRegularSplitVisibilityLeavingKanbanToNonTaskTabDefersToTabSync() {
-        // Leaving Kanban for Calendar / Search / Settings: isKanban change must NOT overwrite visibility.
-        XCTAssertNil(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .all, toKanban: false, wide: false, isTasks: false)
+    func testPadTasksLayoutWidthBudgetAndCollapseRules() {
+        // iPad mini landscape (~1133pt): rail 52 + sidebar 272 + list ~808 unselected;
+        // selected keeps sidebar 272 + list ~427 (>=360) + detail 380.
+        let miniUnselected = PadTasksLayout.resolve(
+            totalWidth: 1133,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: false,
+            hasSelection: false
         )
-        XCTAssertNil(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .detailOnly, toKanban: false, wide: false, isTasks: false)
+        XCTAssertTrue(miniUnselected.inlineDetailAvailable)
+        XCTAssertTrue(miniUnselected.showDockedSidebar)
+        XCTAssertFalse(miniUnselected.showInlineDetail)
+        XCTAssertEqual(miniUnselected.sidebarWidth, 272)
+
+        let miniSelected = PadTasksLayout.resolve(
+            totalWidth: 1133,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: false,
+            hasSelection: true
         )
-        XCTAssertNil(
-            RegularSplitVisibility.translatedForKanbanToggle(current: .all, toKanban: false, wide: true, isTasks: false)
+        XCTAssertTrue(miniSelected.inlineDetailAvailable)
+        XCTAssertTrue(miniSelected.showDockedSidebar)
+        XCTAssertTrue(miniSelected.showInlineDetail)
+        XCTAssertEqual(miniSelected.detailWidth, 380)
+        let miniSelectedListWidth = 1133 - PadTasksLayout.railWidth - miniSelected.sidebarWidth - 1 - miniSelected.detailWidth - 1
+        XCTAssertGreaterThanOrEqual(miniSelectedListWidth, PadTasksLayout.minListWidth)
+
+        // iPad Pro 13 landscape (>=1280pt): rail + sidebar + list + detail fit side by side.
+        let pro13Selected = PadTasksLayout.resolve(
+            totalWidth: 1376,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: false,
+            hasSelection: true
         )
-        // Tab-change sync decides visibility once: .detailOnly on narrow, .all on wide.
-        XCTAssertEqual(
-            RegularSplitVisibility.defaultVisibility(wide: false, isTasks: false, isKanban: false),
-            .detailOnly
+        XCTAssertTrue(pro13Selected.showDockedSidebar)
+        XCTAssertTrue(pro13Selected.showInlineDetail)
+        XCTAssertEqual(pro13Selected.sidebarWidth, 280)
+        XCTAssertEqual(pro13Selected.detailWidth, 400)
+
+        // Short width (e.g. iPad Pro 11 portrait 834pt): collapse sidebar first when a task is selected,
+        // keeping list >= 360pt and inline detail visible.
+        let portraitSelected = PadTasksLayout.resolve(
+            totalWidth: 834,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: false,
+            hasSelection: true
         )
-        XCTAssertEqual(
-            RegularSplitVisibility.defaultVisibility(wide: true, isTasks: false, isKanban: false),
-            .all
+        XCTAssertTrue(portraitSelected.inlineDetailAvailable)
+        XCTAssertFalse(portraitSelected.canDockSidebar)
+        XCTAssertFalse(portraitSelected.showDockedSidebar)
+        XCTAssertTrue(portraitSelected.showInlineDetail)
+        XCTAssertEqual(portraitSelected.detailWidth, 380)
+
+        // Very short regular width (e.g. narrow split view 678pt): fall back to sheet detail.
+        let narrowRegular = PadTasksLayout.resolve(
+            totalWidth: 678,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: false,
+            hasSelection: true
         )
+        XCTAssertFalse(narrowRegular.inlineDetailAvailable)
+        XCTAssertFalse(narrowRegular.showInlineDetail)
+        XCTAssertFalse(narrowRegular.showDockedSidebar)
     }
 
     func testMacMonthMaxLanesAllowsZeroAndMonthLayoutCountsAllInOverflow() {

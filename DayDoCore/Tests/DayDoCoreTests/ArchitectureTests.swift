@@ -394,6 +394,13 @@ private let guards: [Guard] = [
             "private static func relativeLuminance(_ rgb: (Double, Double, Double))",
         ]
     ),
+    Guard(
+        name: "TaskDetailEmptyState is Mac-only (MacTaskColumns); iPad shows detail only when a task is selected",
+        directories: ["ios/DayDo/Screens"],
+        pattern: #"\bTaskDetailEmptyState\s*\("#,
+        allow: ["ios/DayDo/Screens/Root/MacTaskColumns.swift"],
+        bad: ["TaskDetailEmptyState()"]
+    ),
 ]
 
 @Suite struct ArchitectureTests {
@@ -427,13 +434,26 @@ private let guards: [Guard] = [
         #expect(code.contains("TaskQuery(memberId: memberId)"), "Expected listSections(.smart(.all)) to delegate to fetchActive via TaskQuery(memberId:)")
     }
 
-    /// RootView picks one shell per platform; RegularSplitView is iPad-only, so a
+    /// RootView picks one shell per platform; the iPad shell files are iPad-only, so a
     /// `Platform.isMac` there is dead code or a Mac block in the wrong file (the Mac
-    /// shell once lived inside it with iPad-only dead ternaries).
+    /// shell once lived inside RegularSplitView with iPad-only dead ternaries).
+    /// Also guards that iPad tab navigation stays in PadIconRail and never returns to DrawerView.
     @Test func regularSplitViewHasNoMacBranches() throws {
-        let code = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
-        #expect(code.contains("struct RegularSplitView"), "RegularSplitView moved; re-point this guard")
-        #expect(!code.contains("Platform.isMac"), "Mac layout belongs in MacRootView")
+        for rel in [
+            "ios/DayDo/Screens/Root/RegularSplitView.swift",
+            "ios/DayDo/Screens/Root/PadIconRail.swift",
+            "ios/DayDo/Screens/Root/PadTaskColumns.swift",
+        ] {
+            let code = try codeLines(rel)
+            #expect(!code.isEmpty, "\(rel) moved or empty; re-point this guard")
+            #expect(!code.contains("Platform.isMac"), "\(rel) is iPad-only; Mac layout belongs in MacRootView")
+        }
+        let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
+        #expect(regular.contains("struct RegularSplitView"), "RegularSplitView moved; re-point this guard")
+        let drawer = try codeLines("ios/DayDo/Screens/Drawer/DrawerView.swift")
+        #expect(drawer.contains("struct DrawerView"), "DrawerView moved; re-point this guard")
+        #expect(!drawer.contains("sidebar.calendar"), "iPad tab navigation lives in PadIconRail, not DrawerView")
+        #expect(!drawer.contains("func tabRow("), "Old iPad drawer tabRow helper must stay removed")
         let root = try codeLines("ios/DayDo/Screens/Root/RootView.swift")
         #expect(root.contains("MacRootView("), "RootView must route Mac to MacRootView")
     }
