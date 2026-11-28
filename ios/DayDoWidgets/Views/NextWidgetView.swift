@@ -288,21 +288,17 @@ struct NextWidgetView: View {
                         let h = max(18, CGFloat(block.endMinute - block.startMinute) / totalMinutes * usableH)
 
                         let done = block.task.isCompleted
-                        let hex = block.projectColorHex
-                        let bg = block.isPrimary
-                            ? accent.color
-                            : WidgetPalette.eventBarFill(hex, completed: done)
-                        let fg = block.isPrimary
-                            ? accent.onAccent
-                            : WidgetPalette.eventBarText(hex, completed: done)
+                        // The primary (next) block is tinted from the accent instead of its list color,
+                        // through the same event-bar rule so its text keeps the contrast floor.
+                        let hex = block.isPrimary ? accent.hex : block.projectColorHex
+                        let bg = WidgetPalette.eventBarFill(hex, completed: done)
+                        let fg = WidgetPalette.eventBarText(hex, completed: done)
 
                         Link(destination: WidgetDeepLink.task(block.task.id).url) {
                             HStack(alignment: .top, spacing: 0) {
-                                if !block.isPrimary {
-                                    Rectangle()
-                                        .fill(WidgetPalette.eventBarStripe(hex, completed: done))
-                                        .frame(width: 2.5)
-                                }
+                                Rectangle()
+                                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                    .frame(width: block.isPrimary ? 4 : 2.5)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(block.task.title)
                                         .font(.system(size: 11, weight: .bold))
@@ -313,11 +309,7 @@ struct NextWidgetView: View {
                                         Text(block.timeText)
                                             .font(.system(size: 10))
                                             .monospacedDigit()
-                                            .foregroundStyle(
-                                                block.isPrimary
-                                                    ? fg.opacity(0.85)
-                                                    : WidgetPalette.eventBarSecondaryText(hex, completed: done)
-                                            )
+                                            .foregroundStyle(WidgetPalette.eventBarSecondaryText(hex, completed: done))
                                             .lineLimit(1)
                                     }
                                 }

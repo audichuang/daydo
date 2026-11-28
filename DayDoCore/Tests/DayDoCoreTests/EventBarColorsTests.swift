@@ -5,6 +5,8 @@ import Testing
     private static let builtInListColors = [
         "#5B6461", "#F2555A", "#E98A5B", "#E8C14E",
         "#4FC3A1", "#4AA8E8", "#4E8BF7", "#C77DDB",
+        // Built-in accents: the Next widget tints its primary block from the accent.
+        "#FF8A1E", "#4772FA", "#2BB673", "#8B6CE8",
     ]
     private static let extremeRGBs: [String?] = [
         nil, "", "   ",

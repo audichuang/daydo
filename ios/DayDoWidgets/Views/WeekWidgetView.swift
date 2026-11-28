@@ -405,9 +405,6 @@ struct WidgetAgendaEventRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 1)
-            .padding(.trailing, 4)
-            .fixedSize(horizontal: false, vertical: true)
             .background(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(WidgetPalette.eventBarFill(hex, completed: done))
