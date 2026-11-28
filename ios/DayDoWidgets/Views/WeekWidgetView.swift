@@ -386,9 +386,6 @@ struct WidgetAgendaEventRow: View {
 
         Link(destination: WidgetDeepLink.task(event.task.id).url) {
             HStack(spacing: 5) {
-                Rectangle()
-                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
-                    .frame(width: 2.5)
                 if let time = event.timeText {
                     Text(time)
                         .font(.system(size: timeSize))
@@ -405,10 +402,17 @@ struct WidgetAgendaEventRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
+            // The stripe is an overlay so it takes the text row's height instead of stretching the row.
+            .padding(.leading, 7.5)
             .background(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(WidgetPalette.eventBarFill(hex, completed: done))
             )
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                    .frame(width: 2.5)
+            }
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
     }

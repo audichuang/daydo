@@ -746,6 +746,7 @@ private let guards: [Guard] = [
             let requiredRoles: [String]
             let forbidListColor: Bool
             let forbidTextSecondary: Bool
+            var forbiddenTokens: [String] = []
         }
 
         func extractBlock(startingAt anchor: String, in source: String) -> String? {
@@ -795,6 +796,9 @@ private let guards: [Guard] = [
             }
             if spec.forbidTextSecondary && block.contains("\(spec.palette).textSecondary") {
                 issues.append("uses \(spec.palette).textSecondary instead of eventBarSecondaryText")
+            }
+            for token in spec.forbiddenTokens where block.contains(token) {
+                issues.append("uses \(token)")
             }
             return issues
         }
@@ -902,6 +906,48 @@ private let guards: [Guard] = [
         let extractedMissingSec = try #require(extractBlock(startingAt: columnSpec.anchor, in: missingSecondarySample))
         #expect(!violations(in: extractedMissingSec, spec: columnSpec).isEmpty, "guard misses textSecondary on event bar")
 
+        // The Next widget's primary block once used raw accent fill/text (3.9–4.2:1 for blue/purple accents).
+        let nextLargeSpec = ComponentSpec(
+            file: "ios/DayDoWidgets/Views/NextWidgetView.swift",
+            anchor: "private func large(",
+            palette: "WidgetPalette",
+            requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+            forbidListColor: true,
+            forbidTextSecondary: false,
+            forbiddenTokens: ["accent.color", "accent.onAccent"]
+        )
+        let oldNextPrimary = """
+        private func large(_ data: WidgetNextData) -> some View {
+            let bg = block.isPrimary ? accent.color : WidgetPalette.eventBarFill(hex, completed: done)
+            let fg = block.isPrimary ? accent.onAccent : WidgetPalette.eventBarText(hex, completed: done)
+            Rectangle().fill(WidgetPalette.eventBarStripe(hex, completed: done))
+            Text(time).foregroundStyle(block.isPrimary ? fg.opacity(0.85) : WidgetPalette.eventBarSecondaryText(hex, completed: done))
+        }
+        """
+        let extractedOldNext = try #require(extractBlock(startingAt: nextLargeSpec.anchor, in: oldNextPrimary))
+        #expect(!violations(in: extractedOldNext, spec: nextLargeSpec).isEmpty, "guard misses raw accent on the Next primary block")
+
+        // Drag-to-create preview in the time grid once used accent.color.opacity(0.24) with accent text (~2.8:1 in light mode).
+        let timeGridCreateSpec = ComponentSpec(
+            file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+            anchor: "case .create(_, let colIdx, _, let range):",
+            palette: "Palette",
+            requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText"],
+            forbidListColor: true,
+            forbidTextSecondary: true,
+            forbiddenTokens: ["accent.color.opacity(", "accent.text"]
+        )
+        let oldCreatePreview = """
+        case .create(_, let colIdx, _, let range):
+            ZStack(alignment: .topLeading) {
+                Text("新任務").foregroundStyle(accent.text)
+                Text(timeText).foregroundStyle(accent.text.opacity(0.85))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(accent.color.opacity(0.24)))
+            }
+        """
+        let extractedOldCreate = try #require(extractBlock(startingAt: timeGridCreateSpec.anchor, in: oldCreatePreview))
+        #expect(!violations(in: extractedOldCreate, spec: timeGridCreateSpec).isEmpty, "guard misses the old drag-create preview colors")
+
         let specs: [ComponentSpec] = [
             ComponentSpec(
                 file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
@@ -961,14 +1007,8 @@ private let guards: [Guard] = [
             ),
             columnSpec,
             agendaSpec,
-            ComponentSpec(
-                file: "ios/DayDoWidgets/Views/NextWidgetView.swift",
-                anchor: "private func large(",
-                palette: "WidgetPalette",
-                requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
-                forbidListColor: true,
-                forbidTextSecondary: false
-            ),
+            nextLargeSpec,
+            timeGridCreateSpec,
         ]
 
         var offenses: [String] = []

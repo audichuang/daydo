@@ -553,15 +553,15 @@ struct TimeGrid: View {
             let timeText = DateText.hm(range.startMinute) + " – " + (range.endMinute >= 1440 ? "隔日 " : "") + DateText.hm(range.endMinute)
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("新任務").font(.system(size: 12, weight: .semibold)).foregroundStyle(accent.text).lineLimit(1)
+                    Text("新任務").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(accent.hex)).lineLimit(1)
                     if h > 34 {
-                        Text(timeText).font(.system(size: 10)).foregroundStyle(accent.text.opacity(0.85)).lineLimit(1)
+                        Text(timeText).font(.system(size: 10)).foregroundStyle(Palette.eventBarSecondaryText(accent.hex)).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, h >= 24 ? 3 : 2)
                 .frame(width: w, height: h, alignment: .topLeading)
-                .background(RoundedRectangle(cornerRadius: 4).fill(accent.color.opacity(0.24)))
+                .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(accent.hex)))
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(accent.color, lineWidth: 1.5))
                 .scaleEffect(reduceMotion ? 1 : 1.02)
                 .animation(reduceMotion ? nil : Motion.press(reduceMotion), value: range)
