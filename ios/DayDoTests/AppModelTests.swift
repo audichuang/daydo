@@ -763,31 +763,46 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(rgbaHex(Palette.fabShadow, traits: darkTraits), "#00000059")
         XCTAssertEqual(rgbaHex(Palette.fabShadow, traits: lightTraits), "#00000024")
 
-        // Event bar fills: opaque, >= 7:1 WCAG contrast for every list color and extreme hexes.
+        // Event bar fills: opaque, title >= 7:1 and secondary >= 4.5:1 across all list colors and extreme RGBs.
         func contrastRatio(_ a: Color, _ b: Color, traits: UITraitCollection) -> Double {
-            func lum(_ color: Color) -> Double {
+            func rgb(_ color: Color) -> SRGBColor {
                 let resolved = UIColor(color).resolvedColor(with: traits)
                 var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, al: CGFloat = 0
                 XCTAssertTrue(resolved.getRed(&r, green: &g, blue: &bl, alpha: &al))
                 XCTAssertEqual(al, 1, accuracy: 0.01)
-                func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-                return 0.2126 * lin(Double(r)) + 0.7152 * lin(Double(g)) + 0.0722 * lin(Double(bl))
+                return SRGBColor(r: Double(r), g: Double(g), b: Double(bl), a: Double(al))
             }
-            let la = lum(a), lb = lum(b)
-            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+            return rgb(a).contrastRatio(with: rgb(b))
         }
 
-        let probeHexes: [String?] = Palette.listColors.map(\.1) + [nil, "#FFFFFF", "#FFFF00", "#000000"]
+        let probeHexes: [String?] = Palette.listColors.map(\.1) + [
+            nil, "", "#FFFFFF", "#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FF0000", "#0000FF", "#000000",
+        ]
         for hex in probeHexes {
             let fill = Palette.eventBarFill(hex, completed: false)
             let text = Palette.eventBarText(hex, completed: false)
-            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: darkTraits), 7.0, "Dark contrast for \(hex ?? "nil")")
-            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light contrast for \(hex ?? "nil")")
+            let secondary = Palette.eventBarSecondaryText(hex, completed: false)
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: darkTraits), 7.0, "Dark title contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light title contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: darkTraits), 4.5, "Dark secondary contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: lightTraits), 4.5, "Light secondary contrast for \(hex ?? "nil")")
+
+            let doneFill = Palette.eventBarFill(hex, completed: true)
+            let doneText = Palette.eventBarText(hex, completed: true)
+            let doneSecondary = Palette.eventBarSecondaryText(hex, completed: true)
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneText, traits: darkTraits), 4.5, "Dark completed title contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneText, traits: lightTraits), 4.5, "Light completed title contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: darkTraits), 4.5, "Dark completed secondary contrast for \(hex ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: lightTraits), 4.5, "Light completed secondary contrast for \(hex ?? "nil")")
         }
         XCTAssertEqual(rgbaHex(Palette.eventBarFill("#4FC3A1", completed: true), traits: darkTraits), "#18191B")
         XCTAssertEqual(rgbaHex(Palette.eventBarFill("#4FC3A1", completed: true), traits: lightTraits), "#ECEDEF")
         XCTAssertEqual(rgbaHex(Palette.eventBarText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")
         XCTAssertEqual(rgbaHex(Palette.eventBarText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
+        XCTAssertEqual(rgbaHex(Palette.eventBarSecondaryText("#4FC3A1", completed: false), traits: darkTraits), "#C9CFCC")
+        XCTAssertEqual(rgbaHex(Palette.eventBarSecondaryText("#4FC3A1", completed: false), traits: lightTraits), "#4E5653")
+        XCTAssertEqual(rgbaHex(Palette.eventBarSecondaryText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")
+        XCTAssertEqual(rgbaHex(Palette.eventBarSecondaryText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
     }
 
     func testTaskCheckboxCheckmarkResolvesToDarkInkForAllAccents() throws {

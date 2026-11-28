@@ -313,7 +313,11 @@ struct NextWidgetView: View {
                                         Text(block.timeText)
                                             .font(.system(size: 10))
                                             .monospacedDigit()
-                                            .foregroundStyle(block.isPrimary ? fg.opacity(0.85) : WidgetPalette.textSecondary)
+                                            .foregroundStyle(
+                                                block.isPrimary
+                                                    ? fg.opacity(0.85)
+                                                    : WidgetPalette.eventBarSecondaryText(hex, completed: done)
+                                            )
                                             .lineLimit(1)
                                     }
                                 }

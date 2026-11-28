@@ -384,6 +384,16 @@ private let guards: [Guard] = [
             "WidgetPalette.tintedListText(hex)",
         ]
     ),
+    Guard(
+        name: "event-bar RGB contrast math lives solely in DayDoCore EventBarColors",
+        directories: ["ios/DayDo", "ios/DayDoWidgets"],
+        pattern: #"\b(?:mixedForContrast|relativeLuminance)\s*\("#,
+        allow: [],
+        bad: [
+            "private static func mixedForContrast(base: (Double, Double, Double))",
+            "private static func relativeLuminance(_ rgb: (Double, Double, Double))",
+        ]
+    ),
 ]
 
 @Suite struct ArchitectureTests {
@@ -722,5 +732,257 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.sorted() == allow.sorted(), "Event fills must use Palette/WidgetPalette.eventBar* instead of listColor + .opacity(: \(offenses.joined(separator: ", "))")
+    }
+
+    /// Requires every migrated app and widget event-bar component to use the shared
+    /// `Palette`/`WidgetPalette.eventBar*` roles (including `eventBarSecondaryText` for time text),
+    /// catching reverts to non-opacity styles such as origin/main's `columnEventRow` and
+    /// `WidgetAgendaEventRow`.
+    @Test func migratedEventBarComponentsUseEventBarRoles() throws {
+        struct ComponentSpec {
+            let file: String
+            let anchor: String
+            let palette: String
+            let requiredRoles: [String]
+            let forbidListColor: Bool
+            let forbidTextSecondary: Bool
+        }
+
+        func extractBlock(startingAt anchor: String, in source: String) -> String? {
+            guard let anchorRange = source.range(of: anchor) else { return nil }
+            guard let openBrace = source[anchorRange.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var idx = openBrace
+            while idx < source.endIndex {
+                let ch = source[idx]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            return String(source[anchorRange.lowerBound...idx])
+                        }
+                    }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in block: String, spec: ComponentSpec) -> [String] {
+            var issues: [String] = []
+            for role in spec.requiredRoles {
+                let token = "\(spec.palette).\(role)("
+                if !block.contains(token) {
+                    issues.append("missing \(token)")
+                }
+            }
+            if spec.forbidListColor && block.contains("\(spec.palette).listColor(") {
+                issues.append("uses \(spec.palette).listColor(")
+            }
+            if spec.forbidTextSecondary && block.contains("\(spec.palette).textSecondary") {
+                issues.append("uses \(spec.palette).textSecondary instead of eventBarSecondaryText")
+            }
+            return issues
+        }
+
+        // Negative cases using the real pre-migration origin/main widget snippets.
+        let oldColumnEventRow = """
+        private func columnEventRow(_ event: WidgetCalendarData.DayAgenda.Event) -> some View {
+            let done = event.task.isCompleted
+            let barColor = done ? WidgetPalette.doneText : WidgetPalette.listColor(event.projectColorHex)
+            return Link(destination: WidgetDeepLink.task(event.task.id).url) {
+                HStack(alignment: .top, spacing: 4) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(barColor)
+                        .frame(width: 3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if let time = event.timeText {
+                            Text(time)
+                                .font(.system(size: 10))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.textSecondary)
+                                .lineLimit(1)
+                        }
+                        Text(event.task.title)
+                            .font(.system(size: 11))
+                            .foregroundStyle(done ? WidgetPalette.doneText : WidgetPalette.text)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        """
+
+        let oldWidgetAgendaEventRow = """
+        struct WidgetAgendaEventRow: View {
+            var event: WidgetCalendarData.DayAgenda.Event
+            var titleSize: CGFloat = 12
+            var timeSize: CGFloat = 11.5
+
+            var body: some View {
+                let done = event.task.isCompleted
+                let dotColor = done ? WidgetPalette.doneText : WidgetPalette.listColor(event.projectColorHex)
+                let titleColor = done ? WidgetPalette.doneText : WidgetPalette.text
+
+                Link(destination: WidgetDeepLink.task(event.task.id).url) {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(dotColor)
+                            .frame(width: 4, height: titleSize)
+                        if let time = event.timeText {
+                            Text(time)
+                                .font(.system(size: timeSize))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.textSecondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .layoutPriority(1)
+                        }
+                        Text(event.task.title)
+                            .font(.system(size: titleSize))
+                            .foregroundStyle(titleColor)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        """
+
+        let columnSpec = ComponentSpec(
+            file: "ios/DayDoWidgets/Views/WeekWidgetView.swift",
+            anchor: "private func columnEventRow(",
+            palette: "WidgetPalette",
+            requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+            forbidListColor: true,
+            forbidTextSecondary: true
+        )
+        let agendaSpec = ComponentSpec(
+            file: "ios/DayDoWidgets/Views/WeekWidgetView.swift",
+            anchor: "struct WidgetAgendaEventRow: View",
+            palette: "WidgetPalette",
+            requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+            forbidListColor: true,
+            forbidTextSecondary: true
+        )
+
+        let extractedOldColumn = try #require(extractBlock(startingAt: columnSpec.anchor, in: oldColumnEventRow))
+        #expect(!violations(in: extractedOldColumn, spec: columnSpec).isEmpty, "guard misses origin/main columnEventRow")
+
+        let extractedOldAgenda = try #require(extractBlock(startingAt: agendaSpec.anchor, in: oldWidgetAgendaEventRow))
+        #expect(!violations(in: extractedOldAgenda, spec: agendaSpec).isEmpty, "guard misses origin/main WidgetAgendaEventRow")
+
+        let missingSecondarySample = """
+        private func columnEventRow(_ event: WidgetCalendarData.DayAgenda.Event) -> some View {
+            HStack {
+                Rectangle().fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                Text(time).foregroundStyle(WidgetPalette.textSecondary)
+                Text(title).foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+            }
+            .background(WidgetPalette.eventBarFill(hex, completed: done))
+        }
+        """
+        let extractedMissingSec = try #require(extractBlock(startingAt: columnSpec.anchor, in: missingSecondarySample))
+        #expect(!violations(in: extractedMissingSec, spec: columnSpec).isEmpty, "guard misses textSecondary on event bar")
+
+        let specs: [ComponentSpec] = [
+            ComponentSpec(
+                file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
+                anchor: "struct WeekRow: View, Equatable",
+                palette: "Palette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: false
+            ),
+            ComponentSpec(
+                file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+                anchor: "func allDayChip(",
+                palette: "Palette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: true
+            ),
+            ComponentSpec(
+                file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+                anchor: "func block(",
+                palette: "Palette",
+                requiredRoles: ["eventBarFill"],
+                forbidListColor: true,
+                forbidTextSecondary: true
+            ),
+            ComponentSpec(
+                file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+                anchor: "private func blockContent(",
+                palette: "Palette",
+                requiredRoles: ["eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: true
+            ),
+            ComponentSpec(
+                file: "ios/DayDo/Screens/Calendar/WeekAgendaGrid.swift",
+                anchor: "private func taskRow(",
+                palette: "Palette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: true
+            ),
+            ComponentSpec(
+                file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+                anchor: "private struct WidgetCalendarWeekView: View",
+                palette: "WidgetPalette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: false
+            ),
+            ComponentSpec(
+                file: "ios/DayDoWidgets/Views/WeekWidgetView.swift",
+                anchor: "private func large(",
+                palette: "WidgetPalette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: false
+            ),
+            columnSpec,
+            agendaSpec,
+            ComponentSpec(
+                file: "ios/DayDoWidgets/Views/NextWidgetView.swift",
+                anchor: "private func large(",
+                palette: "WidgetPalette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: false
+            ),
+        ]
+
+        var offenses: [String] = []
+        for spec in specs {
+            let source = try codeLines(spec.file)
+            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
+                offenses.append("\(spec.file): missing component anchor '\(spec.anchor)'")
+                continue
+            }
+            let issues = violations(in: block, spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "Migrated event-bar components must use eventBar* roles:\n\(offenses.joined(separator: "\n"))")
     }
 }

@@ -390,13 +390,13 @@ struct TimeGrid: View {
                         Text(DateText.range(s, separator: "-"))
                             .font(.system(size: 11, weight: .regular))
                             .monospacedDigit()
-                            .foregroundStyle(Palette.textSecondary)
+                            .foregroundStyle(Palette.eventBarSecondaryText(colorHex, completed: done))
                             .lineLimit(1)
                     }
                 } else {
                     Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(colorHex, completed: done))
                         .strikethrough(done).lineLimit(h > 40 ? 3 : 1).multilineTextAlignment(.leading)
-                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(Palette.textSecondary).lineLimit(1) }
+                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(Palette.eventBarSecondaryText(colorHex, completed: done)).lineLimit(1) }
                 }
             }
             .padding(.horizontal, 4)

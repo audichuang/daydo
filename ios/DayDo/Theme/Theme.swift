@@ -107,101 +107,48 @@ enum Palette {
 
     static func listColor(_ hex: String?) -> Color { Color(hex: hex ?? "#5B6461") }
 
-    /// Opaque event-bar fill computed from an arbitrary list hex: deep tint in dark mode
-    /// (luminance-clamped so `#F1F3F2` text stays >= 7:1) and pale tint in light mode
-    /// (luminance-clamped so `#111314` text stays >= 7:1). Completed events use a quiet fill.
-    static func eventBarFill(_ hex: String?, completed: Bool = false) -> Color {
-        if completed {
-            return dynamic(dark: "#18191B", light: "#ECEDEF")
-        }
-        let resolved = (hex?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "#5B6461"
-        let (r, g, b, _) = Color.parseRGBA(resolved)
-        let darkBase = Color.parseRGBA("#0E0F10")
-        let darkRGB = mixedForContrast(
-            base: (darkBase.0, darkBase.1, darkBase.2),
-            tint: (r, g, b),
-            weight: 0.34,
-            maxLuminance: 0.078
-        )
-        let lightRGB = mixedForContrast(
-            base: (1, 1, 1),
-            tint: (r, g, b),
-            weight: 0.18,
-            minLuminance: 0.72
-        )
-        return Color(uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .light {
-                return UIColor(red: lightRGB.0, green: lightRGB.1, blue: lightRGB.2, alpha: 1)
-            }
-            return UIColor(red: darkRGB.0, green: darkRGB.1, blue: darkRGB.2, alpha: 1)
+    private static func dynamic(dark: SRGBColor, light: SRGBColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .light ? light : dark
+            return UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
         })
     }
 
+    /// Opaque event-bar fill computed from an arbitrary list hex via `EventBarColors`.
+    static func eventBarFill(_ hex: String?, completed: Bool = false) -> Color {
+        let style = EventBarColors.resolve(
+            hex,
+            completed: completed,
+            completedDarkFillHex: EventBarColors.appCompletedDarkFillHex
+        )
+        return dynamic(dark: style.darkFill, light: style.lightFill)
+    }
+
     static func eventBarText(_ hex: String?, completed: Bool = false) -> Color {
-        completed ? textSecondary : text
+        let style = EventBarColors.resolve(
+            hex,
+            completed: completed,
+            completedDarkFillHex: EventBarColors.appCompletedDarkFillHex
+        )
+        return dynamic(dark: style.darkText, light: style.lightText)
+    }
+
+    static func eventBarSecondaryText(_ hex: String?, completed: Bool = false) -> Color {
+        let style = EventBarColors.resolve(
+            hex,
+            completed: completed,
+            completedDarkFillHex: EventBarColors.appCompletedDarkFillHex
+        )
+        return dynamic(dark: style.darkSecondaryText, light: style.lightSecondaryText)
     }
 
     static func eventBarStripe(_ hex: String?, completed: Bool = false) -> Color {
-        let resolved = (hex?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "#5B6461"
-        let (r, g, b, _) = Color.parseRGBA(resolved)
-        let alpha: CGFloat = completed ? 0.38 : 1
-        return Color(uiColor: UIColor(red: r, green: g, blue: b, alpha: alpha))
-    }
-
-    private static func relativeLuminance(_ rgb: (Double, Double, Double)) -> Double {
-        func linear(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
-    }
-
-    private static func mixRGB(
-        _ base: (Double, Double, Double),
-        _ tint: (Double, Double, Double),
-        weight: Double
-    ) -> (Double, Double, Double) {
-        (
-            base.0 * (1 - weight) + tint.0 * weight,
-            base.1 * (1 - weight) + tint.1 * weight,
-            base.2 * (1 - weight) + tint.2 * weight
-        )
-    }
-
-    private static func mixedForContrast(
-        base: (Double, Double, Double),
-        tint: (Double, Double, Double),
-        weight: Double,
-        maxLuminance: Double? = nil,
-        minLuminance: Double? = nil
-    ) -> (Double, Double, Double) {
-        let initial = mixRGB(base, tint, weight: weight)
-        if let maxL = maxLuminance, relativeLuminance(initial) > maxL {
-            var lo = 0.0
-            var hi = weight
-            for _ in 0..<16 {
-                let mid = (lo + hi) / 2
-                if relativeLuminance(mixRGB(base, tint, weight: mid)) <= maxL {
-                    lo = mid
-                } else {
-                    hi = mid
-                }
-            }
-            return mixRGB(base, tint, weight: lo)
-        }
-        if let minL = minLuminance, relativeLuminance(initial) < minL {
-            var lo = 0.0
-            var hi = weight
-            for _ in 0..<16 {
-                let mid = (lo + hi) / 2
-                if relativeLuminance(mixRGB(base, tint, weight: mid)) >= minL {
-                    lo = mid
-                } else {
-                    hi = mid
-                }
-            }
-            return mixRGB(base, tint, weight: lo)
-        }
-        return initial
+        let stripe = EventBarColors.resolve(
+            hex,
+            completed: completed,
+            completedDarkFillHex: EventBarColors.appCompletedDarkFillHex
+        ).stripe
+        return Color(uiColor: UIColor(red: stripe.r, green: stripe.g, blue: stripe.b, alpha: stripe.a))
     }
 
     static func avatarColor(_ hex: String?, fallback: String) -> Color {

@@ -296,7 +296,7 @@ struct WeekAgendaGrid: View {
                     Text(DateText.hm(m))
                         .font(.system(size: timeFontSize, weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(Palette.eventBarSecondaryText(colorHex, completed: isDone))
                         .fixedSize()
                 }
             }

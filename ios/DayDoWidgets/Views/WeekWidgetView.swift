@@ -283,7 +283,7 @@ struct WeekWidgetView: View {
                         Text(time)
                             .font(.system(size: 10))
                             .monospacedDigit()
-                            .foregroundStyle(WidgetPalette.textSecondary)
+                            .foregroundStyle(WidgetPalette.eventBarSecondaryText(hex, completed: done))
                             .lineLimit(1)
                     }
                     Text(event.task.title)
@@ -293,9 +293,6 @@ struct WeekWidgetView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
-                .padding(.vertical, 2)
-                .padding(.trailing, 3)
-                Spacer(minLength: 0)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -396,7 +393,7 @@ struct WidgetAgendaEventRow: View {
                     Text(time)
                         .font(.system(size: timeSize))
                         .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.textSecondary)
+                        .foregroundStyle(WidgetPalette.eventBarSecondaryText(hex, completed: done))
                         .lineLimit(1)
                         .fixedSize()
                         .layoutPriority(1)

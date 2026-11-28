@@ -249,31 +249,46 @@ final class WidgetSnapshotTests: XCTestCase {
             hex(WidgetPalette.tintedListText("#4AA8E8"), traits: lightTraits)
         )
 
-        // Event bar fills: opaque, >= 7:1 WCAG contrast for every list color and extreme hexes.
+        // Event bar fills: opaque, title >= 7:1 and secondary >= 4.5:1 across all list colors and extreme RGBs.
         func contrastRatio(_ a: Color, _ b: Color, traits: UITraitCollection) -> Double {
-            func lum(_ color: Color) -> Double {
+            func rgb(_ color: Color) -> SRGBColor {
                 let resolved = UIColor(color).resolvedColor(with: traits)
                 var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, al: CGFloat = 0
                 XCTAssertTrue(resolved.getRed(&r, green: &g, blue: &bl, alpha: &al))
                 XCTAssertEqual(al, 1, accuracy: 0.01)
-                func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-                return 0.2126 * lin(Double(r)) + 0.7152 * lin(Double(g)) + 0.0722 * lin(Double(bl))
+                return SRGBColor(r: Double(r), g: Double(g), b: Double(bl), a: Double(al))
             }
-            let la = lum(a), lb = lum(b)
-            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+            return rgb(a).contrastRatio(with: rgb(b))
         }
 
-        let probeHexes: [String?] = Palette.listColors.map(\.1) + [nil, "#FFFFFF", "#FFFF00", "#000000"]
+        let probeHexes: [String?] = Palette.listColors.map(\.1) + [
+            nil, "", "#FFFFFF", "#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FF0000", "#0000FF", "#000000",
+        ]
         for probe in probeHexes {
             let fill = WidgetPalette.eventBarFill(probe, completed: false)
             let text = WidgetPalette.eventBarText(probe, completed: false)
-            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: darkTraits), 7.0, "Dark contrast for \(probe ?? "nil")")
-            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light contrast for \(probe ?? "nil")")
+            let secondary = WidgetPalette.eventBarSecondaryText(probe, completed: false)
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: darkTraits), 7.0, "Dark title contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light title contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: darkTraits), 4.5, "Dark secondary contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: lightTraits), 4.5, "Light secondary contrast for \(probe ?? "nil")")
+
+            let doneFill = WidgetPalette.eventBarFill(probe, completed: true)
+            let doneText = WidgetPalette.eventBarText(probe, completed: true)
+            let doneSecondary = WidgetPalette.eventBarSecondaryText(probe, completed: true)
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneText, traits: darkTraits), 4.5, "Dark completed title contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneText, traits: lightTraits), 4.5, "Light completed title contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: darkTraits), 4.5, "Dark completed secondary contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: lightTraits), 4.5, "Light completed secondary contrast for \(probe ?? "nil")")
         }
         XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: darkTraits), "#242628")
         XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: lightTraits), "#ECEDEF")
         XCTAssertEqual(hex(WidgetPalette.eventBarText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")
         XCTAssertEqual(hex(WidgetPalette.eventBarText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
+        XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: false), traits: darkTraits), "#C9CFCC")
+        XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: false), traits: lightTraits), "#4E5653")
+        XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")
+        XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
     }
 
     func testWidgetAppearanceModifierForcesLightInsideDarkWindow() async throws {

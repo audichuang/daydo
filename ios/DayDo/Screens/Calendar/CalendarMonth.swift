@@ -369,7 +369,7 @@ struct WeekRow: View, Equatable {
                                 Text(timeText)
                                     .font(.system(size: 10, weight: .regular))
                                     .monospacedDigit()
-                                    .foregroundStyle(Palette.textSecondary)
+                                    .foregroundStyle(Palette.eventBarSecondaryText(bar.colorHex, completed: done))
                                     .fixedSize(horizontal: true, vertical: false)
                                     .padding(.trailing, 4)
                             }
