@@ -9,8 +9,6 @@ struct MacRootView: View {
     @Binding var columnVisibility: NavigationSplitViewVisibility
     @State private var isWide = false
     @State private var calendarPath = NavigationPath()
-    /// The tab that stays visible under the floating search panel.
-    @State private var behindSearch: MainTab = .tasks
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,7 +17,6 @@ struct MacRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: model.tab) { _, tab in
-            if tab != .search { behindSearch = tab }
             if tab != .calendar { calendarPath = NavigationPath() }
         }
         .onGeometryChange(for: Bool.self) { proxy in
@@ -34,7 +31,7 @@ struct MacRootView: View {
     }
 
     /// The tab actually on screen: the search panel floats over the previous tab.
-    private var shownTab: MainTab { model.tab == .search ? behindSearch : model.tab }
+    private var shownTab: MainTab { model.mountedWorkspaceTab }
 
     /// Desktop apps search from a panel, not a page; the tab underneath keeps its
     /// identity while the panel is open.
@@ -54,7 +51,7 @@ struct MacRootView: View {
 
             if model.tab == .search {
                 Palette.scrim.ignoresSafeArea()
-                    .onTapGesture { model.tab = behindSearch }
+                    .onTapGesture { model.tab = model.tabBehindSearch }
                     .accessibilityLabel("關閉搜尋")
                     .accessibilityAddTraits(.isButton)
                 SearchScreen()
@@ -69,7 +66,7 @@ struct MacRootView: View {
                     .padding(.top, 72)
                     .background {
                         // Esc closes the panel even while the search field has focus.
-                        Button("關閉搜尋") { model.tab = behindSearch }
+                        Button("關閉搜尋") { model.tab = model.tabBehindSearch }
                             .keyboardShortcut(.cancelAction)
                             .hidden()
                     }

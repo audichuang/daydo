@@ -277,15 +277,18 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿1]"))
         XCTAssertTrue(((contentField.value as? String) ?? "").contains("[描述草稿]"))
 
-        // Edit again and switch tab with ⌘2, then return with ⌘1.
+        // Edit title and description again and switch tab with ⌘2, then return with ⌘1.
         titleField.tap()
         titleField.typeText(" [切頁]")
+        contentField.tap()
+        contentField.typeText(" [切頁描述]")
         app.typeKey("2", modifierFlags: .command)
         XCTAssertTrue(app.buttons["calendarMode"].waitForExistence(timeout: 3))
         app.typeKey("1", modifierFlags: .command)
 
         XCTAssertTrue(titleField.waitForExistence(timeout: 3))
         XCTAssertTrue(((titleField.value as? String) ?? "").contains("[切頁]"), "Tab switch should auto-save dirty inline title")
+        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[切頁描述]"), "Tab switch should auto-save dirty inline description")
     }
 
     @MainActor
@@ -608,18 +611,17 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(searchResultA.waitForExistence(timeout: 4), app.debugDescription)
         searchResultA.tap()
 
-        // Must route back to the single inline editor on Tasks instead of presenting a second sheet.
+        // On iPad Search, PadTaskColumns is unmounted so tapping A opens a single sheet over Search.
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertEqual(titleFields.count, 1, "Expected exactly one editor when opening selected task A from Search")
-        XCTAssertTrue(app.buttons["taskDetailClose"].exists)
-        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Must not open a sheet for already-selected task A")
+        XCTAssertEqual(titleFields.count, 1, "Expected exactly one editor when opening task A from Search")
 
-        // Switch to Search, return to Tasks while narrow, tap A, then rotate back to landscape: still one editor.
-        app.buttons["rail.search"].tap()
-        XCTAssertTrue(searchField.waitForExistence(timeout: 3))
+        // Dismiss the Search sheet, return to Tasks while narrow, tap A, then rotate back to landscape: still one editor.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).tap()
+        XCTAssertTrue(titleFields.firstMatch.waitForNonExistence(timeout: 3), app.debugDescription)
         app.buttons["rail.tasks"].tap()
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertEqual(titleFields.count, 1)
+        XCTAssertTrue(app.buttons["taskDetailClose"].exists)
         let listTaskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
         if listTaskA.exists { listTaskA.tap() }
         XCTAssertEqual(titleFields.count, 1)

@@ -93,7 +93,8 @@ final class AppModelTests: XCTestCase {
         syncEnabled: Bool = false,
         transport: (any SyncTransport)? = nil,
         clock: any Swift.Clock<Duration> = ContinuousClock(),
-        reduceMotion: @escaping @MainActor () -> Bool = { false }
+        reduceMotion: @escaping @MainActor () -> Bool = { false },
+        isMac: Bool = false
     ) async throws -> (AppModel, DeviceStore) {
         let store = try DeviceStore.inMemory()
         if !syncEnabled {
@@ -105,7 +106,8 @@ final class AppModelTests: XCTestCase {
             syncEnabled: syncEnabled,
             transport: transport,
             clock: clock,
-            reduceMotion: reduceMotion
+            reduceMotion: reduceMotion,
+            isMac: isMac
         )
         if syncEnabled {
             try await model.signIn(with: .apple(identityToken: "t", nonce: "n"))
@@ -257,16 +259,17 @@ final class AppModelTests: XCTestCase {
         model.openTask("task-1", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailFocusTrigger, 1)
 
-        // Opening the already-selected task from another tab routes back to the existing inline editor.
+        // On non-Tasks tabs on iPad, PadTaskColumns is unmounted so opening a task (even one matching
+        // a leftover selectedTaskId) presents a single sheet without yanking the user back to Tasks.
         model.tab = .calendar
         model.openTask("task-1")
-        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.detailTaskId, "task-1")
         XCTAssertEqual(model.selectedTaskId, "task-1")
-        XCTAssertNil(model.detailTaskId)
 
-        // Opening a different task from Calendar opens a sheet while Tasks is unmounted.
-        model.tab = .calendar
+        model.detailTaskId = nil
         model.openTask("task-2")
+        XCTAssertEqual(model.tab, .calendar)
         XCTAssertEqual(model.detailTaskId, "task-2")
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
@@ -287,6 +290,313 @@ final class AppModelTests: XCTestCase {
         model.flushPendingPresentations()
         XCTAssertNil(model.pendingDetailTaskId)
         XCTAssertEqual(model.detailTaskId, "task-4")
+    }
+
+    func testMacOpenTaskRoutingRespectsMountedEditor() async throws {
+        let (model, _) = try await makeModel(isMac: true)
+        XCTAssertTrue(model.supportsInlineTaskDetail)
+
+        // 1. Mac Calendar open A -> switch to Tasks -> tap A stays on Tasks with A inline
+        // (must NOT jump back to Calendar because of leftover calendarInspectorTaskId).
+        model.tab = .calendar
+        model.calendarInspectorTaskId = "task-A"
+        model.tab = .tasks
+        model.openTask("task-A")
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+
+        // 2. Mac floating search over Calendar with a leftover selectedTaskId from Tasks:
+        // tapping another result keeps search's original sheet behavior (does NOT jump to Tasks).
+        model.calendarInspectorTaskId = nil
+        model.tab = .calendar
+        model.tab = .search
+        XCTAssertEqual(model.tabBehindSearch, .calendar)
+        XCTAssertEqual(model.mountedWorkspaceTab, .calendar)
+
+        model.openTask("task-B")
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-B")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+
+        // Even tapping the leftover selectedTaskId ("task-A") while Search floats over Calendar
+        // opens a sheet in Search because Tasks is not mounted underneath.
+        model.detailTaskId = nil
+        model.openTask("task-A")
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-A")
+
+        // 3. Mac floating search over Calendar with a LIVE calendarInspectorTaskId ("task-C"):
+        // tapping "task-C" dismisses search back to Calendar instead of stacking a second editor;
+        // tapping "task-D" keeps search's sheet behavior.
+        model.detailTaskId = nil
+        model.tab = .calendar
+        model.calendarInspectorTaskId = "task-C"
+        model.tab = .search
+        model.openTask("task-C")
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-C")
+        XCTAssertNil(model.detailTaskId)
+
+        model.tab = .search
+        model.openTask("task-D")
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-D")
+
+        // 4. Mac floating search over Tasks with a LIVE selectedTaskId ("task-A") and a leftover
+        // calendarInspectorTaskId ("task-A"): tapping "task-A" returns to Tasks (NOT Calendar);
+        // tapping another result "task-E" keeps search's sheet behavior.
+        model.detailTaskId = nil
+        model.calendarInspectorTaskId = "task-A"
+        model.tab = .tasks
+        model.openTask("task-A")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        model.tab = .search
+        XCTAssertEqual(model.mountedWorkspaceTab, .tasks)
+
+        model.openTask("task-A")
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+
+        model.tab = .search
+        model.openTask("task-E")
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-E")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+
+        // 5. Notification for a task already open in the mounted Mac calendar inspector does not stack a sheet.
+        model.detailTaskId = nil
+        model.tab = .calendar
+        model.calendarInspectorTaskId = "task-A"
+        model.openDetailFromNotification("task-A")
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertNil(model.detailTaskId)
+    }
+
+    func testTaskTextSaveCoordinatorCommitsLaterEditsAfterInFlightSaveCompletes() async throws {
+        let (model, store) = try await makeModel()
+        let task = try await store.api.createTask(CreateTaskInput(
+            title: "初始標題",
+            content: "初始描述",
+            start: model.today.description,
+            allDay: true
+        ))
+        await model.reloadData()
+
+        let saver = TaskTextSaveCoordinator()
+        saver.applyLoaded(title: task.title, content: task.content, force: true)
+
+        var firstCommitStarted: CheckedContinuation<Void, Never>?
+        var releaseFirstCommit: CheckedContinuation<Void, Never>?
+        var commitInputs: [UpdateTaskInput] = []
+
+        let commit: @MainActor (UpdateTaskInput) async -> Bool = { input in
+            commitInputs.append(input)
+            if commitInputs.count == 1 {
+                firstCommitStarted?.resume()
+                firstCommitStarted = nil
+                await withCheckedContinuation { cont in
+                    releaseFirstCommit = cont
+                }
+            }
+            return await model.perform { try await $0.updateTask(input) } != nil
+        }
+
+        let checkNotDeleted: @MainActor () async -> Bool = {
+            guard let current = try? await model.api.getTask(id: task.id),
+                  current.deletedAt == nil else { return false }
+            return true
+        }
+
+        // Start manual save for edit 1 and suspend mid-flight.
+        saver.title = "編輯 1"
+        await withCheckedContinuation { started in
+            firstCommitStarted = started
+            saver.requestSave(
+                taskId: task.id,
+                isDeleted: false,
+                canEdit: { true },
+                auto: false,
+                checkNotDeleted: checkNotDeleted,
+                commit: commit
+            )
+        }
+        XCTAssertTrue(saver.isSaving)
+
+        // While save 1 is in flight, user edits title + description and closes (× / switch -> auto save).
+        saver.title = "編輯 2"
+        saver.content = "描述 2"
+        saver.requestSave(
+            taskId: task.id,
+            isDeleted: false,
+            canEdit: { true },
+            auto: true,
+            checkNotDeleted: checkNotDeleted,
+            commit: commit
+        )
+
+        // Release save 1; coordinator must automatically commit edit 2 after save 1 finishes.
+        releaseFirstCommit?.resume()
+        releaseFirstCommit = nil
+        await saver.waitForIdle()
+
+        XCTAssertEqual(commitInputs.count, 2)
+        XCTAssertEqual(commitInputs[0].title, "編輯 1")
+        XCTAssertNil(commitInputs[0].content)
+        XCTAssertEqual(commitInputs[1].title, "編輯 2")
+        XCTAssertEqual(commitInputs[1].content, "描述 2")
+        XCTAssertFalse(saver.isDirty)
+        XCTAssertTrue(saver.savedFlash)
+
+        let persisted = try await store.api.getTask(id: task.id)
+        XCTAssertEqual(persisted.title, "編輯 2")
+        XCTAssertEqual(persisted.content, "描述 2")
+    }
+
+    func testTaskTextSaveCoordinatorRevertDuringInFlightSaveAndFailurePreservesDraft() async throws {
+        let saver = TaskTextSaveCoordinator()
+        saver.applyLoaded(title: "原本標題", content: "原本描述", force: true)
+
+        var firstCommitStarted: CheckedContinuation<Void, Never>?
+        var releaseFirstCommit: CheckedContinuation<Bool, Never>?
+        var committedTitles: [String?] = []
+
+        // 1. User changes title -> starts save -> reverts title back to "原本標題" -> closes (auto save).
+        // Even if a reload arrives mid-flight with the first save's text, the revert must still commit.
+        saver.title = "暫時標題"
+        await withCheckedContinuation { started in
+            firstCommitStarted = started
+            saver.requestSave(
+                taskId: "t1",
+                isDeleted: false,
+                canEdit: { true },
+                auto: false,
+                checkNotDeleted: { true },
+                commit: { input in
+                    committedTitles.append(input.title)
+                    if committedTitles.count == 1 {
+                        firstCommitStarted?.resume()
+                        firstCommitStarted = nil
+                        return await withCheckedContinuation { cont in
+                            releaseFirstCommit = cont
+                        }
+                    }
+                    return true
+                }
+            )
+        }
+
+        saver.title = "原本標題"
+        saver.applyLoaded(title: "暫時標題", content: "原本描述", force: false)
+        XCTAssertEqual(saver.title, "原本標題", "In-flight save must not be clobbered by intermediate load")
+        saver.requestSave(
+            taskId: "t1",
+            isDeleted: false,
+            canEdit: { true },
+            auto: true,
+            checkNotDeleted: { true },
+            commit: { _ in XCTFail("Queued save reuses active coordinator loop"); return true }
+        )
+        releaseFirstCommit?.resume(returning: true)
+        releaseFirstCommit = nil
+        await saver.waitForIdle()
+
+        XCTAssertEqual(committedTitles, ["暫時標題", "原本標題"])
+        XCTAssertEqual(saver.title, "原本標題")
+        XCTAssertEqual(saver.titleBaseline, "原本標題")
+        XCTAssertFalse(saver.isDirty)
+
+        // 2. Save failure keeps the draft dirty and stops without retrying infinitely;
+        // a later edit queued during a failing save is still attempted once, and keeps draft if it fails too.
+        var attempts = 0
+        var failStarted: CheckedContinuation<Void, Never>?
+        var releaseFail: CheckedContinuation<Bool, Never>?
+        saver.title = "失敗版本 1"
+        await withCheckedContinuation { started in
+            failStarted = started
+            saver.requestSave(
+                taskId: "t1",
+                isDeleted: false,
+                canEdit: { true },
+                auto: false,
+                checkNotDeleted: { true },
+                commit: { _ in
+                    attempts += 1
+                    if attempts == 1 {
+                        failStarted?.resume()
+                        failStarted = nil
+                        return await withCheckedContinuation { cont in
+                            releaseFail = cont
+                        }
+                    }
+                    return false
+                }
+            )
+        }
+
+        saver.title = "失敗版本 2"
+        saver.requestSave(
+            taskId: "t1",
+            isDeleted: false,
+            canEdit: { true },
+            auto: true,
+            checkNotDeleted: { true },
+            commit: { _ in false }
+        )
+        releaseFail?.resume(returning: false)
+        releaseFail = nil
+        await saver.waitForIdle()
+
+        XCTAssertEqual(attempts, 2, "Expected initial failing save plus one follow-up attempt for queued edit")
+        XCTAssertEqual(saver.title, "失敗版本 2")
+        XCTAssertEqual(saver.titleBaseline, "原本標題")
+        XCTAssertTrue(saver.isDirty, "Failed save must keep unsaved draft dirty")
+    }
+
+    func testCompactSwitchHandsOffAndAutosavesTitleAndDescription() async throws {
+        let (model, store) = try await makeModel()
+        let task = try await store.api.createTask(CreateTaskInput(
+            title: "跨尺寸標題",
+            content: "跨尺寸描述",
+            start: model.today.description,
+            allDay: true
+        ))
+        await model.reloadData()
+
+        model.setInlineTaskDetailSupported(true)
+        model.tab = .tasks
+        model.openTask(task.id)
+        XCTAssertEqual(model.selectedTaskId, task.id)
+
+        let saver = TaskTextSaveCoordinator()
+        saver.applyLoaded(title: task.title, content: task.content, force: true)
+        saver.title = "跨尺寸標題（已改）"
+        saver.content = "跨尺寸描述（已改）"
+
+        // Shrinking to compact hands off to a single sheet while the disappearing inline editor auto-saves.
+        model.setInlineTaskDetailSupported(false)
+        saver.requestSave(
+            taskId: task.id,
+            isDeleted: false,
+            canEdit: { !model.isViewer(projectId: task.projectId) },
+            auto: true,
+            checkNotDeleted: {
+                guard let current = try? await model.api.getTask(id: task.id),
+                      current.deletedAt == nil else { return false }
+                return true
+            },
+            commit: { input in
+                await model.perform { try await $0.updateTask(input) } != nil
+            }
+        )
+        await saver.waitForIdle()
+
+        XCTAssertNil(model.selectedTaskId)
+        XCTAssertEqual(model.detailTaskId, task.id)
+        let persisted = try await store.api.getTask(id: task.id)
+        XCTAssertEqual(persisted.title, "跨尺寸標題（已改）")
+        XCTAssertEqual(persisted.content, "跨尺寸描述（已改）")
     }
 
     func testWidgetDeepLinkRoutingAndQueuingBeforeLaunchReady() async throws {

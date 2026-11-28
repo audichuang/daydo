@@ -148,10 +148,18 @@ struct DayDoApp: App {
                 .disabled(!model.isSignedIn || model.hasActiveRootSheet || !model.canComposeForCurrentScope)
             }
             CommandMenu("前往") {
-                Button("任務") { model.tab = .tasks }
-                    .keyboardShortcut("1", modifiers: .command)
-                Button("日曆") { model.tab = .calendar }
-                    .keyboardShortcut("2", modifiers: .command)
+                Button("任務") {
+                    guard model.isSignedIn, !model.hasActiveRootSheet else { return }
+                    model.tab = .tasks
+                }
+                .keyboardShortcut("1", modifiers: .command)
+                .disabled(!model.isSignedIn || model.hasActiveRootSheet)
+                Button("日曆") {
+                    guard model.isSignedIn, !model.hasActiveRootSheet else { return }
+                    model.tab = .calendar
+                }
+                .keyboardShortcut("2", modifiers: .command)
+                .disabled(!model.isSignedIn || model.hasActiveRootSheet)
                 Button("搜尋") {
                     guard model.isSignedIn, !model.hasActiveRootSheet else { return }
                     model.tab = .search
@@ -166,8 +174,12 @@ struct DayDoApp: App {
                 }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(!model.isSignedIn || model.hasActiveRootSheet)
-                Button("設定") { model.tab = .settings }
-                    .keyboardShortcut("4", modifiers: .command)
+                Button("設定") {
+                    guard model.isSignedIn, !model.hasActiveRootSheet else { return }
+                    model.tab = .settings
+                }
+                .keyboardShortcut("4", modifiers: .command)
+                .disabled(!model.isSignedIn || model.hasActiveRootSheet)
                 if Platform.isMac {
                     Divider()
                     Button("上一頁") {

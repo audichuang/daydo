@@ -287,14 +287,14 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertNil(model.detailTaskId)
 
         model.tab = .search
-        // Tapping the already-selected task from Search routes to the existing Tasks editor, never a sheet.
+        // On iPad Search, PadTaskColumns is unmounted so tapping A opens a single sheet over Search.
         model.openTask("task-A")
-        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")
-        XCTAssertNil(model.detailTaskId)
 
-        // Switching to Search, returning to Tasks at narrow-regular width, and opening A still keeps one editor.
-        model.tab = .search
+        // Dismissing the Search sheet, returning to Tasks at narrow-regular width, and opening A keeps one editor.
+        model.detailTaskId = nil
         model.tab = .tasks
         model.openTask("task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")

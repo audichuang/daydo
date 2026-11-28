@@ -502,6 +502,32 @@ private let guards: [Guard] = [
         )
     }
 
+    /// Guards that TaskDetailContent serializes overlapping text saves through
+    /// `TaskTextSaveCoordinator` so edits made while an async save is in flight
+    /// are not dropped when closing or switching tasks.
+    @Test func taskDetailTextSaveSerializesInFlightEdits() throws {
+        let detail = try codeLines("ios/DayDo/Screens/Tasks/TaskDetailSheet.swift")
+        #expect(detail.contains("final class TaskTextSaveCoordinator"), "TaskTextSaveCoordinator missing or renamed")
+        let saveBody = try functionBody(named: "saveText", in: detail)
+        #expect(saveBody.contains("textSaver.requestSave("), "TaskDetailContent.saveText must delegate to TaskTextSaveCoordinator")
+        #expect(!saveBody.contains("!isSavingText"), "saveText must not early-return on !isSavingText while a save is in flight")
+    }
+
+    /// Guards that `AppModel.openTask` routes only to editors that are actually mounted
+    /// and visible (`mountedWorkspaceTab`) and that `MacRootView` shares `AppModel.tabBehindSearch`
+    /// instead of duplicating floating-search state.
+    @Test func openTaskRoutesOnlyToMountedEditors() throws {
+        let model = try codeLines("ios/DayDo/App/AppModel.swift")
+        let openTaskBody = try functionBody(named: "openTask", in: model)
+        #expect(openTaskBody.contains("mountedWorkspaceTab"), "openTask must route based on mountedWorkspaceTab, not leftover unmounted ids")
+        #expect(!openTaskBody.contains("selectedTaskId != nil"), "openTask must not force-switch to Tasks from floating search when a leftover selectedTaskId exists")
+
+        let macRoot = try codeLines("ios/DayDo/Screens/Root/MacRootView.swift")
+        #expect(macRoot.contains("model.mountedWorkspaceTab"), "MacRootView must read model.mountedWorkspaceTab")
+        #expect(macRoot.contains("model.tabBehindSearch"), "MacRootView must read model.tabBehindSearch")
+        #expect(!macRoot.contains("@State private var behindSearch"), "MacRootView must not duplicate behindSearch state")
+    }
+
     /// A UIUserInterfaceStyle key in the generated Info.plist pins the app to one appearance and
     /// silently breaks the 淺色／跟隨系統 settings (appearance goes only through AppearanceApplier).
     @Test func infoPlistDoesNotPinInterfaceStyle() throws {

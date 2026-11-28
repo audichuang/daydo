@@ -52,6 +52,7 @@ final class AppModel {
     let syncEnabled: Bool
     private let clock: any Swift.Clock<Duration>
     private let reduceMotion: @MainActor () -> Bool
+    private let isMac: Bool
 
     // Lookups shared by many screens
     var projects: [Project] = []
@@ -84,7 +85,21 @@ final class AppModel {
     var showingMeNamePrompt = false
 
     // Navigation
-    var tab: MainTab = .tasks
+    var tab: MainTab = .tasks {
+        didSet {
+            if tab != .search {
+                tabBehindSearch = tab
+            }
+        }
+    }
+    /// The last non-search tab; on Mac, the floating Search panel renders over this tab.
+    private(set) var tabBehindSearch: MainTab = .tasks
+
+    /// The tab whose workspace is currently mounted on screen.
+    /// On Mac, Search floats over `tabBehindSearch`; on iPad and iPhone, `tab` itself is mounted.
+    var mountedWorkspaceTab: MainTab {
+        (isMac && tab == .search) ? tabBehindSearch : tab
+    }
     /// Unsent quick-add titles per scope; kept here so switching list/kanban (which rebuilds TaskListScreen) does not drop them.
     var quickAddDrafts: [TaskScope: String] = [:]
     var scope: TaskScope = .smart(.today) {
@@ -128,7 +143,7 @@ final class AppModel {
         if let selectedTaskId {
             return inlineDetailSubpageTaskId != selectedTaskId && inlineDetailFocusedTaskId != selectedTaskId
         }
-        return Platform.isMac
+        return isMac
     }
 
     /// Task opened from a notification while another detail sheet was open;
@@ -155,7 +170,7 @@ final class AppModel {
 
     /// Whether the active window shell hosts the persistent inline/overlay task detail pane
     /// on the Tasks tab (Mac and regular-width iPad). Updated solely by `RootView`.
-    private(set) var supportsInlineTaskDetail: Bool = Platform.isMac
+    private(set) var supportsInlineTaskDetail: Bool
 
     /// Updates whether the active window shell hosts the Tasks inline/overlay detail pane.
     /// Leaving the regular shell (e.g. iPad resized down to compact Split View) clears
@@ -173,44 +188,41 @@ final class AppModel {
         }
     }
 
-    /// Opens a task's detail through a single presentation rule so the same task can
-    /// never have both an inline/overlay editor and a modal sheet at the same time:
-    /// - On Mac, if `id` is already open in the Calendar inspector, return to Calendar.
-    /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`):
-    ///   - If `id` is already selected (`selectedTaskId == id`), route to that existing
-    ///     editor (switching to `.tasks` if needed) instead of opening a sheet.
-    ///   - On `.tasks`, always select `id` inline (triggering the existing save/switch
-    ///     lifecycle on any previously selected task) instead of opening a sheet.
-    ///   - On Mac `.search`, which floats over a live Tasks editor, switch `selectedTaskId`
-    ///     and return to `.tasks` rather than stacking a sheet over an active inline editor.
+    /// Opens a task's detail through a single presentation rule based only on editors
+    /// that are actually mounted and visible for the current shell (never leftover ids
+    /// from unmounted tabs):
+    /// - On Mac, if `id` is open in a currently mounted Calendar inspector (on `.calendar`
+    ///   or behind floating `.search`), return to `.calendar` without stacking a sheet.
+    /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`)
+    ///   and the Tasks workspace is actually mounted (`mountedWorkspaceTab == .tasks`):
+    ///   - On Mac floating `.search` over `.tasks`, only dismiss search back to `.tasks`
+    ///     when `id` matches the live `selectedTaskId`; other results keep search's sheet.
+    ///   - On `.tasks`, select `id` inline (or focus it if already selected).
     /// - Otherwise, present `TaskDetailSheet` via `detailTaskId`.
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
-        if Platform.isMac && calendarInspectorTaskId == id {
-            if tab != .calendar { tab = .calendar }
+        guard !hasActiveRootSheet else { return }
+        let mountedTab = mountedWorkspaceTab
+        if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
+            if tab == .search { tab = .calendar }
             return
         }
-        guard !hasActiveRootSheet else { return }
-        if supportsInlineTaskDetail {
-            if selectedTaskId == id {
-                if tab != .tasks { tab = .tasks }
+        if supportsInlineTaskDetail && mountedTab == .tasks {
+            if tab == .search {
+                if selectedTaskId == id {
+                    tab = .tasks
+                    return
+                }
+            } else {
                 if let sectionId {
                     selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
                 }
-                if focusIfAlreadyInline {
-                    detailFocusTrigger += 1
+                if selectedTaskId == id {
+                    if focusIfAlreadyInline {
+                        detailFocusTrigger += 1
+                    }
+                } else {
+                    selectedTaskId = id
                 }
-                return
-            }
-            if tab == .tasks {
-                if let sectionId {
-                    selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
-                }
-                selectedTaskId = id
-                return
-            }
-            if Platform.isMac && tab == .search && selectedTaskId != nil {
-                selectedTaskId = id
-                tab = .tasks
                 return
             }
         }
@@ -554,7 +566,8 @@ final class AppModel {
         reduceMotion: @escaping @MainActor () -> Bool = { UIAccessibility.isReduceMotionEnabled },
         defaults: UserDefaults = .standard,
         sharedDefaults: UserDefaults? = AppModel.defaultSharedDefaults,
-        arguments: [String] = ProcessInfo.processInfo.arguments
+        arguments: [String] = ProcessInfo.processInfo.arguments,
+        isMac: Bool = Platform.isMac
     ) {
         self.store = store
         self.api = store.api
@@ -562,6 +575,8 @@ final class AppModel {
         self.syncEnabled = syncEnabled
         self.clock = clock
         self.reduceMotion = reduceMotion
+        self.isMac = isMac
+        self.supportsInlineTaskDetail = isMac
         self.defaults = defaults
         self.sharedDefaults = sharedDefaults
         let resolvedTransport: any SyncTransport = transport ?? HTTPSyncTransport(

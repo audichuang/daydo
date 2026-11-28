@@ -49,6 +49,131 @@ struct TaskDetailEmptyState: View {
     }
 }
 
+/// Coordinates buffered title/description saves for one `TaskDetailContent` instance.
+/// Serializes overlapping saves so edits made while an async save is in flight are
+/// still committed after the running save completes (including after the editor disappears),
+/// while keeping drafts intact if a save fails.
+@MainActor
+@Observable
+final class TaskTextSaveCoordinator {
+    enum Trigger {
+        case manual
+        case auto
+    }
+
+    var title = ""
+    private(set) var titleBaseline = ""
+    var content = ""
+    private(set) var contentBaseline = ""
+    private(set) var savedFlash = false
+    private(set) var isSaving = false
+    var isDeleting = false
+
+    private var inFlightTitle = false
+    private var inFlightContent = false
+    private var pendingTrigger: Trigger?
+    private var saveTask: Task<Void, Never>?
+
+    var titleDirty: Bool { title != titleBaseline }
+    var contentDirty: Bool { content != contentBaseline }
+    var isDirty: Bool { titleDirty || contentDirty }
+
+    func applyLoaded(title loadedTitle: String, content loadedContent: String, force: Bool) {
+        if force || (!inFlightTitle && !titleDirty) {
+            title = loadedTitle
+            titleBaseline = loadedTitle
+        }
+        if force || (!inFlightContent && !contentDirty) {
+            content = loadedContent
+            contentBaseline = loadedContent
+        }
+    }
+
+    func requestSave(
+        taskId: String,
+        isDeleted: Bool,
+        canEdit: @escaping @MainActor () -> Bool,
+        auto: Bool,
+        checkNotDeleted: @escaping @MainActor () async -> Bool,
+        commit: @escaping @MainActor (UpdateTaskInput) async -> Bool
+    ) {
+        guard !isDeleting, canEdit() else { return }
+        if auto && isDeleted { return }
+        let trigger: Trigger = auto ? .auto : .manual
+
+        if isSaving {
+            if pendingTrigger != .manual {
+                pendingTrigger = trigger
+            }
+            return
+        }
+
+        guard nextInput(taskId: taskId, auto: auto) != nil else { return }
+
+        isSaving = true
+        saveTask = Task { [self] in
+            defer {
+                inFlightTitle = false
+                inFlightContent = false
+                isSaving = false
+                pendingTrigger = nil
+                saveTask = nil
+            }
+            var activeTrigger: Trigger? = trigger
+            while let current = activeTrigger {
+                activeTrigger = nil
+                guard !isDeleting, canEdit() else { return }
+                let isAuto = current == .auto
+                guard let (input, savedTitle, savedContent) = nextInput(taskId: taskId, auto: isAuto) else {
+                    if let queued = pendingTrigger {
+                        pendingTrigger = nil
+                        activeTrigger = queued
+                    }
+                    continue
+                }
+                if isAuto {
+                    guard await checkNotDeleted() else {
+                        pendingTrigger = nil
+                        return
+                    }
+                    guard !isDeleting, canEdit() else { return }
+                }
+                inFlightTitle = savedTitle != nil
+                inFlightContent = savedContent != nil
+                let succeeded = await commit(input)
+                inFlightTitle = false
+                inFlightContent = false
+                if succeeded {
+                    if let savedTitle { titleBaseline = savedTitle }
+                    if let savedContent { contentBaseline = savedContent }
+                    savedFlash = true
+                }
+                if let queued = pendingTrigger {
+                    pendingTrigger = nil
+                    activeTrigger = queued
+                }
+            }
+        }
+    }
+
+    func waitForIdle() async {
+        while let task = saveTask {
+            await task.value
+        }
+    }
+
+    private func nextInput(taskId: String, auto: Bool) -> (input: UpdateTaskInput, title: String?, content: String?)? {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saveTitle = titleDirty && (!auto || !trimmedTitle.isEmpty)
+        let saveContent = contentDirty
+        guard saveTitle || saveContent else { return nil }
+        var input = UpdateTaskInput(taskId: taskId)
+        if saveTitle { input.title = title }
+        if saveContent { input.content = content }
+        return (input, saveTitle ? title : nil, saveContent ? content : nil)
+    }
+}
+
 struct TaskDetailContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
@@ -67,12 +192,11 @@ struct TaskDetailContent: View {
     enum Page { case detail, date, time }
 
     @State private var task: TodoTask?
-    @State private var title = ""
-    @State private var titleBaseline = ""
-    @State private var content = ""
-    @State private var contentBaseline = ""
+    @State private var textSaver = TaskTextSaveCoordinator()
     @State private var editingContent = false
     @State private var page: Page = .detail
+    // Unconfirmed date-panel drafts apply only on 確定; leaving the editor (tab switch,
+    // task switch, compact switch, or close) intentionally cancels them.
     @State private var draft = DateDraft()
     @State private var newItem = ""
     @State private var showRaw = false
@@ -88,18 +212,12 @@ struct TaskDetailContent: View {
     @State private var downloadingAttachmentIds: Set<String> = []
     @State private var attachmentErrors: [String: AttachmentDownloadError] = [:]
     @State private var attachmentError: String?
-    @State private var savedFlash = false
-    @State private var isSavingText = false
-    @State private var isDeleting = false
     @FocusState private var focus: Field?
     enum Field { case title, content, item }
 
-    private var titleDirty: Bool { title != titleBaseline }
-    private var contentDirty: Bool { content != contentBaseline }
-
     var dirty: Bool {
         guard let task, !model.isViewer(projectId: task.projectId) else { return false }
-        return titleDirty || contentDirty
+        return textSaver.isDirty
     }
 
     var body: some View {
@@ -181,6 +299,7 @@ struct TaskDetailContent: View {
     // MARK: Detail page
 
     @ViewBuilder var detail: some View {
+        @Bindable var textSaver = textSaver
         if let task {
             let readOnly = model.isViewer(projectId: task.projectId)
             let isDone = model.displaysCompleted(task)
@@ -189,7 +308,7 @@ struct TaskDetailContent: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         statusRow(task, readOnly: readOnly, isDone: isDone)
-                        TextField("任務標題", text: $title, axis: .vertical)
+                        TextField("任務標題", text: $textSaver.title, axis: .vertical)
                             .txt(22, .bold)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
@@ -223,9 +342,11 @@ struct TaskDetailContent: View {
 
     @ViewBuilder
     private func descriptionField(readOnly: Bool) -> some View {
+        @Bindable var textSaver = textSaver
+        let currentContent = textSaver.content
         // Plain-text descriptions stay a TextField so keyboard (Tab) navigation can still reach them.
-        let linked: AttributedString? = !content.isEmpty && (readOnly || (!editingContent && focus != .content))
-            ? DescriptionLinks.linkified(content) : nil
+        let linked: AttributedString? = !currentContent.isEmpty && (readOnly || (!editingContent && focus != .content))
+            ? DescriptionLinks.linkified(currentContent) : nil
         if let linked, linked.runs.contains(where: { $0.link != nil }) {
             let text = Text(linked)
                 .txt(15)
@@ -236,7 +357,7 @@ struct TaskDetailContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .contentShape(Rectangle())
                 .accessibilityIdentifier("taskContentField")
-                .accessibilityValue(content)
+                .accessibilityValue(currentContent)
             if readOnly {
                 text
             } else {
@@ -245,7 +366,7 @@ struct TaskDetailContent: View {
                 }
             }
         } else {
-            TextField("新增描述", text: $content, axis: .vertical)
+            TextField("新增描述", text: $textSaver.content, axis: .vertical)
                 .txt(15)
                 .lineSpacing(6)
                 .foregroundStyle(Palette.textBody)
@@ -317,7 +438,7 @@ struct TaskDetailContent: View {
             .accessibilityLabel("所屬清單：\(model.project(task.projectId)?.name ?? "")" + (readOnly ? "" : "，點擊更換"))
 
             if !readOnly {
-                PillButton(title: !dirty && savedFlash ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) { saveText() }
+                PillButton(title: !dirty && textSaver.savedFlash ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) { saveText() }
 
                 Menu {
                     Menu("優先級", systemImage: "flag") {
@@ -328,13 +449,13 @@ struct TaskDetailContent: View {
                     Button("複製任務", systemImage: "plus.square.on.square") { duplicate(task) }
                     Button("刪除", systemImage: "trash", role: .destructive) {
                         let id = task.id
-                        isDeleting = true
+                        textSaver.isDeleting = true
                         Task {
                             let deleted = await model.deleteTask(id: id)
                             if deleted {
                                 onClose()
                             } else {
-                                isDeleting = false
+                                textSaver.isDeleting = false
                             }
                         }
                     }
@@ -661,42 +782,31 @@ struct TaskDetailContent: View {
             openDate(t)
             if p == "time" { page = .time }
         }
-        if first || !titleDirty {
-            title = t.title
-            titleBaseline = t.title
-        }
-        if first || !contentDirty {
-            content = t.content
-            contentBaseline = t.content
-        }
+        textSaver.applyLoaded(title: t.title, content: t.content, force: first)
     }
 
     func saveText(auto: Bool = false) {
-        guard let task, !isSavingText, !isDeleting else { return }
-        if auto && task.deletedAt != nil { return }
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let saveTitle = titleDirty && (!auto || !trimmedTitle.isEmpty)
-        let saveContent = contentDirty
-        guard saveTitle || saveContent, !model.isViewer(projectId: task.projectId) else { return }
-        let t = title, c = content
-        var input = UpdateTaskInput(taskId: task.id)
-        if saveTitle { input.title = t }
-        if saveContent { input.content = c }
-        let finalInput = input
-        if !auto { focus = nil }
-        isSavingText = true
-        Task {
-            defer { isSavingText = false }
-            if auto {
-                guard let current = try? await model.api.getTask(id: finalInput.taskId),
-                      current.deletedAt == nil else { return }
-            }
-            if await model.perform({ try await $0.updateTask(finalInput) }) != nil {
-                if saveTitle { titleBaseline = t }
-                if saveContent { contentBaseline = c }
-                savedFlash = true
-            }
+        guard let task else { return }
+        let id = task.id
+        let projectId = task.projectId
+        let isDeleted = task.deletedAt != nil
+        if !auto && !model.isViewer(projectId: projectId) {
+            focus = nil
         }
+        textSaver.requestSave(
+            taskId: id,
+            isDeleted: isDeleted,
+            canEdit: { !model.isViewer(projectId: projectId) },
+            auto: auto,
+            checkNotDeleted: {
+                guard let current = try? await model.api.getTask(id: id),
+                      current.deletedAt == nil else { return false }
+                return true
+            },
+            commit: { input in
+                await model.perform { try await $0.updateTask(input) } != nil
+            }
+        )
     }
 
     func toggleDone(_ task: TodoTask) {
