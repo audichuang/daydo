@@ -294,11 +294,12 @@ struct NextWidgetView: View {
                         let bg = WidgetPalette.eventBarFill(hex, completed: done)
                         let fg = WidgetPalette.eventBarText(hex, completed: done)
 
+                        let stripeW: CGFloat = block.isPrimary ? 4 : 2.5
                         Link(destination: WidgetDeepLink.task(block.task.id).url) {
                             HStack(alignment: .top, spacing: 0) {
                                 Rectangle()
                                     .fill(WidgetPalette.eventBarStripe(hex, completed: done))
-                                    .frame(width: block.isPrimary ? 4 : 2.5)
+                                    .frame(width: stripeW)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(block.task.title)
                                         .font(.system(size: 11, weight: .bold))
@@ -313,7 +314,9 @@ struct NextWidgetView: View {
                                             .lineLimit(1)
                                     }
                                 }
-                                .padding(.horizontal, 6)
+                                // The stripe is new; take its width out of the leading inset so titles keep their width.
+                                .padding(.leading, 6 - stripeW)
+                                .padding(.trailing, 6)
                                 .padding(.vertical, 3)
                                 Spacer(minLength: 0)
                             }

@@ -216,7 +216,8 @@ private struct WidgetCalendarWeekView: View {
                                 .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
                                 .strikethrough(done)
                                 .lineLimit(1)
-                                .padding(.horizontal, 2)
+                                // The 2pt stripe replaces the old leading inset so titles keep their width.
+                                .padding(.trailing, 2)
                             Spacer(minLength: 0)
                         }
                         .frame(width: barW, height: barH, alignment: .leading)

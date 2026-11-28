@@ -375,6 +375,9 @@ struct TimeGrid: View {
         let neededWidth: CGFloat = 3 + 4 + Self.ownerAvatarMinTitleWidth + 4 + avatarSize + strokeWidth + 4
         let neededHeight: CGFloat = avatarSize + strokeWidth + topInset
         let showAvatar = owner != nil && w >= neededWidth && h >= neededHeight
+        // Shared by the Mac and touch branches so neither can drift back to its own colors.
+        let titleColor = Palette.eventBarText(colorHex, completed: done)
+        let timeColor = Palette.eventBarSecondaryText(colorHex, completed: done)
         return HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
@@ -383,20 +386,20 @@ struct TimeGrid: View {
                     // Title only: a "[HH:MM]" prefix crowded out titles of side-by-side blocks and showed the wrong day on cross-midnight continuations.
                     Text(task.title)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Palette.eventBarText(colorHex, completed: done))
+                        .foregroundStyle(titleColor)
                         .strikethrough(done)
                         .lineLimit(1)
                     if showRange, let s = schedule {
                         Text(DateText.range(s, separator: "-"))
                             .font(.system(size: 11, weight: .regular))
                             .monospacedDigit()
-                            .foregroundStyle(Palette.eventBarSecondaryText(colorHex, completed: done))
+                            .foregroundStyle(timeColor)
                             .lineLimit(1)
                     }
                 } else {
-                    Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(colorHex, completed: done))
+                    Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(titleColor)
                         .strikethrough(done).lineLimit(h > 40 ? 3 : 1).multilineTextAlignment(.leading)
-                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(Palette.eventBarSecondaryText(colorHex, completed: done)).lineLimit(1) }
+                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(timeColor).lineLimit(1) }
                 }
             }
             .padding(.horizontal, 4)

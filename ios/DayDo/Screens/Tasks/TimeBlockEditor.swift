@@ -193,15 +193,16 @@ struct TimeBlockEditor: View {
     func block(width: CGFloat) -> some View {
         let h = max(CGFloat(e - s), 20)
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10).fill(accent.color.opacity(0.8))
+            RoundedRectangle(cornerRadius: 10).fill(Palette.eventBarFill(accent.hex))
             RoundedRectangle(cornerRadius: 10).strokeBorder(accent.color, lineWidth: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.isEmpty ? "新任務" : title).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                    .foregroundStyle(Palette.eventBarText(accent.hex))
                 if h > 34 {
-                    Text(DateText.hm(s) + " – " + (e >= 1440 ? "隔日 " : "") + DateText.hm(e)).font(.system(size: 12)).opacity(0.85)
+                    Text(DateText.hm(s) + " – " + (e >= 1440 ? "隔日 " : "") + DateText.hm(e)).font(.system(size: 12))
+                        .foregroundStyle(Palette.eventBarSecondaryText(accent.hex))
                 }
             }
-            .foregroundStyle(accent.onAccent)
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
         .frame(width: width, height: h)

@@ -948,6 +948,53 @@ private let guards: [Guard] = [
         let extractedOldCreate = try #require(extractBlock(startingAt: timeGridCreateSpec.anchor, in: oldCreatePreview))
         #expect(!violations(in: extractedOldCreate, spec: timeGridCreateSpec).isEmpty, "guard misses the old drag-create preview colors")
 
+        // Time-grid blocks: one branch (Mac) once kept `done ? Palette.done : Palette.text` while the other used roles.
+        let blockContentSpec = ComponentSpec(
+            file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+            anchor: "private func blockContent(",
+            palette: "Palette",
+            requiredRoles: ["eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+            forbidListColor: true,
+            forbidTextSecondary: true,
+            forbiddenTokens: ["Palette.done", "Palette.text)", "Palette.text :"]
+        )
+        let oldMacBranch = """
+        private func blockContent(task: TodoTask) -> some View {
+            let titleColor = Palette.eventBarText(colorHex, completed: done)
+            let timeColor = Palette.eventBarSecondaryText(colorHex, completed: done)
+            Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done))
+            if Platform.isMac {
+                Text(task.title).foregroundStyle(done ? Palette.done : Palette.text)
+            } else {
+                Text(task.title).foregroundStyle(titleColor)
+                Text(range).foregroundStyle(timeColor)
+            }
+        }
+        """
+        let extractedOldMac = try #require(extractBlock(startingAt: blockContentSpec.anchor, in: oldMacBranch))
+        #expect(!violations(in: extractedOldMac, spec: blockContentSpec).isEmpty, "guard misses one platform branch reverting to Palette.done/text")
+
+        // Date panel time block once used accent.color.opacity(0.8) with accent.onAccent text (2.5–2.6:1 for blue/purple).
+        let timeBlockEditorSpec = ComponentSpec(
+            file: "ios/DayDo/Screens/Tasks/TimeBlockEditor.swift",
+            anchor: "func block(width: CGFloat)",
+            palette: "Palette",
+            requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText"],
+            forbidListColor: true,
+            forbidTextSecondary: true,
+            forbiddenTokens: ["accent.onAccent", "accent.color.opacity("]
+        )
+        let oldTimeBlock = """
+        func block(width: CGFloat) -> some View {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(accent.color.opacity(0.8))
+                Text(title).foregroundStyle(accent.onAccent)
+            }
+        }
+        """
+        let extractedOldBlock = try #require(extractBlock(startingAt: timeBlockEditorSpec.anchor, in: oldTimeBlock))
+        #expect(!violations(in: extractedOldBlock, spec: timeBlockEditorSpec).isEmpty, "guard misses the old time block editor colors")
+
         let specs: [ComponentSpec] = [
             ComponentSpec(
                 file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
@@ -973,14 +1020,8 @@ private let guards: [Guard] = [
                 forbidListColor: true,
                 forbidTextSecondary: true
             ),
-            ComponentSpec(
-                file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
-                anchor: "private func blockContent(",
-                palette: "Palette",
-                requiredRoles: ["eventBarText", "eventBarSecondaryText", "eventBarStripe"],
-                forbidListColor: true,
-                forbidTextSecondary: true
-            ),
+            blockContentSpec,
+            timeBlockEditorSpec,
             ComponentSpec(
                 file: "ios/DayDo/Screens/Calendar/WeekAgendaGrid.swift",
                 anchor: "private func taskRow(",
