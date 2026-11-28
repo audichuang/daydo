@@ -368,6 +368,22 @@ private let guards: [Guard] = [
             ".keyboardShortcut(.escape)",
         ]
     ),
+    Guard(
+        name: "event bar fills come from Palette/WidgetPalette.eventBar*, never inline listColor(...).opacity(",
+        directories: ["ios/DayDo/Screens", "ios/DayDo/Components", "ios/DayDoWidgets/Views"],
+        pattern: #"(?:Widget)?Palette\.listColor\([^\n]*\.opacity\(|WidgetPalette\.tintedListText\("#,
+        allow: [
+            // WidgetTheme defines WidgetPalette.tintedListText and uses it for WidgetAccent.text.
+            "ios/DayDoWidgets/Views/WidgetTheme.swift",
+        ],
+        bad: [
+            "WidgetPalette.listColor(hex).opacity(0.22)",
+            "WidgetPalette.listColor(event.projectColorHex).opacity(0.22)",
+            "WidgetPalette.listColor(chip.projectColorHex).opacity(0.20)",
+            "Palette.listColor(model.project(t.projectId)?.color).opacity(0.28)",
+            "WidgetPalette.tintedListText(hex)",
+        ]
+    ),
 ]
 
 @Suite struct ArchitectureTests {
@@ -658,5 +674,53 @@ private let guards: [Guard] = [
         }
         #expect(sawFlags == Set(flags), "Expected all destructive test flags to exist in ios/DayDo; renamed? saw=\(sawFlags.sorted())")
         #expect(offenses.isEmpty, "Destructive test launch args outside #if DEBUG: \(offenses.joined(separator: ", "))")
+    }
+
+    /// Catches the indirect form of ad-hoc event fills (`let color = Palette.listColor(...)`
+    /// followed later by `color.opacity(...)`) used by the old CalendarMonth, TimeGrid, and
+    /// WeekAgendaGrid copies.
+    @Test func eventBarFillsDoNotDeriveOpacityFromListColorVariables() throws {
+        let assignRegex = try NSRegularExpression(
+            pattern: #"\b(?:let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:Widget)?Palette\.listColor\("#
+        )
+
+        func violatingVars(in source: String) throws -> [String] {
+            var hits: [String] = []
+            let matches = assignRegex.matches(in: source, range: NSRange(source.startIndex..., in: source))
+            for m in matches {
+                guard let nameRange = Range(m.range(at: 1), in: source) else { continue }
+                let varName = String(source[nameRange])
+                let useRegex = try NSRegularExpression(pattern: #"\b"# + NSRegularExpression.escapedPattern(for: varName) + #"\.opacity\("#)
+                if useRegex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil {
+                    hits.append(varName)
+                }
+            }
+            return hits
+        }
+
+        // Verify the guard is non-hollow against the old CalendarMonth, TimeGrid, and WeekAgendaGrid copies.
+        let badSamples = [
+            "let color = Palette.listColor(bar.colorHex)\n.fill(color.opacity(done ? 0.1 : 0.28))",
+            "let color = Palette.listColor(model.project(t.projectId)?.color)\n.fill(color.opacity(0.28))",
+            "let c = WidgetPalette.listColor(hex)\n.fill(c.opacity(0.22))",
+        ]
+        for sample in badSamples {
+            #expect(!(try violatingVars(in: sample)).isEmpty, "guard misses indirect listColor opacity sample: \(sample)")
+        }
+        #expect(try violatingVars(in: "let iconColor = Palette.listColor(color)\nImage(systemName: \"list.bullet\").foregroundStyle(iconColor)").isEmpty)
+
+        let allow = [
+            // List-icon preview badge in EditListSheet (not an event bar/chip/block).
+            "ios/DayDo/Screens/Lists/EditListSheet.swift",
+        ]
+        let files = swiftFiles(in: ["ios/DayDo/Screens", "ios/DayDo/Components", "ios/DayDoWidgets/Views"])
+        var offenses: [String] = []
+        for rel in files where rel != "ios/DayDoWidgets/Views/WidgetTheme.swift" {
+            let vars = try violatingVars(in: try codeLines(rel))
+            if !vars.isEmpty {
+                offenses.append(rel)
+            }
+        }
+        #expect(offenses.sorted() == allow.sorted(), "Event fills must use Palette/WidgetPalette.eventBar* instead of listColor + .opacity(: \(offenses.joined(separator: ", "))")
     }
 }

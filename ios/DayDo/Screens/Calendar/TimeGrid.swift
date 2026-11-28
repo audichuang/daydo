@@ -304,29 +304,31 @@ struct TimeGrid: View {
     /// Width budget for the Mac single-line `[HH:MM] ` time prefix at 12pt medium.
 
     func allDayChip(_ t: TodoTask, width: CGFloat) -> some View {
-        let color = Palette.listColor(model.project(t.projectId)?.color)
+        let colorHex = model.project(t.projectId)?.color
+        let done = t.isCompleted
         let owner = partnerOwner(for: t, show: showOwnerAvatars, members: model.members)
         // Same title-first rule as timed blocks: color bar 2 + leading 4 + title
         // + trailing 2 + avatar 14 + stroke 1 + trailing 3.
         let showAvatar = owner != nil && width >= 2 + 4 + Self.ownerAvatarMinTitleWidth + 2 + 14 + 1 + 3
         return Button(action: { openTask(t.id) }) {
             HStack(spacing: 0) {
-                Rectangle().fill(color).frame(width: 2)
+                Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 2)
                 Text(t.title)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(t.isCompleted ? Palette.done : Palette.text)
+                    .foregroundStyle(Palette.eventBarText(colorHex, completed: done))
+                    .strikethrough(done)
                     .lineLimit(1)
                     .padding(.leading, 4)
                     .padding(.trailing, showAvatar ? 2 : 4)
                 Spacer(minLength: 0)
                 if showAvatar, let owner {
                     OwnerAvatarBadge(member: owner, size: 14, strokeWidth: 1)
-                        .opacity(t.isCompleted ? 0.75 : 1)
+                        .opacity(done ? 0.75 : 1)
                         .padding(.trailing, 3)
                 }
             }
             .frame(width: width, height: 19)
-            .background(RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.28)))
+            .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(colorHex, completed: done)))
             .clipShape(RoundedRectangle(cornerRadius: 3))
         }
         .buttonStyle(.press(scale: 0.96, opacity: 0.88))
@@ -344,13 +346,13 @@ struct TimeGrid: View {
     }
 
     func block(_ b: DayLayout.Block, colW: CGFloat) -> some View {
-        let color = Palette.listColor(model.project(b.task.projectId)?.color)
+        let colorHex = model.project(b.task.projectId)?.color
         let w = colW / CGFloat(b.lanes) - 2
         let h = max(CGFloat(b.end - b.start) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
         let done = b.task.isCompleted
         let owner = partnerOwner(for: b.task, show: showOwnerAvatars, members: model.members)
-        return blockContent(task: b.task, schedule: b.task.schedule, color: color, owner: owner, width: w, height: h)
-            .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(done ? 0.12 : 0.3)))
+        return blockContent(task: b.task, schedule: b.task.schedule, colorHex: colorHex, owner: owner, width: w, height: h)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: done)))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
@@ -365,7 +367,7 @@ struct TimeGrid: View {
         .macTaskContextMenu(b.task)
     }
 
-    private func blockContent(task: TodoTask, schedule: Schedule?, color: Color, owner: Member?, width w: CGFloat, height h: CGFloat) -> some View {
+    private func blockContent(task: TodoTask, schedule: Schedule?, colorHex: String?, owner: Member?, width w: CGFloat, height h: CGFloat) -> some View {
         let done = task.isCompleted
         let avatarSize: CGFloat = (w >= 84 && h >= 32) ? 16 : 14
         let strokeWidth: CGFloat = 1
@@ -374,14 +376,14 @@ struct TimeGrid: View {
         let neededHeight: CGFloat = avatarSize + strokeWidth + topInset
         let showAvatar = owner != nil && w >= neededWidth && h >= neededHeight
         return HStack(alignment: .top, spacing: 0) {
-            Rectangle().fill(color).frame(width: 3)
+            Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 if Platform.isMac {
                     let showRange = h >= 36 && schedule?.startMinute != nil
                     // Title only: a "[HH:MM]" prefix crowded out titles of side-by-side blocks and showed the wrong day on cross-midnight continuations.
                     Text(task.title)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(done ? Palette.done : Palette.text)
+                        .foregroundStyle(Palette.eventBarText(colorHex, completed: done))
                         .strikethrough(done)
                         .lineLimit(1)
                     if showRange, let s = schedule {
@@ -392,7 +394,7 @@ struct TimeGrid: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(done ? Palette.done : Palette.text)
+                    Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(colorHex, completed: done))
                         .strikethrough(done).lineLimit(h > 40 ? 3 : 1).multilineTextAlignment(.leading)
                     if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(Palette.textSecondary).lineLimit(1) }
                 }
@@ -509,7 +511,7 @@ struct TimeGrid: View {
                     copy.schedule = previewSchedule
                     return copy
                 }()
-                let color = Palette.listColor(model.project(task.projectId)?.color)
+                let colorHex = model.project(task.projectId)?.color
                 let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
                 let segments: [(Int, DayLayout.Block)] = days.enumerated().flatMap { colIdx, d in
                     DayLayout.blocks(for: [previewTask], on: d).map { (colIdx, $0) }
@@ -522,9 +524,9 @@ struct TimeGrid: View {
                         let h = max(CGFloat(seg.end - seg.start) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
                         let x = gutter + colW * CGFloat(colIdx) + 1
                         let y = CGFloat(seg.start) / 60 * hourH
-                        blockContent(task: previewTask, schedule: previewSchedule, color: color, owner: owner, width: w, height: h)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.42)))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color, lineWidth: 1.5))
+                        blockContent(task: previewTask, schedule: previewSchedule, colorHex: colorHex, owner: owner, width: w, height: h)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: task.isCompleted)))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.eventBarStripe(colorHex, completed: task.isCompleted), lineWidth: 1.5))
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .shadow(color: Palette.navShadow, radius: 6, y: 3)
                             .scaleEffect(reduceMotion ? 1 : 1.03)

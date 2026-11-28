@@ -347,7 +347,6 @@ struct WeekRow: View, Equatable {
                     }
                 }
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
-                    let color = Palette.listColor(bar.colorHex)
                     let done = bar.isCompleted
                     let barWidth = max(0, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 3)
                     let showTrailingTime = fillHeight
@@ -357,10 +356,10 @@ struct WeekRow: View, Equatable {
                     let showLeadingTimePrefix = bar.startColumn == bar.endColumn && !showTrailingTime
                     Button(action: { open(bar.taskId) }) {
                         HStack(spacing: 0) {
-                            Rectangle().fill(color).frame(width: 2)
+                            Rectangle().fill(Palette.eventBarStripe(bar.colorHex, completed: done)).frame(width: 2)
                             Text((bar.continues ? "‹ " : "") + (showLeadingTimePrefix ? bar.timedPrefix : "") + bar.title)
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(done ? Palette.done : Palette.text.opacity(0.92))
+                                .foregroundStyle(Palette.eventBarText(bar.colorHex, completed: done))
                                 .strikethrough(done)
                                 .lineLimit(1)
                                 .padding(.leading, 3)
@@ -376,7 +375,7 @@ struct WeekRow: View, Equatable {
                             }
                         }
                         .frame(width: barWidth, height: laneH - 2, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(color.opacity(done ? 0.1 : 0.28)))
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(bar.colorHex, completed: done)))
                         .clipShape(RoundedRectangle(cornerRadius: 3))
                     }
                     .buttonStyle(.press(scale: 0.96, opacity: 0.88))

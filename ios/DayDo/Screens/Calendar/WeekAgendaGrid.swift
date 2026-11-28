@@ -265,7 +265,7 @@ struct WeekAgendaGrid: View {
     }
 
     private func taskRow(_ task: TodoTask, on day: LocalDay, cellWidth: CGFloat, rowHeight: CGFloat) -> some View {
-        let color = Palette.listColor(model.project(task.projectId)?.color)
+        let colorHex = model.project(task.projectId)?.color
         let isDone = model.displaysCompleted(task)
         let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
         let startMinute = task.schedule.flatMap { DayLayout.clippedRange(for: $0, on: day)?.start }
@@ -280,12 +280,12 @@ struct WeekAgendaGrid: View {
         return Button(action: { openTask(task.id) }) {
             HStack(spacing: 4) {
                 Rectangle()
-                    .fill(color)
+                    .fill(Palette.eventBarStripe(colorHex, completed: isDone))
                     .frame(width: 2.5)
                 Text(task.title)
                     .font(.system(size: titleFontSize, weight: .medium))
-                    .foregroundStyle(isDone ? Palette.done : Palette.text)
-                    .strikethrough(isDone, color: Palette.done)
+                    .foregroundStyle(Palette.eventBarText(colorHex, completed: isDone))
+                    .strikethrough(isDone)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 2)
@@ -296,16 +296,15 @@ struct WeekAgendaGrid: View {
                     Text(DateText.hm(m))
                         .font(.system(size: timeFontSize, weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(isDone ? Palette.done : Palette.textSecondary)
+                        .foregroundStyle(Palette.textSecondary)
                         .fixedSize()
                 }
             }
             .padding(.trailing, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: rowHeight)
-            .background(RoundedRectangle(cornerRadius: 3).fill(color.opacity(isDone ? 0.08 : 0.16)))
+            .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(colorHex, completed: isDone)))
             .clipShape(RoundedRectangle(cornerRadius: 3))
-            .opacity(isDone ? 0.75 : 1)
         }
         .buttonStyle(.press(scale: 0.97, opacity: 0.88))
         .macTaskContextMenu(task)

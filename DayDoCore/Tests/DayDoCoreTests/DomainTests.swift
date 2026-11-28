@@ -374,6 +374,29 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         #expect(TaskGrouping.calendarDayTasks(tasks, on: d1).map(\.id) == ["allday", "overnight", "morning", "done"])
         #expect(DayLayout.clippedRange(for: tasks[2].schedule!, on: d1)?.start == 0)
     }
+
+    @Test func calendarDayTasksSortsCompletedPartForDay() {
+        let d0 = day("2026-11-24")
+        let d1 = day("2026-11-25")
+        func completed(_ id: String, _ schedule: Schedule) -> TodoTask {
+            var t = task(id, schedule)
+            t.status = 2
+            return t
+        }
+        let tasks = [
+            completed("done-2100", .timed(d1, start: 21 * 60, end: 22 * 60)),
+            completed("done-1330", .timed(d1, start: 13 * 60 + 30, end: 14 * 60)),
+            completed("done-1000", .timed(d1, start: 10 * 60, end: 11 * 60)),
+            completed("done-overnight", .timed(d0, start: 23 * 60, end: 30)),
+            completed("done-allday", .allDay(d1)),
+            task("active-1500", .timed(d1, start: 15 * 60, end: 16 * 60)),
+            task("active-0900", .timed(d1, start: 9 * 60, end: 10 * 60)),
+        ]
+        #expect(
+            TaskGrouping.calendarDayTasks(tasks, on: d1).map(\.id)
+                == ["active-0900", "active-1500", "done-allday", "done-overnight", "done-1000", "done-1330", "done-2100"]
+        )
+    }
 }
 
 @Suite struct DayLayoutTests {

@@ -216,17 +216,27 @@ struct NextWidgetView: View {
                 let extraAllDay = max(0, data.allDayToday.count - shownChips.count)
                 HStack(spacing: 6) {
                     ForEach(shownChips) { chip in
+                        let done = chip.task.isCompleted
+                        let hex = chip.projectColorHex
                         Link(destination: WidgetDeepLink.task(chip.task.id).url) {
-                            Text(chip.displayTitle)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(WidgetPalette.tintedListText(chip.projectColorHex))
-                                .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(WidgetPalette.listColor(chip.projectColorHex).opacity(0.20))
-                                )
+                            HStack(spacing: 0) {
+                                Rectangle()
+                                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                    .frame(width: 2)
+                                Text(chip.displayTitle)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+                                    .strikethrough(done)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                     }
                     if extraAllDay > 0 {
@@ -277,35 +287,46 @@ struct NextWidgetView: View {
                         let y = topPad + CGFloat(block.startMinute - winStartMin) / totalMinutes * usableH
                         let h = max(18, CGFloat(block.endMinute - block.startMinute) / totalMinutes * usableH)
 
+                        let done = block.task.isCompleted
+                        let hex = block.projectColorHex
                         let bg = block.isPrimary
                             ? accent.color
-                            : WidgetPalette.listColor(block.projectColorHex).opacity(0.22)
+                            : WidgetPalette.eventBarFill(hex, completed: done)
                         let fg = block.isPrimary
                             ? accent.onAccent
-                            : WidgetPalette.tintedListText(block.projectColorHex)
+                            : WidgetPalette.eventBarText(hex, completed: done)
 
                         Link(destination: WidgetDeepLink.task(block.task.id).url) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(block.task.title)
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(fg)
-                                    .lineLimit(1)
-                                if h >= 32 {
-                                    Text(block.timeText)
-                                        .font(.system(size: 10))
-                                        .monospacedDigit()
-                                        .foregroundStyle(fg.opacity(0.85))
-                                        .lineLimit(1)
+                            HStack(alignment: .top, spacing: 0) {
+                                if !block.isPrimary {
+                                    Rectangle()
+                                        .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                        .frame(width: 2.5)
                                 }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(block.task.title)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(fg)
+                                        .strikethrough(done)
+                                        .lineLimit(1)
+                                    if h >= 32 {
+                                        Text(block.timeText)
+                                            .font(.system(size: 10))
+                                            .monospacedDigit()
+                                            .foregroundStyle(block.isPrimary ? fg.opacity(0.85) : WidgetPalette.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
                             .frame(width: w, height: h, alignment: .topLeading)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(bg)
                             )
-                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         .offset(x: x, y: y)
                     }

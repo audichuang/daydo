@@ -202,23 +202,29 @@ private struct WidgetCalendarWeekView: View {
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
                     let done = bar.task.isCompleted
                     let hex = projectColorsById[bar.task.projectId]
-                    let bg = done ? WidgetPalette.doneBackground : WidgetPalette.listColor(hex).opacity(0.22)
-                    let fg = done ? WidgetPalette.doneText : WidgetPalette.tintedListText(hex)
                     let barW = max(8, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 2)
                     let barX = colW * CGFloat(bar.startColumn) + 1
                     let barY = headerH + CGFloat(bar.lane) * laneStep
 
                     Link(destination: WidgetDeepLink.task(bar.task.id).url) {
-                        Text((bar.continues ? "‹ " : "") + bar.task.title)
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(fg)
-                            .lineLimit(1)
-                            .padding(.horizontal, 2)
-                            .frame(width: barW, height: barH, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(bg)
-                            )
+                        HStack(spacing: 0) {
+                            Rectangle()
+                                .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                .frame(width: 2)
+                            Text((bar.continues ? "‹ " : "") + bar.task.title)
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+                                .strikethrough(done)
+                                .lineLimit(1)
+                                .padding(.horizontal, 2)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: barW, height: barH, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     }
                     .offset(x: barX, y: barY)
                 }

@@ -52,7 +52,7 @@ struct WeekWidgetView: View {
                             Text("\(dayAgenda.day.day)")
                                 .font(.system(size: 13, weight: isToday ? .bold : .semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(isToday ? accent.onAccent : WidgetPalette.textDay)
+                                .foregroundStyle(isToday ? accent.onAccent : (isPast ? WidgetPalette.textSecondary : WidgetPalette.textDay))
                                 .padding(.horizontal, isToday ? 5 : 0)
                                 .frame(minWidth: 20, minHeight: 17)
                                 .background(
@@ -64,7 +64,6 @@ struct WeekWidgetView: View {
                                 .frame(width: 4, height: 4)
                         }
                         .frame(maxWidth: .infinity)
-                        .opacity(isPast ? 0.5 : 1)
                     }
                 }
             }
@@ -137,7 +136,7 @@ struct WeekWidgetView: View {
                             Text("\(dayAgenda.day.day)")
                                 .font(.system(size: 12.5, weight: isToday ? .bold : .semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(isToday ? accent.onAccent : WidgetPalette.textDay)
+                                .foregroundStyle(isToday ? accent.onAccent : (isPast ? WidgetPalette.textSecondary : WidgetPalette.textDay))
                                 .padding(.horizontal, isToday ? 5 : 0)
                                 .frame(minWidth: 20, minHeight: 15)
                                 .background(
@@ -159,19 +158,26 @@ struct WeekWidgetView: View {
                         HStack(spacing: 4) {
                             ForEach(visible) { event in
                                 let done = event.task.isCompleted
-                                let bg = done ? WidgetPalette.doneBackground : WidgetPalette.listColor(event.projectColorHex).opacity(0.22)
-                                let fg = done ? WidgetPalette.doneText : WidgetPalette.tintedListText(event.projectColorHex)
+                                let hex = event.projectColorHex
                                 Link(destination: WidgetDeepLink.task(event.task.id).url) {
-                                    Text(event.task.title)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(fg)
-                                        .lineLimit(1)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                .fill(bg)
-                                        )
+                                    HStack(spacing: 0) {
+                                        Rectangle()
+                                            .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                            .frame(width: 2)
+                                        Text(event.task.title)
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+                                            .strikethrough(done)
+                                            .lineLimit(1)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                                 }
                             }
                             if extra > 0 {
@@ -187,7 +193,6 @@ struct WeekWidgetView: View {
                         .fill(WidgetPalette.divider)
                         .frame(height: 1)
                 }
-                .opacity(isPast ? 0.5 : 1)
             }
         }
     }
@@ -219,7 +224,7 @@ struct WeekWidgetView: View {
                                     Text("\(dayAgenda.day.day)")
                                         .font(.system(size: 13.5, weight: .bold))
                                         .monospacedDigit()
-                                        .foregroundStyle(isToday ? accent.onAccent : WidgetPalette.textDay)
+                                        .foregroundStyle(isToday ? accent.onAccent : (isPast ? WidgetPalette.textSecondary : WidgetPalette.textDay))
                                         .padding(.horizontal, isToday ? 5 : 0)
                                         .frame(minHeight: 18)
                                         .background(
@@ -252,9 +257,12 @@ struct WeekWidgetView: View {
                         .frame(width: colW, height: geo.size.height, alignment: .topLeading)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isToday ? accent.color.opacity(0.12) : .clear)
+                                .fill(isToday ? accent.color.opacity(0.05) : .clear)
                         )
-                        .opacity(isPast ? 0.5 : 1)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isToday ? accent.color.opacity(0.22) : .clear, lineWidth: 1)
+                        )
                     }
                 }
             }
@@ -264,12 +272,12 @@ struct WeekWidgetView: View {
 
     private func columnEventRow(_ event: WidgetCalendarData.DayAgenda.Event) -> some View {
         let done = event.task.isCompleted
-        let barColor = done ? WidgetPalette.doneText : WidgetPalette.listColor(event.projectColorHex)
+        let hex = event.projectColorHex
         return Link(destination: WidgetDeepLink.task(event.task.id).url) {
             HStack(alignment: .top, spacing: 4) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(barColor)
-                    .frame(width: 3)
+                Rectangle()
+                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                    .frame(width: 2.5)
                 VStack(alignment: .leading, spacing: 1) {
                     if let time = event.timeText {
                         Text(time)
@@ -280,13 +288,22 @@ struct WeekWidgetView: View {
                     }
                     Text(event.task.title)
                         .font(.system(size: 11))
-                        .foregroundStyle(done ? WidgetPalette.doneText : WidgetPalette.text)
+                        .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+                        .strikethrough(done)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
+                .padding(.vertical, 2)
+                .padding(.trailing, 3)
+                Spacer(minLength: 0)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(WidgetPalette.eventBarFill(hex, completed: done))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
     }
 
@@ -368,14 +385,13 @@ struct WidgetAgendaEventRow: View {
 
     var body: some View {
         let done = event.task.isCompleted
-        let dotColor = done ? WidgetPalette.doneText : WidgetPalette.listColor(event.projectColorHex)
-        let titleColor = done ? WidgetPalette.doneText : WidgetPalette.text
+        let hex = event.projectColorHex
 
         Link(destination: WidgetDeepLink.task(event.task.id).url) {
             HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(dotColor)
-                    .frame(width: 4, height: titleSize)
+                Rectangle()
+                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                    .frame(width: 2.5)
                 if let time = event.timeText {
                     Text(time)
                         .font(.system(size: timeSize))
@@ -387,10 +403,19 @@ struct WidgetAgendaEventRow: View {
                 }
                 Text(event.task.title)
                     .font(.system(size: titleSize))
-                    .foregroundStyle(titleColor)
+                    .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
+                    .strikethrough(done)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 1)
+            .padding(.trailing, 4)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(WidgetPalette.eventBarFill(hex, completed: done))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
     }
 }

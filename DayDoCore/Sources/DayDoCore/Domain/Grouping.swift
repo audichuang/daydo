@@ -24,10 +24,11 @@ public enum TaskGrouping {
         }
     }
 
-    /// Tasks occurring on `day`: active tasks sorted by day time first, then completed.
+    /// Tasks occurring on `day`: active tasks first, then completed, each sorted by day time.
     public static func calendarDayTasks(_ tasks: [TodoTask], on day: LocalDay) -> [TodoTask] {
         let items = tasks.filter { $0.schedule?.occurs(on: day) == true }
-        return sortForDay(items.filter { !$0.isCompleted }, on: day) + items.filter(\.isCompleted)
+        return sortForDay(items.filter { !$0.isCompleted }, on: day)
+            + sortForDay(items.filter(\.isCompleted), on: day)
     }
 
     public static func isOverdue(_ t: TodoTask, today: LocalDay) -> Bool {

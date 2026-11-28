@@ -89,6 +89,43 @@ final class WidgetSnapshotTests: XCTestCase {
         ]
         let denseCalData = WidgetCalendarData.build(tasks: denseTasks, projectsById: denseProjects, today: denseToday)
 
+        // Saturday fixture: today = last day of the Sunday-first week (11/22..11/28),
+        // events on past days (passed in reverse chronological order to verify sorting),
+        // completed events on past days, and an empty today column.
+        let satToday = LocalDay(year: 2026, month: 11, day: 28) // Saturday
+        let satProjects = [
+            "g": Project(id: "g", name: "公司", color: "#4FC3A1", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "a", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            "b": Project(id: "b", name: "工作", color: "#4AA8E8", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "b", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            "o": Project(id: "o", name: "行程", color: "#E98A5B", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "c", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            "p": Project(id: "p", name: "個人", color: "#C77DDB", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "d", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+        ]
+        func satTask(_ id: String, _ title: String, _ projectId: String, _ day: LocalDay, _ startMin: Int? = nil, _ endMin: Int? = nil, completed: Bool = false) -> TodoTask {
+            var t = denseTask(id, title, projectId, day, startMin, endMin)
+            t.status = completed ? 2 : 0
+            return t
+        }
+        let satTasks: [TodoTask] = [
+            satTask("sun-2", "週日採買", "p", LocalDay(year: 2026, month: 11, day: 22), 16 * 60, 17 * 60),
+            satTask("sun-1", "晨跑", "o", LocalDay(year: 2026, month: 11, day: 22), 8 * 60, 9 * 60, completed: true),
+            satTask("mon-2", "客戶簡報", "g", LocalDay(year: 2026, month: 11, day: 23), 14 * 60, 15 * 60),
+            satTask("mon-1", "週一站會", "b", LocalDay(year: 2026, month: 11, day: 23), 10 * 60, 10 * 60 + 30),
+            satTask("tue-done-late", "晚間複習", "p", LocalDay(year: 2026, month: 11, day: 24), 20 * 60, 21 * 60, completed: true),
+            satTask("tue-done-early", "晨間讀書", "b", LocalDay(year: 2026, month: 11, day: 24), 9 * 60, 10 * 60, completed: true),
+            satTask("tue-active", "設計走查", "g", LocalDay(year: 2026, month: 11, day: 24), 15 * 60, 16 * 60),
+            satTask("wed-3", "晚餐聚會", "o", LocalDay(year: 2026, month: 11, day: 25), 19 * 60, 21 * 60),
+            satTask("wed-2", "架構討論", "g", LocalDay(year: 2026, month: 11, day: 25), 13 * 60 + 30, 14 * 60 + 30),
+            satTask("wed-1", "產品同步", "b", LocalDay(year: 2026, month: 11, day: 25), 10 * 60, 11 * 60),
+            satTask("thu-done-2", "整理紀錄", "g", LocalDay(year: 2026, month: 11, day: 26), 17 * 60, 18 * 60, completed: true),
+            satTask("thu-done-1", "寄送報價", "b", LocalDay(year: 2026, month: 11, day: 26), 11 * 60, 12 * 60, completed: true),
+            satTask("fri-2", "週五發版", "g", LocalDay(year: 2026, month: 11, day: 27), 16 * 60, 17 * 60),
+            satTask("fri-1", "程式審查", "b", LocalDay(year: 2026, month: 11, day: 27), 10 * 60, 11 * 60),
+        ]
+        let satCalData = WidgetCalendarData.build(tasks: satTasks, projectsById: satProjects, today: satToday)
+        // Completed past-day events stay chronologically ordered (09:00 before 20:00, 11:00 before 17:00).
+        XCTAssertEqual(satCalData.weekDays[2].events.map(\.task.id), ["tue-active", "tue-done-early", "tue-done-late"])
+        XCTAssertEqual(satCalData.weekDays[3].events.map(\.task.id), ["wed-1", "wed-2", "wed-3"])
+        XCTAssertEqual(satCalData.weekDays[4].events.map(\.task.id), ["thu-done-1", "thu-done-2"])
+
         let accent = WidgetAccent(hex: "#FF8A1E")
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {
@@ -117,6 +154,9 @@ final class WidgetSnapshotTests: XCTestCase {
             ("week-medium-midweek-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(WeekWidgetView(data: midWeekCalData, family: .systemMedium, accent: accent))),
             ("week-large-midweek-ipadmini", .systemLarge, CGSize(width: 253, height: 253), AnyView(WeekWidgetView(data: midWeekCalData, family: .systemLarge, accent: accent))),
             ("week-xl-midweek-ipadmini", .systemExtraLarge, CGSize(width: 527, height: 253), AnyView(WeekWidgetView(data: midWeekCalData, family: .systemExtraLarge, accent: accent))),
+            ("week-medium-saturday-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(WeekWidgetView(data: satCalData, family: .systemMedium, accent: accent))),
+            ("week-large-saturday-ipadmini", .systemLarge, CGSize(width: 253, height: 253), AnyView(WeekWidgetView(data: satCalData, family: .systemLarge, accent: accent))),
+            ("week-xl-saturday-ipadmini", .systemExtraLarge, CGSize(width: 527, height: 253), AnyView(WeekWidgetView(data: satCalData, family: .systemExtraLarge, accent: accent))),
         ]
         _ = projectsById
 
@@ -182,8 +222,8 @@ final class WidgetSnapshotTests: XCTestCase {
             ("dividerSoft", WidgetPalette.dividerSoft, "#2A2C2E", "#E7E9EB"),
             ("text", WidgetPalette.text, "#F1F3F2", "#111314"),
             ("textSecondary", WidgetPalette.textSecondary, "#9BA3A0", "#5F6764"),
-            ("textTertiary", WidgetPalette.textTertiary, "#8A928F", "#6F7774"),
-            ("textMuted", WidgetPalette.textMuted, "#737B78", "#767E7B"),
+            ("textTertiary", WidgetPalette.textTertiary, "#8A928F", "#646C69"),
+            ("textMuted", WidgetPalette.textMuted, "#737B78", "#68706D"),
             ("textSection", WidgetPalette.textSection, "#C9CFCC", "#3A403E"),
             ("textDay", WidgetPalette.textDay, "#E6E9E8", "#1D201F"),
             ("doneBackground", WidgetPalette.doneBackground, "#26282A", "#ECEDEF"),
@@ -208,6 +248,32 @@ final class WidgetSnapshotTests: XCTestCase {
             hex(WidgetPalette.tintedListText("#4AA8E8"), traits: darkTraits),
             hex(WidgetPalette.tintedListText("#4AA8E8"), traits: lightTraits)
         )
+
+        // Event bar fills: opaque, >= 7:1 WCAG contrast for every list color and extreme hexes.
+        func contrastRatio(_ a: Color, _ b: Color, traits: UITraitCollection) -> Double {
+            func lum(_ color: Color) -> Double {
+                let resolved = UIColor(color).resolvedColor(with: traits)
+                var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0, al: CGFloat = 0
+                XCTAssertTrue(resolved.getRed(&r, green: &g, blue: &bl, alpha: &al))
+                XCTAssertEqual(al, 1, accuracy: 0.01)
+                func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+                return 0.2126 * lin(Double(r)) + 0.7152 * lin(Double(g)) + 0.0722 * lin(Double(bl))
+            }
+            let la = lum(a), lb = lum(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+
+        let probeHexes: [String?] = Palette.listColors.map(\.1) + [nil, "#FFFFFF", "#FFFF00", "#000000"]
+        for probe in probeHexes {
+            let fill = WidgetPalette.eventBarFill(probe, completed: false)
+            let text = WidgetPalette.eventBarText(probe, completed: false)
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: darkTraits), 7.0, "Dark contrast for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light contrast for \(probe ?? "nil")")
+        }
+        XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: darkTraits), "#242628")
+        XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: lightTraits), "#ECEDEF")
+        XCTAssertEqual(hex(WidgetPalette.eventBarText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")
+        XCTAssertEqual(hex(WidgetPalette.eventBarText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
     }
 
     func testWidgetAppearanceModifierForcesLightInsideDarkWindow() async throws {
