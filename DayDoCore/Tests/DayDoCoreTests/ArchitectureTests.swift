@@ -469,6 +469,14 @@ private let guards: [Guard] = [
     /// - `AppModel.setInlineTaskDetailSupported` is driven solely by `RootView`, and views do not
     ///   carry a parallel `inlineTaskDetailAvailable` environment key.
     @Test func padTaskDetailPresentationStaysSingleSourceOfTruth() throws {
+        // The pad tasks pane mounts its editor from AppModel.inlineTaskId only, never selectedTaskId,
+        // so a sheet editing the same task suppresses the inline one.
+        do {
+            let pad = try String(contentsOf: repoRoot.appendingPathComponent("ios/DayDo/Screens/Root/PadTaskColumns.swift"), encoding: .utf8)
+            #expect(pad.contains("if let taskId = model.inlineTaskId"), "PadTaskColumns must mount the inline editor from model.inlineTaskId")
+            #expect(!pad.contains("if let taskId = model.selectedTaskId"), "PadTaskColumns must not mount the inline editor from selectedTaskId")
+        }
+
         let padColumns = try codeLines("ios/DayDo/Screens/Root/PadTaskColumns.swift")
         let widthFormulaCount = padColumns.components(separatedBy: "minListWidth + dividerWidth + minDetailWidth").count - 1
         #expect(widthFormulaCount == 1, "PadTasksLayout.resolve must reuse canShowInlineDetail instead of duplicating the width rule")

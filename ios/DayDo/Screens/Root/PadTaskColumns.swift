@@ -128,7 +128,7 @@ struct PadTaskColumns: View {
                 totalWidth: totalWidth,
                 sidebarPreferredOpen: sidebarPreferredOpen,
                 overlaySidebarOpen: overlaySidebarOpen,
-                hasSelection: model.selectedTaskId != nil
+                hasSelection: model.inlineTaskId != nil
             )
             let isSidebarVisible = layout.showDockedSidebar || layout.showOverlaySidebar
 
@@ -155,7 +155,7 @@ struct PadTaskColumns: View {
                 .allowsHitTesting(!layout.showOverlaySidebar && layout.detailPresentation != .fullWidth)
                 .accessibilityHidden(layout.showOverlaySidebar || layout.detailPresentation == .fullWidth)
 
-                if let taskId = model.selectedTaskId {
+                if let taskId = model.inlineTaskId {
                     TaskDetailContent(
                         taskId: taskId,
                         isInline: true,

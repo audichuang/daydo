@@ -240,6 +240,18 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.inlineDetailAllowsSelectionShortcuts)
     }
 
+    func testInlineTaskHiddenWhileSameTaskIsInSheet() async throws {
+        let (model, _) = try await makeModel()
+        model.setInlineTaskDetailSupported(true)
+        model.selectedTaskId = "task-1"
+        XCTAssertEqual(model.inlineTaskId, "task-1")
+        // Widget/search path: the same task ends up in the root sheet while still selected.
+        model.detailTaskId = "task-1"
+        XCTAssertNil(model.inlineTaskId, "inline editor must not mount while the sheet edits the same task")
+        model.detailTaskId = "task-2"
+        XCTAssertEqual(model.inlineTaskId, "task-1")
+    }
+
     func testOpenTaskRouting() async throws {
         let (model, _) = try await makeModel()
 

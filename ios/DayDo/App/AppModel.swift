@@ -114,6 +114,12 @@ final class AppModel {
     var drawerOpen = false
     var hasPushedNavigation = false
     var detailTaskId: String?
+    /// Task the iPad tasks pane may edit inline. Nil while the same task is open in the root sheet,
+    /// so no navigation path (widget, search, notification) can mount a second editor for it.
+    var inlineTaskId: String? {
+        guard let id = selectedTaskId, detailTaskId != id else { return nil }
+        return id
+    }
     var selectedTaskRow: TaskRowSelection?
     /// Mac calendar: task open in the calendar's side detail pane.
     var calendarInspectorTaskId: String?
