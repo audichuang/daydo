@@ -242,30 +242,40 @@ final class AppModelTests: XCTestCase {
         let (model, _) = try await makeModel()
 
         // Regular width in Tasks tab selects inline without bumping focus by default.
+        model.setInlineTaskDetailSupported(true)
         model.tab = .tasks
-        model.openTask("task-1", inlineAvailable: true)
+        model.openTask("task-1")
         XCTAssertEqual(model.selectedTaskId, "task-1")
         XCTAssertNil(model.detailTaskId)
         XCTAssertEqual(model.detailFocusTrigger, 0)
 
         // Tapping the same task again without focusIfAlreadyInline does not bump focus.
-        model.openTask("task-1", inlineAvailable: true)
+        model.openTask("task-1")
         XCTAssertEqual(model.detailFocusTrigger, 0)
 
         // Keyboard Return on the already-selected inline task bumps detailFocusTrigger.
-        model.openTask("task-1", inlineAvailable: true, focusIfAlreadyInline: true)
+        model.openTask("task-1", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailFocusTrigger, 1)
 
-        // Regular width outside Tasks tab opens the sheet instead of inline selection.
+        // Opening the already-selected task from another tab routes back to the existing inline editor.
         model.tab = .calendar
-        model.openTask("task-2", inlineAvailable: true)
+        model.openTask("task-1")
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.selectedTaskId, "task-1")
+        XCTAssertNil(model.detailTaskId)
+
+        // Opening a different task from Calendar opens a sheet while Tasks is unmounted.
+        model.tab = .calendar
+        model.openTask("task-2")
         XCTAssertEqual(model.detailTaskId, "task-2")
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
-        // Compact width in Tasks tab opens the sheet (even with focusIfAlreadyInline).
+        // Leaving regular width clears stale selection; compact width opens a sheet.
         model.detailTaskId = nil
+        model.setInlineTaskDetailSupported(false)
+        XCTAssertNil(model.selectedTaskId)
         model.tab = .tasks
-        model.openTask("task-3", inlineAvailable: false, focusIfAlreadyInline: true)
+        model.openTask("task-3", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailTaskId, "task-3")
         XCTAssertEqual(model.detailFocusTrigger, 1)
 

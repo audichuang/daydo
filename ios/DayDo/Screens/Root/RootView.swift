@@ -19,11 +19,9 @@ struct RootView: View {
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
-    private var inlineTaskDetailAvailable: Bool {
+    private var supportsInlineTaskDetail: Bool {
         if Platform.isMac { return true }
-        guard isRegular else { return false }
-        guard let rootWidth else { return true }
-        return PadTasksLayout.canShowInlineDetail(totalWidth: rootWidth)
+        return isRegular
     }
 
     private var holdSplash: Bool {
@@ -114,7 +112,7 @@ struct RootView: View {
                                 }
                             },
                             onReturn: { id in
-                                model.openTask(id, inlineAvailable: inlineTaskDetailAvailable, focusIfAlreadyInline: true)
+                                model.openTask(id, focusIfAlreadyInline: true)
                             },
                             onDelete: { id in
                                 model.deleteSelectedTask(id: id)
@@ -206,7 +204,9 @@ struct RootView: View {
             Text(model.errorMessage ?? "")
         }
         .environment(\.isRegularWindow, isRegular)
-        .environment(\.inlineTaskDetailAvailable, inlineTaskDetailAvailable)
+        .onChange(of: supportsInlineTaskDetail, initial: true) { _, supported in
+            model.setInlineTaskDetailSupported(supported)
+        }
         .background {
             // Keep `.dark` on the window until SplashOverlay (#0E0F10) finishes dismissing
             // so the status bar stays light-content with no dark flash before the light UI is on screen.

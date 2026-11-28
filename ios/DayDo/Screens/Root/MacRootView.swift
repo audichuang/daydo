@@ -101,6 +101,13 @@ struct MacRootView: View {
     /// Tasks are always two columns (sidebar + list/detail); the sidebar folds away when narrow.
     private func syncColumnVisibility() {
         guard shownTab == .tasks else { return }
-        columnVisibility = RegularSplitVisibility.defaultVisibility(wide: isWide, isTasks: true, isKanban: true)
+        columnVisibility = RegularSplitVisibility.defaultVisibility(isWide: isWide)
+    }
+}
+
+/// Default `NavigationSplitViewVisibility` used by `MacRootView`'s tasks split.
+enum RegularSplitVisibility {
+    static func defaultVisibility(isWide: Bool) -> NavigationSplitViewVisibility {
+        isWide ? .all : .detailOnly
     }
 }

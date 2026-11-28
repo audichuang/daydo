@@ -153,29 +153,68 @@ final class AppModel {
         calendarCommandTrigger += 1
     }
 
-    /// Opens a task's detail inline in the split view when in a regular-width
-    /// window on the Tasks tab; otherwise opens it as a root sheet.
-    func openTask(_ id: String, sectionId: String? = nil, inlineAvailable: Bool, focusIfAlreadyInline: Bool = false) {
-        // Mac search floats over a live editor; a second editor for the same task would let its stale draft win later.
-        if Platform.isMac && tab == .search {
-            if calendarInspectorTaskId == id { tab = .calendar; return }
-            if selectedTaskId == id { tab = .tasks; return }
-        }
-        if inlineAvailable && tab == .tasks {
-            if let sectionId {
-                selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
+    /// Whether the active window shell hosts the persistent inline/overlay task detail pane
+    /// on the Tasks tab (Mac and regular-width iPad). Updated solely by `RootView`.
+    private(set) var supportsInlineTaskDetail: Bool = Platform.isMac
+
+    /// Updates whether the active window shell hosts the Tasks inline/overlay detail pane.
+    /// Leaving the regular shell (e.g. iPad resized down to compact Split View) clears
+    /// `selectedTaskId` so widening again can never spawn a second editor; if the user was
+    /// actively viewing a task on the Tasks tab, it hands off to the detail sheet.
+    func setInlineTaskDetailSupported(_ supported: Bool) {
+        let wasSupported = supportsInlineTaskDetail
+        supportsInlineTaskDetail = supported
+        guard wasSupported != supported else { return }
+        if !supported, let activeId = selectedTaskId {
+            selectedTaskId = nil
+            if tab == .tasks && !hasActiveRootSheet {
+                detailTaskId = activeId
             }
+        }
+    }
+
+    /// Opens a task's detail through a single presentation rule so the same task can
+    /// never have both an inline/overlay editor and a modal sheet at the same time:
+    /// - On Mac, if `id` is already open in the Calendar inspector, return to Calendar.
+    /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`):
+    ///   - If `id` is already selected (`selectedTaskId == id`), route to that existing
+    ///     editor (switching to `.tasks` if needed) instead of opening a sheet.
+    ///   - On `.tasks`, always select `id` inline (triggering the existing save/switch
+    ///     lifecycle on any previously selected task) instead of opening a sheet.
+    ///   - On Mac `.search`, which floats over a live Tasks editor, switch `selectedTaskId`
+    ///     and return to `.tasks` rather than stacking a sheet over an active inline editor.
+    /// - Otherwise, present `TaskDetailSheet` via `detailTaskId`.
+    func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
+        if Platform.isMac && calendarInspectorTaskId == id {
+            if tab != .calendar { tab = .calendar }
+            return
+        }
+        guard !hasActiveRootSheet else { return }
+        if supportsInlineTaskDetail {
             if selectedTaskId == id {
+                if tab != .tasks { tab = .tasks }
+                if let sectionId {
+                    selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
+                }
                 if focusIfAlreadyInline {
                     detailFocusTrigger += 1
                 }
-            } else {
-                selectedTaskId = id
+                return
             }
-        } else {
-            guard !hasActiveRootSheet else { return }
-            detailTaskId = id
+            if tab == .tasks {
+                if let sectionId {
+                    selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
+                }
+                selectedTaskId = id
+                return
+            }
+            if Platform.isMac && tab == .search && selectedTaskId != nil {
+                selectedTaskId = id
+                tab = .tasks
+                return
+            }
         }
+        detailTaskId = id
     }
 
     /// Opens a task's detail without replacing a sheet that is already open.
@@ -184,7 +223,7 @@ final class AppModel {
         if hasActiveRootSheet {
             pendingDetailTaskId = id
         } else {
-            openTask(id, inlineAvailable: false)
+            openTask(id)
         }
     }
 
@@ -397,7 +436,7 @@ final class AppModel {
         }
         if let next = pendingDetailTaskId {
             pendingDetailTaskId = nil
-            openTask(next, inlineAvailable: false)
+            openTask(next)
         }
     }
     var composing: ComposeRequest?

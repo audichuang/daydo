@@ -24,16 +24,29 @@ enum PadTasksLayout {
     static let wideThreshold: CGFloat = 1280
     static let dividerWidth: CGFloat = 1
 
+    enum DetailPresentation: Equatable {
+        /// No task selected.
+        case none
+        /// Window fits list (>= 360pt) + divider + detail (>= 320pt) side by side.
+        case sideBySide
+        /// Window is too narrow for list + detail side by side: keep the same detail view
+        /// mounted as a full-width overlay over the list so drafts survive resizing.
+        case fullWidth
+    }
+
     struct Metrics: Equatable {
-        /// True when the window can host list + inline detail (collapsing the sidebar first).
+        /// True when the window can host list + side-by-side detail (collapsing the sidebar first).
         let inlineDetailAvailable: Bool
+        /// How the selected task's detail is presented without tearing down its view tree.
+        let detailPresentation: DetailPresentation
         /// True when the list sidebar fits side-by-side without pushing list below `minListWidth`.
         let canDockSidebar: Bool
         let showDockedSidebar: Bool
         let showOverlaySidebar: Bool
-        let showInlineDetail: Bool
         let sidebarWidth: CGFloat
         let detailWidth: CGFloat
+        /// Trailing space reserved on the base workspace for a side-by-side detail pane + divider.
+        let detailReservedTrailingWidth: CGFloat
     }
 
     static func canShowInlineDetail(totalWidth: CGFloat) -> Bool {
@@ -50,45 +63,58 @@ enum PadTasksLayout {
         let contentWidth = max(0, totalWidth - railWidth)
         let sidebarWidth = totalWidth >= wideThreshold ? wideSidebarWidth : defaultSidebarWidth
         let preferredDetail = totalWidth >= wideThreshold ? wideDetailWidth : defaultDetailWidth
-        let inlineDetailAvailable = contentWidth >= minListWidth + dividerWidth + minDetailWidth
-        let showInlineDetail = hasSelection && inlineDetailAvailable
+        let inlineDetailAvailable = canShowInlineDetail(totalWidth: totalWidth)
 
-        let canDockSidebar: Bool
-        let detailWidth: CGFloat
-        if showInlineDetail {
-            let fitsAllThree = (contentWidth - sidebarWidth - dividerWidth) >= minListWidth + dividerWidth + preferredDetail
-            canDockSidebar = fitsAllThree
-            let showDocked = sidebarPreferredOpen && canDockSidebar
-            let remainingForListAndDetail = contentWidth - (showDocked ? sidebarWidth + dividerWidth : 0)
-            let maxDetail = max(minDetailWidth, remainingForListAndDetail - minListWidth - dividerWidth)
-            detailWidth = min(preferredDetail, maxDetail)
-            return Metrics(
-                inlineDetailAvailable: true,
-                canDockSidebar: canDockSidebar,
-                showDockedSidebar: showDocked,
-                showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
-                showInlineDetail: true,
-                sidebarWidth: sidebarWidth,
-                detailWidth: detailWidth
-            )
+        if hasSelection {
+            if inlineDetailAvailable {
+                let fitsAllThree = (contentWidth - sidebarWidth - dividerWidth) >= minListWidth + dividerWidth + preferredDetail
+                let canDockSidebar = fitsAllThree
+                let showDocked = sidebarPreferredOpen && canDockSidebar
+                let remainingForListAndDetail = contentWidth - (showDocked ? sidebarWidth + dividerWidth : 0)
+                let maxDetail = max(minDetailWidth, remainingForListAndDetail - minListWidth - dividerWidth)
+                let detailWidth = min(preferredDetail, maxDetail)
+                return Metrics(
+                    inlineDetailAvailable: true,
+                    detailPresentation: .sideBySide,
+                    canDockSidebar: canDockSidebar,
+                    showDockedSidebar: showDocked,
+                    showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
+                    sidebarWidth: sidebarWidth,
+                    detailWidth: detailWidth,
+                    detailReservedTrailingWidth: detailWidth + dividerWidth
+                )
+            } else {
+                return Metrics(
+                    inlineDetailAvailable: false,
+                    detailPresentation: .fullWidth,
+                    canDockSidebar: false,
+                    showDockedSidebar: false,
+                    showOverlaySidebar: false,
+                    sidebarWidth: sidebarWidth,
+                    detailWidth: contentWidth,
+                    detailReservedTrailingWidth: 0
+                )
+            }
         } else {
-            canDockSidebar = contentWidth >= sidebarWidth + dividerWidth + minListWidth
+            let canDockSidebar = contentWidth >= sidebarWidth + dividerWidth + minListWidth
             let showDocked = sidebarPreferredOpen && canDockSidebar
             return Metrics(
                 inlineDetailAvailable: inlineDetailAvailable,
+                detailPresentation: .none,
                 canDockSidebar: canDockSidebar,
                 showDockedSidebar: showDocked,
                 showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
-                showInlineDetail: false,
                 sidebarWidth: sidebarWidth,
-                detailWidth: preferredDetail
+                detailWidth: preferredDetail,
+                detailReservedTrailingWidth: 0
             )
         }
     }
 }
 
 /// iPad tasks tab content: collapsible list sidebar, flexible task list (list or kanban),
-/// and an on-demand inline detail pane that only appears when a task is selected.
+/// and a single persistent detail pane that switches between side-by-side and full-width
+/// overlay across width changes without tearing down unsaved drafts.
 struct PadTaskColumns: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -124,23 +150,38 @@ struct PadTaskColumns: View {
                     .environment(\.padSidebarToggle, PadSidebarToggle(isVisible: isSidebarVisible) {
                         toggleSidebar(canDock: layout.canDockSidebar)
                     })
-
-                    if layout.showInlineDetail, let taskId = model.selectedTaskId {
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(width: PadTasksLayout.dividerWidth)
-                            .ignoresSafeArea()
-                        TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: true) {
-                            withAnimation(Motion.layout(reduceMotion)) {
-                                model.selectedTaskId = nil
-                            }
-                        }
-                        .id(taskId)
-                        .frame(width: layout.detailWidth)
-                    }
                 }
-                .allowsHitTesting(!layout.showOverlaySidebar)
-                .accessibilityHidden(layout.showOverlaySidebar)
+                .padding(.trailing, layout.detailReservedTrailingWidth)
+                .allowsHitTesting(!layout.showOverlaySidebar && layout.detailPresentation != .fullWidth)
+                .accessibilityHidden(layout.showOverlaySidebar || layout.detailPresentation == .fullWidth)
+
+                if let taskId = model.selectedTaskId {
+                    TaskDetailContent(
+                        taskId: taskId,
+                        isInline: true,
+                        showCloseButton: true,
+                        showBackButton: layout.detailPresentation == .fullWidth
+                    ) {
+                        withAnimation(Motion.layout(reduceMotion)) {
+                            model.selectedTaskId = nil
+                        }
+                    }
+                    .id(taskId)
+                    .frame(width: layout.detailWidth)
+                    .frame(maxHeight: .infinity)
+                    .padding(.leading, layout.detailPresentation == .sideBySide ? PadTasksLayout.dividerWidth : 0)
+                    .overlay(alignment: .leading) {
+                        if layout.detailPresentation == .sideBySide {
+                            Rectangle()
+                                .fill(Palette.separator)
+                                .frame(width: PadTasksLayout.dividerWidth)
+                                .ignoresSafeArea()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .allowsHitTesting(!layout.showOverlaySidebar)
+                    .accessibilityHidden(layout.showOverlaySidebar)
+                }
 
                 if layout.showOverlaySidebar {
                     Palette.scrim
@@ -160,15 +201,14 @@ struct PadTaskColumns: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .leading))
                 }
             }
-            .environment(\.inlineTaskDetailAvailable, layout.inlineDetailAvailable)
             .onChange(of: layout.canDockSidebar) { _, canDock in
                 if canDock && overlaySidebarOpen {
                     overlaySidebarOpen = false
                 }
             }
-            .onChange(of: layout.inlineDetailAvailable) { _, available in
-                if !available && model.selectedTaskId != nil {
-                    model.selectedTaskId = nil
+            .onChange(of: layout.detailPresentation) { _, presentation in
+                if presentation == .fullWidth && overlaySidebarOpen {
+                    overlaySidebarOpen = false
                 }
             }
             .onChange(of: model.selectedTaskId) { _, _ in

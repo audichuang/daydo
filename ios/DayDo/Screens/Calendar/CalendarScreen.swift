@@ -551,7 +551,7 @@ struct CalendarScreen: View {
         if Platform.isMac {
             model.calendarInspectorTaskId = id
         } else {
-            model.openTask(id, inlineAvailable: false)
+            model.openTask(id)
         }
     }
 

@@ -449,19 +449,10 @@ private struct IsRegularWindowKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private struct InlineTaskDetailAvailableKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
     var isRegularWindow: Bool {
         get { self[IsRegularWindowKey.self] }
         set { self[IsRegularWindowKey.self] = newValue }
-    }
-
-    var inlineTaskDetailAvailable: Bool {
-        get { self[InlineTaskDetailAvailableKey.self] }
-        set { self[InlineTaskDetailAvailableKey.self] = newValue }
     }
 }
 

@@ -9,12 +9,6 @@ import DayDoCore
 /// `-DayDoScreen <name>` opens a screen directly (used for screenshots).
 @MainActor
 enum DebugLaunch {
-    private static var isRegularWindow: Bool {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        return window?.traitCollection.horizontalSizeClass == .regular
-    }
-
     static func apply(to model: AppModel) async {
         let args = ProcessInfo.processInfo.arguments
 #if DEBUG
@@ -85,7 +79,7 @@ enum DebugLaunch {
         case "detail", "date", "time":
             if screen != "detail" { model.defaults.set(screen, forKey: "debugDetailPage") }
             if let id = tasks.first?.id {
-                model.openTask(id, inlineAvailable: isRegularWindow)
+                model.openTask(id)
             }
         case "editlist": model.editingProjectId = model.projects.first { !$0.isInbox }?.id
         case "compose": model.composing = ComposeRequest(day: model.today)

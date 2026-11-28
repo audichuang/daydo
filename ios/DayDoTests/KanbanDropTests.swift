@@ -165,14 +165,8 @@ final class KanbanDropTests: XCTestCase {
     }
 
     func testRegularSplitDefaultVisibilityForMacSplit() {
-        XCTAssertEqual(
-            RegularSplitVisibility.defaultVisibility(wide: false, isTasks: true, isKanban: true),
-            .detailOnly
-        )
-        XCTAssertEqual(
-            RegularSplitVisibility.defaultVisibility(wide: true, isTasks: true, isKanban: true),
-            .all
-        )
+        XCTAssertEqual(RegularSplitVisibility.defaultVisibility(isWide: false), .detailOnly)
+        XCTAssertEqual(RegularSplitVisibility.defaultVisibility(isWide: true), .all)
     }
 
     func testPadTasksLayoutWidthBudgetAndCollapseRules() {
@@ -185,9 +179,10 @@ final class KanbanDropTests: XCTestCase {
             hasSelection: false
         )
         XCTAssertTrue(miniUnselected.inlineDetailAvailable)
+        XCTAssertEqual(miniUnselected.detailPresentation, .none)
         XCTAssertTrue(miniUnselected.showDockedSidebar)
-        XCTAssertFalse(miniUnselected.showInlineDetail)
         XCTAssertEqual(miniUnselected.sidebarWidth, 272)
+        XCTAssertEqual(miniUnselected.detailReservedTrailingWidth, 0)
 
         let miniSelected = PadTasksLayout.resolve(
             totalWidth: 1133,
@@ -196,10 +191,11 @@ final class KanbanDropTests: XCTestCase {
             hasSelection: true
         )
         XCTAssertTrue(miniSelected.inlineDetailAvailable)
+        XCTAssertEqual(miniSelected.detailPresentation, .sideBySide)
         XCTAssertTrue(miniSelected.showDockedSidebar)
-        XCTAssertTrue(miniSelected.showInlineDetail)
         XCTAssertEqual(miniSelected.detailWidth, 380)
-        let miniSelectedListWidth = 1133 - PadTasksLayout.railWidth - miniSelected.sidebarWidth - 1 - miniSelected.detailWidth - 1
+        XCTAssertEqual(miniSelected.detailReservedTrailingWidth, 381)
+        let miniSelectedListWidth = 1133 - PadTasksLayout.railWidth - miniSelected.sidebarWidth - 1 - miniSelected.detailReservedTrailingWidth
         XCTAssertGreaterThanOrEqual(miniSelectedListWidth, PadTasksLayout.minListWidth)
 
         // iPad Pro 13 landscape (>=1280pt): rail + sidebar + list + detail fit side by side.
@@ -210,12 +206,13 @@ final class KanbanDropTests: XCTestCase {
             hasSelection: true
         )
         XCTAssertTrue(pro13Selected.showDockedSidebar)
-        XCTAssertTrue(pro13Selected.showInlineDetail)
+        XCTAssertEqual(pro13Selected.detailPresentation, .sideBySide)
         XCTAssertEqual(pro13Selected.sidebarWidth, 280)
         XCTAssertEqual(pro13Selected.detailWidth, 400)
+        XCTAssertEqual(pro13Selected.detailReservedTrailingWidth, 401)
 
-        // Short width (e.g. iPad Pro 11 portrait 834pt): collapse sidebar first when a task is selected,
-        // keeping list >= 360pt and inline detail visible.
+        // Portrait (e.g. iPad Pro 11 portrait 834pt): collapse sidebar first when a task is selected,
+        // keeping list >= 360pt and side-by-side detail visible.
         let portraitSelected = PadTasksLayout.resolve(
             totalWidth: 834,
             sidebarPreferredOpen: true,
@@ -223,21 +220,126 @@ final class KanbanDropTests: XCTestCase {
             hasSelection: true
         )
         XCTAssertTrue(portraitSelected.inlineDetailAvailable)
+        XCTAssertEqual(portraitSelected.detailPresentation, .sideBySide)
         XCTAssertFalse(portraitSelected.canDockSidebar)
         XCTAssertFalse(portraitSelected.showDockedSidebar)
-        XCTAssertTrue(portraitSelected.showInlineDetail)
         XCTAssertEqual(portraitSelected.detailWidth, 380)
 
-        // Very short regular width (e.g. narrow split view 678pt): fall back to sheet detail.
-        let narrowRegular = PadTasksLayout.resolve(
+        // Narrow regular width (e.g. split view 678pt < 733pt): keep the SAME detail instance
+        // mounted as a full-width overlay over the list instead of tearing it down or opening a sheet.
+        let narrowRegularSelected = PadTasksLayout.resolve(
             totalWidth: 678,
             sidebarPreferredOpen: true,
-            overlaySidebarOpen: false,
+            overlaySidebarOpen: true,
             hasSelection: true
         )
-        XCTAssertFalse(narrowRegular.inlineDetailAvailable)
-        XCTAssertFalse(narrowRegular.showInlineDetail)
-        XCTAssertFalse(narrowRegular.showDockedSidebar)
+        XCTAssertFalse(narrowRegularSelected.inlineDetailAvailable)
+        XCTAssertEqual(narrowRegularSelected.detailPresentation, .fullWidth)
+        XCTAssertFalse(narrowRegularSelected.canDockSidebar)
+        XCTAssertFalse(narrowRegularSelected.showDockedSidebar)
+        XCTAssertFalse(narrowRegularSelected.showOverlaySidebar)
+        XCTAssertEqual(narrowRegularSelected.detailWidth, 678 - PadTasksLayout.railWidth)
+        XCTAssertEqual(narrowRegularSelected.detailReservedTrailingWidth, 0)
+
+        // Unselected on narrow regular width shows full list with overlay sidebar toggle available.
+        let narrowRegularUnselected = PadTasksLayout.resolve(
+            totalWidth: 678,
+            sidebarPreferredOpen: true,
+            overlaySidebarOpen: true,
+            hasSelection: false
+        )
+        XCTAssertFalse(narrowRegularUnselected.inlineDetailAvailable)
+        XCTAssertEqual(narrowRegularUnselected.detailPresentation, .none)
+        XCTAssertFalse(narrowRegularUnselected.showDockedSidebar)
+        XCTAssertTrue(narrowRegularUnselected.showOverlaySidebar)
+    }
+
+    @MainActor
+    func testPadResizeAndOpenTaskNeverCreateTwoEditors() async throws {
+        // 1. Width sweep wide -> portrait -> narrow-regular -> wide keeps detail mounted continuously.
+        let widths: [CGFloat] = [1376, 1194, 834, 733, 732, 678, 834, 1194]
+        let presentations = widths.map {
+            PadTasksLayout.resolve(
+                totalWidth: $0,
+                sidebarPreferredOpen: true,
+                overlaySidebarOpen: false,
+                hasSelection: true
+            ).detailPresentation
+        }
+        XCTAssertEqual(
+            presentations,
+            [.sideBySide, .sideBySide, .sideBySide, .sideBySide, .fullWidth, .fullWidth, .sideBySide, .sideBySide]
+        )
+
+        let store = try DeviceStore.inMemory()
+        try await store.bootstrap()
+        let model = AppModel(
+            store: store,
+            tokenStore: InMemorySyncTokenStore(),
+            syncEnabled: false
+        )
+
+        // 2. Codex Finding 1 (narrow-regular): select A -> Search -> narrow -> Tasks -> open A -> widen.
+        model.setInlineTaskDetailSupported(true)
+        model.tab = .tasks
+        model.openTask("task-A")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+
+        model.tab = .search
+        // Tapping the already-selected task from Search routes to the existing Tasks editor, never a sheet.
+        model.openTask("task-A")
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+
+        // Switching to Search, returning to Tasks at narrow-regular width, and opening A still keeps one editor.
+        model.tab = .search
+        model.tab = .tasks
+        model.openTask("task-A")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+
+        // Opening task B while inline editor for A is active switches selection instead of stacking a sheet.
+        model.openTask("task-B")
+        XCTAssertEqual(model.selectedTaskId, "task-B")
+        XCTAssertNil(model.detailTaskId)
+        model.openDetailFromNotification("task-C")
+        XCTAssertEqual(model.selectedTaskId, "task-C")
+        XCTAssertNil(model.detailTaskId)
+
+        // 3. Codex Finding 1 (narrow all the way to compact): select A -> Search -> compact -> Tasks -> open A -> widen.
+        model.openTask("task-A")
+        model.tab = .search
+        model.setInlineTaskDetailSupported(false)
+        XCTAssertNil(model.selectedTaskId, "Leaving regular shell while on Search must clear stale selection")
+        XCTAssertNil(model.detailTaskId, "Must not pop up a Tasks sheet while on Search")
+
+        model.tab = .tasks
+        model.openTask("task-A")
+        XCTAssertEqual(model.detailTaskId, "task-A")
+        XCTAssertNil(model.selectedTaskId)
+
+        // Widening back to regular while sheet A is open must not resurrect an inline editor for A.
+        model.setInlineTaskDetailSupported(true)
+        XCTAssertEqual(model.detailTaskId, "task-A")
+        XCTAssertNil(model.selectedTaskId)
+        // Calling openTask while sheet A is open must not open an inline editor behind the sheet.
+        model.openTask("task-A")
+        model.openTask("task-B")
+        XCTAssertEqual(model.detailTaskId, "task-A")
+        XCTAssertNil(model.selectedTaskId)
+
+        // 4. Narrowing to compact while actively editing on Tasks hands off to a single sheet editor.
+        model.detailTaskId = nil
+        model.openTask("task-A")
+        XCTAssertEqual(model.selectedTaskId, "task-A")
+        model.setInlineTaskDetailSupported(false)
+        XCTAssertNil(model.selectedTaskId)
+        XCTAssertEqual(model.detailTaskId, "task-A")
+        model.setInlineTaskDetailSupported(true)
+        XCTAssertNil(model.selectedTaskId)
+        XCTAssertEqual(model.detailTaskId, "task-A")
     }
 
     func testMacMonthMaxLanesAllowsZeroAndMonthLayoutCountsAllInOverflow() {

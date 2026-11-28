@@ -581,6 +581,201 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["工作"].exists, "Closing detail should stay in the 工作 list")
     }
 
+    @MainActor
+    func testIPadSearchReturnAndRotationKeepSingleEditor() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        let taskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(taskA.waitForExistence(timeout: 5), app.debugDescription)
+        taskA.tap()
+
+        let titleFields = app.descendants(matching: .any).matching(identifier: "taskTitleField")
+        XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(titleFields.count, 1, "Expected exactly one editor after selecting task A")
+        XCTAssertFalse(app.buttons["展開為全屏"].exists)
+
+        // Switch to Search, rotate to portrait (narrowing the window), and open the same task A.
+        app.buttons["rail.search"].tap()
+        let searchField = app.textFields["搜尋任務、描述、標籤、子任務"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), app.debugDescription)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), app.debugDescription)
+        searchField.tap()
+        searchField.typeText("簡報")
+
+        let searchResultA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(searchResultA.waitForExistence(timeout: 4), app.debugDescription)
+        searchResultA.tap()
+
+        // Must route back to the single inline editor on Tasks instead of presenting a second sheet.
+        XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(titleFields.count, 1, "Expected exactly one editor when opening selected task A from Search")
+        XCTAssertTrue(app.buttons["taskDetailClose"].exists)
+        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Must not open a sheet for already-selected task A")
+
+        // Switch to Search, return to Tasks while narrow, tap A, then rotate back to landscape: still one editor.
+        app.buttons["rail.search"].tap()
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3))
+        app.buttons["rail.tasks"].tap()
+        XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(titleFields.count, 1)
+        let listTaskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        if listTaskA.exists { listTaskA.tap() }
+        XCTAssertEqual(titleFields.count, 1)
+        XCTAssertFalse(app.buttons["展開為全屏"].exists)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertEqual(titleFields.count, 1, "Widening back to landscape must keep exactly one editor")
+        XCTAssertFalse(app.buttons["展開為全屏"].exists)
+    }
+
+    @MainActor
+    func testIPadUnconfirmedDateDraftSurvivesRotationAndSidebarToggle() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        let taskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(taskA.waitForExistence(timeout: 5), app.debugDescription)
+        taskA.tap()
+
+        let dateButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '設定日期與時間：'")).firstMatch
+        XCTAssertTrue(dateButton.waitForExistence(timeout: 3), app.debugDescription)
+        dateButton.tap()
+
+        let confirmBtn = app.buttons["確定"]
+        XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Mutate the date panel draft (repeat -> 每天) without confirming.
+        let repeatMenu = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複'")).firstMatch
+        XCTAssertTrue(repeatMenu.waitForExistence(timeout: 3), app.debugDescription)
+        repeatMenu.tap()
+        let dailyOption = app.buttons["每天"]
+        XCTAssertTrue(dailyOption.waitForExistence(timeout: 3), app.debugDescription)
+        dailyOption.tap()
+
+        let draftDailyRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS '每天'")).firstMatch
+        XCTAssertTrue(draftDailyRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Toggle docked sidebar in landscape: DatePanel and unconfirmed draft must survive.
+        let sidebarToggle = app.buttons["pad.sidebarToggle"]
+        let inboxRow = sidebarSmartButton("inbox")
+        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3), app.debugDescription)
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(confirmBtn.exists, "DatePanel must survive collapsing sidebar")
+        XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive collapsing sidebar")
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
+        XCTAssertTrue(confirmBtn.exists)
+        XCTAssertTrue(draftDailyRow.exists)
+
+        // Rotate to portrait (narrower width, auto-collapses sidebar): DatePanel and draft must survive.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3), "DatePanel must survive rotating to portrait")
+        XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive rotating to portrait")
+
+        // Toggle overlay sidebar in portrait and dismiss it: DatePanel and draft must survive.
+        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3))
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
+        let scrim = app.descendants(matching: .any)["關閉側邊欄"].firstMatch
+        XCTAssertTrue(scrim.waitForExistence(timeout: 3), app.debugDescription)
+        scrim.tap()
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(confirmBtn.exists, "DatePanel must survive portrait overlay sidebar toggle")
+        XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive portrait overlay sidebar toggle")
+
+        // Rotate back to landscape: DatePanel and draft still intact, and cancelling closes cleanly.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3))
+        XCTAssertTrue(draftDailyRow.exists)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitleField"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testIPadUnsavedTitleAndDescriptionSurviveRotationSidebarTabAndClose() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        let taskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(taskA.waitForExistence(timeout: 5), app.debugDescription)
+        taskA.tap()
+
+        let titleField = app.descendants(matching: .any)["taskTitleField"]
+        let contentField = app.descendants(matching: .any)["taskContentField"]
+        let saveBtn = app.buttons["儲存"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(contentField.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Edit title and description without tapping 儲存.
+        titleField.tap()
+        titleField.typeText(" [草稿標題]")
+        contentField.tap()
+        contentField.typeText(" [草稿描述]")
+        XCTAssertTrue(saveBtn.isEnabled, "Unsaved edits should mark detail dirty")
+
+        // Rotate to portrait: same detail instance keeps both unsaved drafts.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
+        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
+
+        // Toggle overlay sidebar in portrait and dismiss it.
+        let sidebarToggle = app.buttons["pad.sidebarToggle"]
+        let inboxRow = sidebarSmartButton("inbox")
+        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3))
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
+        let scrim = app.descendants(matching: .any)["關閉側邊欄"].firstMatch
+        XCTAssertTrue(scrim.waitForExistence(timeout: 3))
+        scrim.tap()
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
+        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
+
+        // Rotate back to landscape and toggle docked sidebar off and on.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
+        sidebarToggle.tap()
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
+        XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
+        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
+
+        // Switch tab to Calendar and return to Tasks: text must be preserved.
+        app.buttons["rail.calendar"].tap()
+        XCTAssertTrue(app.buttons["calendarMode"].waitForExistence(timeout: 3))
+        app.buttons["rail.tasks"].tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
+        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
+
+        // Edit again right before closing with × (without tapping 儲存) and verify persistence.
+        titleField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
+        titleField.typeText(" [關前]")
+        contentField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
+        contentField.typeText(" [描述2]")
+        let closeBtn = app.buttons["taskDetailClose"]
+        XCTAssertTrue(closeBtn.waitForExistence(timeout: 3))
+        closeBtn.tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+
+        let savedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND label CONTAINS '[關前]'")).element(boundBy: 1)
+        XCTAssertTrue(savedRow.waitForExistence(timeout: 4), app.debugDescription)
+        savedRow.tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        let persistedTitle = (titleField.value as? String) ?? ""
+        let persistedContent = (contentField.value as? String) ?? ""
+        XCTAssertTrue(persistedTitle.contains("[草稿標題]"), "Expected saved title to keep initial draft, got: \(persistedTitle)")
+        XCTAssertTrue(persistedTitle.contains("[關前]"), "Expected closing with × to auto-save title edit, got: \(persistedTitle)")
+        XCTAssertTrue(persistedContent.contains("[草稿描述]"), "Expected saved description to keep initial draft, got: \(persistedContent)")
+        XCTAssertTrue(persistedContent.contains("[描述2]"), "Expected closing with × to auto-save description edit, got: \(persistedContent)")
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch

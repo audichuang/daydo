@@ -39,15 +39,3 @@ struct RegularSplitView: View {
         }
     }
 }
-
-/// Default `NavigationSplitViewVisibility` used by `MacRootView`'s two-column tasks split.
-enum RegularSplitVisibility {
-    static func defaultVisibility(
-        wide: Bool,
-        isTasks: Bool,
-        isKanban: Bool
-    ) -> NavigationSplitViewVisibility {
-        if wide { return .all }
-        return (isTasks && !isKanban) ? .doubleColumn : .detailOnly
-    }
-}

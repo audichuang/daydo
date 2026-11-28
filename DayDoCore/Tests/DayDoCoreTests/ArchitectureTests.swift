@@ -450,12 +450,56 @@ private let guards: [Guard] = [
         }
         let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
         #expect(regular.contains("struct RegularSplitView"), "RegularSplitView moved; re-point this guard")
+        #expect(!regular.contains("RegularSplitVisibility"), "Mac-only RegularSplitVisibility belongs in MacRootView, not RegularSplitView")
+        let macRoot = try codeLines("ios/DayDo/Screens/Root/MacRootView.swift")
+        #expect(macRoot.contains("enum RegularSplitVisibility"), "RegularSplitVisibility moved; re-point this guard")
+        #expect(!macRoot.contains(".doubleColumn"), "Mac tasks split has no unreachable .doubleColumn branch")
         let drawer = try codeLines("ios/DayDo/Screens/Drawer/DrawerView.swift")
         #expect(drawer.contains("struct DrawerView"), "DrawerView moved; re-point this guard")
         #expect(!drawer.contains("sidebar.calendar"), "iPad tab navigation lives in PadIconRail, not DrawerView")
         #expect(!drawer.contains("func tabRow("), "Old iPad drawer tabRow helper must stay removed")
         let root = try codeLines("ios/DayDo/Screens/Root/RootView.swift")
         #expect(root.contains("MacRootView("), "RootView must route Mac to MacRootView")
+    }
+
+    /// Guards that iPad task detail presentation stays single-source-of-truth:
+    /// - `PadTasksLayout.resolve` reuses `canShowInlineDetail` (no duplicate width formula).
+    /// - `PadTaskColumns` keeps the detail pane mounted across width changes instead of clearing
+    ///   `selectedTaskId` in a width `onChange` (which dropped unconfirmed date drafts).
+    /// - `AppModel.setInlineTaskDetailSupported` is driven solely by `RootView`, and views do not
+    ///   carry a parallel `inlineTaskDetailAvailable` environment key.
+    @Test func padTaskDetailPresentationStaysSingleSourceOfTruth() throws {
+        let padColumns = try codeLines("ios/DayDo/Screens/Root/PadTaskColumns.swift")
+        let widthFormulaCount = padColumns.components(separatedBy: "minListWidth + dividerWidth + minDetailWidth").count - 1
+        #expect(widthFormulaCount == 1, "PadTasksLayout.resolve must reuse canShowInlineDetail instead of duplicating the width rule")
+        let canShowCalls = padColumns.components(separatedBy: "canShowInlineDetail(").count - 1
+        #expect(canShowCalls >= 2, "Expected canShowInlineDetail definition + call inside PadTasksLayout.resolve")
+        let clearSelectionCount = padColumns.components(separatedBy: "model.selectedTaskId = nil").count - 1
+        #expect(clearSelectionCount == 1, "PadTaskColumns may only clear selectedTaskId from the explicit close button, never on width changes")
+
+        let iosFiles = swiftFiles(in: ["ios/DayDo"])
+        var setSupportFiles: [String] = []
+        var envKeyFiles: [String] = []
+        for rel in iosFiles {
+            let code = try codeLines(rel)
+            if code.contains("setInlineTaskDetailSupported(") {
+                setSupportFiles.append(rel)
+            }
+            if code.contains("inlineTaskDetailAvailable") {
+                envKeyFiles.append(rel)
+            }
+        }
+        #expect(
+            setSupportFiles.sorted() == [
+                "ios/DayDo/App/AppModel.swift",
+                "ios/DayDo/Screens/Root/RootView.swift",
+            ],
+            "Only RootView may sync AppModel.setInlineTaskDetailSupported; found: \(setSupportFiles)"
+        )
+        #expect(
+            envKeyFiles.isEmpty,
+            "Presentation decision lives in AppModel/RootView, not an inlineTaskDetailAvailable environment key: \(envKeyFiles)"
+        )
     }
 
     /// A UIUserInterfaceStyle key in the generated Info.plist pins the app to one appearance and

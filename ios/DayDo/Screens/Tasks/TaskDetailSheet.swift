@@ -57,6 +57,7 @@ struct TaskDetailContent: View {
     var taskId: String
     var isInline: Bool = false
     var showCloseButton: Bool = false
+    var showBackButton: Bool = false
     var isLargeDetent: Bool = false
     var onToggleDetent: (() -> Void)? = nil
     var onExpandForDate: (() -> Void)? = nil
@@ -262,6 +263,21 @@ struct TaskDetailContent: View {
 
     func header(_ task: TodoTask, readOnly: Bool) -> some View {
         HStack(spacing: 8) {
+            if showBackButton {
+                Button(action: onClose) {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.textDay)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Palette.control))
+                }
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+                .help("返回")
+                .accessibilityLabel("返回列表")
+                .accessibilityIdentifier("taskDetailBack")
+            }
+
             if let onToggleDetent {
                 Button(action: onToggleDetent) {
                     Image(systemName: isLargeDetent ? "chevron.down" : "chevron.up")

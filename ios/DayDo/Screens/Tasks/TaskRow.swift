@@ -5,7 +5,6 @@ import DayDoCore
 struct TaskRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
-    @Environment(\.inlineTaskDetailAvailable) private var inlineTaskDetailAvailable
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var task: TodoTask
     var separator: Bool
@@ -15,12 +14,8 @@ struct TaskRow: View {
     var selectsInline = false
     var showProject = true
 
-    private var usesInlineSelection: Bool {
-        selectsInline && inlineTaskDetailAvailable
-    }
-
     private var isSelected: Bool {
-        guard usesInlineSelection else { return false }
+        guard selectsInline && model.supportsInlineTaskDetail else { return false }
         if let sectionId, let selectedRow = model.selectedTaskRow {
             return selectedRow == TaskRowSelection(sectionId: sectionId, taskId: task.id)
         }
@@ -57,7 +52,7 @@ struct TaskRow: View {
             .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
-                model.openTask(task.id, sectionId: sectionId, inlineAvailable: usesInlineSelection)
+                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -138,7 +133,7 @@ struct TaskRow: View {
             .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
-                model.openTask(task.id, sectionId: sectionId, inlineAvailable: usesInlineSelection)
+                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: Platform.isMac ? 2 : 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
