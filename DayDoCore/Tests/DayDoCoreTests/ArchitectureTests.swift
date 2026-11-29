@@ -395,12 +395,22 @@ private let guards: [Guard] = [
         ]
     ),
     Guard(
-        name: "widget text on the accent fill comes from DayDoCore AccentColors.onAccentHex",
-        directories: ["ios/DayDoWidgets"],
+        name: "app and widget text on the accent fill comes from DayDoCore AccentColors.onAccentHex",
+        directories: ["ios/DayDo", "ios/DayDoWidgets"],
         pattern: #"pow\(\(c \+ 0\.055\) / 1\.055"#,
         allow: [],
         bad: [
             "let lin = { (c: Double) in c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }",
+        ]
+    ),
+    Guard(
+        name: "the 「全部延到今天」 condition lives solely in AppModel.canPostponeOverdue",
+        directories: ["ios/DayDo/Screens"],
+        pattern: #"\beditableTaskIds\(in:|\.overdue\s*,\s*!isViewerScope"#,
+        allow: [],
+        bad: [
+            "!model.editableTaskIds(in: section.tasks).isEmpty {",
+            "if section.kind == .overdue,\n   !isViewerScope,",
         ]
     ),
     Guard(
@@ -1730,8 +1740,9 @@ private let guards: [Guard] = [
         )
         let inlineCalendarIdSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
-            anchor: "var inlineCalendarTaskId: String?",
-            requiredTokens: ["guard let id = calendarInspectorTaskId, detailTaskId != id"],
+            // inlineTaskId and inlineCalendarTaskId share this one rule (checked below).
+            anchor: "private func inlineEditable(_ id: String?) -> String?",
+            requiredTokens: ["guard let id, detailTaskId != id"],
             forbiddenTokens: []
         )
         let macTaskColumnsSpec = MonthSpec(
@@ -1903,14 +1914,17 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodOpenCalModel.replacingOccurrences(of: "if isMac || supportsInlineTaskDetail", with: "if isMac"), spec: openCalendarTaskModelSpec).isEmpty)
 
         let goodInlineCalId = """
-        var inlineCalendarTaskId: String? {
-            guard let id = calendarInspectorTaskId, detailTaskId != id else { return nil }
+        private func inlineEditable(_ id: String?) -> String? {
+            guard let id, detailTaskId != id else { return nil }
             return id
         }
         """
         #expect(violations(in: goodInlineCalId, spec: inlineCalendarIdSpec).isEmpty)
         // 7a: only drops detailTaskId != id guard
-        #expect(!violations(in: "var inlineCalendarTaskId: String? { calendarInspectorTaskId }", spec: inlineCalendarIdSpec).isEmpty)
+        #expect(!violations(in: "private func inlineEditable(_ id: String?) -> String? { id }", spec: inlineCalendarIdSpec).isEmpty)
+        let appModel = try codeLines("ios/DayDo/App/AppModel.swift")
+        #expect(appModel.contains("var inlineCalendarTaskId: String? { inlineEditable(calendarInspectorTaskId) }"))
+        #expect(appModel.contains("var inlineTaskId: String? { inlineEditable(selectedTaskId) }"))
 
         let goodMacCols = """
         var body: some View {
@@ -2736,5 +2750,93 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Calendar widget guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
+
+    /// iPhone rows keep cards but use TickTick's regular weights (colour, not weight, marks the date);
+    /// app accent-fill text shares the widgets' rule.
+    @Test func phoneTypeWeightsAndAppOnAccentGuards() throws {
+        struct Spec {
+            let file: String
+            let anchor: String
+            let required: [String]
+            let forbidden: [String]
+        }
+
+        func block(startingAt anchor: String, in source: String) -> String? {
+            guard let start = source.range(of: anchor),
+                  let open = source[start.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var idx = open
+            while idx < source.endIndex {
+                if source[idx] == "{" { depth += 1 }
+                if source[idx] == "}" {
+                    depth -= 1
+                    if depth == 0 { return String(source[start.lowerBound...idx]) }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in source: String, spec: Spec) -> [String] {
+            guard let body = block(startingAt: spec.anchor, in: source) else { return ["missing anchor '\(spec.anchor)'"] }
+            return spec.required.filter { !body.contains($0) }.map { "missing \($0)" }
+                + spec.forbidden.filter { body.contains($0) }.map { "uses \($0)" }
+        }
+
+        let phoneRow = Spec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "private var phoneBody: some View",
+            required: ["Text(task.title)\n                            .txt(17)\n"],
+            forbidden: [".txt(17, .medium)"]
+        )
+        let phoneMeta = Spec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "@ViewBuilder var meta: some View",
+            required: ["Text(line).txt(14).foregroundStyle(dateColor)"],
+            forbidden: [".semibold)"]
+        )
+        let phoneAgenda = Spec(
+            file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
+            anchor: "private var phoneBody: some View",
+            required: ["Text(task.title).txt(17)."],
+            forbidden: [".medium)"]
+        )
+        let timelineAgenda = Spec(
+            file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
+            anchor: "struct TimelineAgendaRow: View",
+            required: ["Text(task.title).txt(17)."],
+            forbidden: [".medium)"]
+        )
+        let appOnAccent = Spec(
+            file: "ios/DayDo/Theme/Theme.swift",
+            anchor: "struct AccentTheme: Equatable",
+            required: ["var onAccent: Color { Color(hex: AccentColors.onAccentHex(hex)) }"],
+            forbidden: []
+        )
+
+        let goodMeta = """
+        @ViewBuilder var meta: some View {
+            HStack { Text(line).txt(14).foregroundStyle(dateColor).lineLimit(1) }
+        }
+        """
+        #expect(violations(in: goodMeta, spec: phoneMeta).isEmpty)
+        #expect(!violations(in: goodMeta.replacingOccurrences(of: ".txt(14)", with: ".txt(14, .semibold)"), spec: phoneMeta).isEmpty)
+        let goodAccent = """
+        struct AccentTheme: Equatable {
+            var onAccent: Color { Color(hex: AccentColors.onAccentHex(hex)) }
+        }
+        """
+        #expect(violations(in: goodAccent, spec: appOnAccent).isEmpty)
+        #expect(!violations(in: goodAccent.replacingOccurrences(of: "AccentColors.onAccentHex(hex)", with: "\"#1A1206\""), spec: appOnAccent).isEmpty)
+
+        var offenses: [String] = []
+        for spec in [phoneRow, phoneMeta, phoneAgenda, timelineAgenda, appOnAccent] {
+            let issues = violations(in: try codeLines(spec.file), spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "Phone type / onAccent guards failed:\n\(offenses.joined(separator: "\n"))")
     }
 }

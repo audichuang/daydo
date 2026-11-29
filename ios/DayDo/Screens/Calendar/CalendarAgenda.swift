@@ -142,7 +142,7 @@ struct AgendaRow: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 6) {
-                        Text(task.title).txt(17, .medium).foregroundStyle(isDone ? Palette.done : Palette.text)
+                        Text(task.title).txt(17).foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done).lineLimit(2).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if let owner {
@@ -154,7 +154,7 @@ struct AgendaRow: View {
                         Text(task.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? "").txt(14).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false)).txt(14, .medium).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
+                        Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false)).txt(14).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
                         Spacer(minLength: 4)
                         if showProject {
                             Text(project?.name ?? "").txt(14).foregroundStyle(Palette.textTertiary).lineLimit(1)
@@ -210,14 +210,14 @@ struct TimelineAgendaRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .top, spacing: 6) {
                         Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false))
-                            .txt(15, .medium).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
+                            .txt(15).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
                         Spacer(minLength: 0)
                         if let owner {
                             OwnerAvatarBadge(member: owner)
                                 .opacity(task.isCompleted ? 0.75 : 1)
                         }
                     }
-                    Text(task.title).txt(17, .medium).foregroundStyle(task.isCompleted ? Palette.done : Palette.text)
+                    Text(task.title).txt(17).foregroundStyle(task.isCompleted ? Palette.done : Palette.text)
                         .strikethrough(task.isCompleted, color: Palette.done).multilineTextAlignment(.leading)
                     if !task.content.isEmpty {
                         Text(task.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? "").txt(14).foregroundStyle(Palette.textSecondary).lineLimit(1)

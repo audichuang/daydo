@@ -132,9 +132,7 @@ struct KanbanColumn: View {
             HStack(spacing: 8) {
                 Text(section.title).txt(15, .bold).foregroundStyle(titleColor)
                 Spacer()
-                if section.kind == .overdue,
-                   !isViewerScope,
-                   !model.editableTaskIds(in: section.tasks).isEmpty {
+                if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
                     Button("全部延到今天") {
                         model.postponeOverdue(tasks: section.tasks)
                     }

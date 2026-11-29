@@ -431,11 +431,13 @@ final class WidgetSnapshotTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: darkTraits), 4.5, "Dark completed secondary contrast for \(probe ?? "nil")")
             XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: lightTraits), 4.5, "Light completed secondary contrast for \(probe ?? "nil")")
         }
-        // Today pill: text on every built-in accent reaches 4.5:1 in light and dark.
+        // Today pill and app accent buttons: text on every built-in accent reaches 4.5:1 in light and dark.
         for accentHex in Palette.accentOptions {
             let accent = WidgetAccent(hex: accentHex)
+            let appAccent = AccentTheme(hex: accentHex)
             for (name, traits) in [("dark", darkTraits), ("light", lightTraits)] {
                 XCTAssertGreaterThanOrEqual(contrastRatio(accent.color, accent.onAccent, traits: traits), 4.5, "\(name) on-accent contrast for \(accentHex)")
+                XCTAssertGreaterThanOrEqual(contrastRatio(appAccent.color, appAccent.onAccent, traits: traits), 4.5, "\(name) app on-accent contrast for \(accentHex)")
             }
         }
         // 月曆＋今天 empty state.

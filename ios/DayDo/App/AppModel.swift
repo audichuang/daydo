@@ -116,10 +116,7 @@ final class AppModel {
     var detailTaskId: String?
     /// Task the iPad tasks pane may edit inline. Nil while the same task is open in the root sheet,
     /// so no navigation path (widget, search, notification) can mount a second editor for it.
-    var inlineTaskId: String? {
-        guard let id = selectedTaskId, detailTaskId != id else { return nil }
-        return id
-    }
+    var inlineTaskId: String? { inlineEditable(selectedTaskId) }
     var selectedTaskRow: TaskRowSelection?
     /// Regular-width calendar (Mac and iPad): task open in the calendar's side detail pane.
     var calendarInspectorTaskId: String? {
@@ -132,8 +129,9 @@ final class AppModel {
     }
     /// Task the calendar side inspector may edit inline. Nil while the same task is open in the
     /// root sheet, so no navigation path (widget, search, notification) can mount a second editor.
-    var inlineCalendarTaskId: String? {
-        guard let id = calendarInspectorTaskId, detailTaskId != id else { return nil }
+    var inlineCalendarTaskId: String? { inlineEditable(calendarInspectorTaskId) }
+    private func inlineEditable(_ id: String?) -> String? {
+        guard let id, detailTaskId != id else { return nil }
         return id
     }
     var selectedTaskId: String? {
@@ -681,6 +679,11 @@ final class AppModel {
     func isViewer(projectId: String?) -> Bool { project(projectId)?.isViewer ?? false }
     func editableTaskIds(in tasks: [TodoTask]) -> [String] {
         tasks.filter { !isViewer(projectId: $0.projectId) }.map(\.id)
+    }
+
+    /// 「全部延到今天」 shows on the overdue section outside view-only lists when it has a task the user may edit.
+    func canPostponeOverdue(_ section: TaskSection, viewerScope: Bool) -> Bool {
+        section.kind == .overdue && !viewerScope && !editableTaskIds(in: section.tasks).isEmpty
     }
 
     func postponeOverdue(tasks: [TodoTask]) {

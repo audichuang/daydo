@@ -250,12 +250,8 @@ struct AccentTheme: Equatable {
         })
     }
 
-    var onAccent: Color {
-        let lin = { (c: Double) in c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-        let (r, g, b) = rgb
-        let l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        return l > 0.3 ? Color(hex: "#1A1206") : .white
-    }
+    /// Same rule as the widgets' accent fill text, so both stay at 4.5:1 or above.
+    var onAccent: Color { Color(hex: AccentColors.onAccentHex(hex)) }
 
     var soft: Color { color.opacity(0.18) }
 }

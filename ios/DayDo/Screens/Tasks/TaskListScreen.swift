@@ -451,8 +451,7 @@ struct TaskListScreen: View {
             Button(closed.contains(TaskSection.Kind.completed.id) ? "顯示已完成" : "隱藏已完成", systemImage: "checkmark.circle") { toggle(TaskSection.Kind.completed.id) }
         }
         if let overdue = visibleSections.first(where: { $0.kind == .overdue }),
-           !isViewerScope,
-           !model.editableTaskIds(in: overdue.tasks).isEmpty {
+           model.canPostponeOverdue(overdue, viewerScope: isViewerScope) {
             Divider()
             Button("全部延到今天", systemImage: "arrow.uturn.forward") { model.postponeOverdue(tasks: overdue.tasks) }
         }

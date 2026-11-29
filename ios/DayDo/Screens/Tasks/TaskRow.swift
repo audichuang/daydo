@@ -280,7 +280,7 @@ struct TaskRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(task.title)
-                            .txt(17, .medium)
+                            .txt(17)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
                             .lineLimit(compact ? 1 : 2)
@@ -329,7 +329,7 @@ struct TaskRow: View {
         let line = dateLine
         HStack(spacing: 10) {
             if !line.isEmpty && !isDone {
-                Text(line).txt(13, .semibold).foregroundStyle(dateColor).lineLimit(1)
+                Text(line).txt(14).foregroundStyle(dateColor).lineLimit(1)
             }
             if !task.items.isEmpty {
                 Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel())
