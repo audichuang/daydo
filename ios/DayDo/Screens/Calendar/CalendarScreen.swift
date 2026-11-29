@@ -983,9 +983,7 @@ struct CalendarScreen: View {
                 }
             case .week, .threeDay, .day:
                 let days = rangeDays
-                let timeGridMinDuration = TimeGridDrag.minVisualDuration(
-                    hourHeight: Double(TimeGrid.hourHeight(isRegular: isRegular))
-                )
+                let timeGridMinDuration = TimeGrid.blockMinDuration(isRegular: isRegular)
                 let timeGrid = cache.timeGridData(
                     tasksVersion: tasksVersion,
                     projectFilter: projectFilter,
@@ -1033,12 +1031,7 @@ struct CalendarScreen: View {
                                  tapSlot: { d, m in compose(day: d, minute: m) },
                                  createRange: { d, s, e in compose(day: d, minute: s, endMinute: e) },
                                  moveTask: { task, draft in moveTask(task, to: draft) },
-                                 tapDay: { d in
-                                    shiftPage(direction: 0) {
-                                        selected = d
-                                        modeRaw = CalMode.day.rawValue
-                                    }
-                                 })
+                                 tapDay: openDayView)
                             .id("\(mode.rawValue)-\(pageSequence)")
                             .transition(pageTransition)
                     }
@@ -1048,9 +1041,11 @@ struct CalendarScreen: View {
                 .gesture(horizontalOnlySwipe)
             }
         }
-        .onChange(of: modeRaw) { _, _ in
+        .onChange(of: modeRaw) { oldRaw, _ in
             // Non-animated cleanup when mode changes.
-            let aligned = viewport.switchingMode(to: mode)
+            let oldMode = CalMode(rawValue: oldRaw) ?? Self.overviewMode
+            let previous = CalendarProjection.Viewport(mode: oldMode, selected: sel, shownMonth: shownMonth, collapsed: collapsed)
+            let aligned = previous.switchingMode(to: mode)
             if aligned.shownMonth != shownMonth { month = aligned.shownMonth }
             if aligned.selected != sel { selected = aligned.selected }
             gridDragLock.isActive = false

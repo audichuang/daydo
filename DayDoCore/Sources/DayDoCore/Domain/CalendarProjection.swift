@@ -92,17 +92,22 @@ public enum CalendarProjection {
         }
 
         /// Returns the viewport updated for switching to `targetMode`.
-        /// When entering `.list`, aligns `selected` and `shownMonth` so `selected` always
-        /// lies inside `shownMonth` (e.g. after swiping years in `.year` mode, including
-        /// when the mini-month is collapsed).
+        /// When entering `.list`:
+        /// - From `.year`, prefer `shownMonth` (year shifts move `shownMonth` without moving
+        ///   `selected`), aligning `selected` to `shownMonth.firstOfMonth` if outside it.
+        /// - From any other mode, prefer `selected` and align `shownMonth` to `selected.firstOfMonth`.
         public func switchingMode(to targetMode: CalMode) -> Viewport {
             var next = self
             next.mode = targetMode
             if targetMode == .list {
-                let monthFirst = shownMonth.firstOfMonth
-                next.shownMonth = monthFirst
-                if selected.year != monthFirst.year || selected.month != monthFirst.month {
-                    next.selected = monthFirst
+                if mode == .year {
+                    let monthFirst = shownMonth.firstOfMonth
+                    next.shownMonth = monthFirst
+                    if selected.year != monthFirst.year || selected.month != monthFirst.month {
+                        next.selected = monthFirst
+                    }
+                } else {
+                    next.shownMonth = selected.firstOfMonth
                 }
             }
             return next

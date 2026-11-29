@@ -415,8 +415,11 @@ public enum DayLayout {
         guard schedule.overlaps(day, windowLastDay) else { return nil }
         let offset = schedule.startDay.days(until: day) * 1440
         let rawEnd = schedule.endOffsetMinutes ?? (sm + 30)
+        let floorDuration = max(1, minDuration)
         let start = max(0, sm - offset)
-        let end = min(dayEnd, max(rawEnd, sm + max(1, minDuration)) - offset)
+        let unclippedEnd = max(rawEnd, sm + floorDuration)
+        guard unclippedEnd - offset > start else { return nil }
+        let end = min(dayEnd, max(rawEnd - offset, start + floorDuration))
         guard end > start else { return nil }
         return (start, end)
     }

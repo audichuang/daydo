@@ -470,16 +470,21 @@ import Testing
             #expect(listFromNextYear.selected == day("2027-11-01"))
             #expect(MonthLayout.gridDays(for: listFromNextYear.shownMonth).contains(listFromNextYear.selected))
 
-            // Cross-month mismatch into list mode also aligns selected to shownMonth.firstOfMonth.
-            let crossMonth = CalendarProjection.Viewport(
-                mode: .month,
-                selected: day("2026-11-29"),
-                shownMonth: day("2026-12-15"),
-                collapsed: collapsed
-            ).switchingMode(to: .list)
-            #expect(crossMonth.shownMonth == day("2026-12-01"))
-            #expect(crossMonth.selected == day("2026-12-01"))
-            #expect(MonthLayout.gridDays(for: crossMonth.shownMonth).contains(crossMonth.selected))
+            // Cross-month selection from non-year modes (e.g. week/day/month on 12/2 with stale 11/1
+            // shownMonth) preserves selected 12/2 and aligns shownMonth to 12/1.
+            for sourceMode in [CalMode.week, .threeDay, .day, .month] {
+                let crossMonth = CalendarProjection.Viewport(
+                    mode: sourceMode,
+                    selected: day("2026-12-02"),
+                    shownMonth: day("2026-11-01"),
+                    collapsed: collapsed
+                ).switchingMode(to: .list)
+                #expect(crossMonth.mode == .list)
+                #expect(crossMonth.collapsed == collapsed)
+                #expect(crossMonth.selected == day("2026-12-02"))
+                #expect(crossMonth.shownMonth == day("2026-12-01"))
+                #expect(MonthLayout.gridDays(for: crossMonth.shownMonth).contains(crossMonth.selected))
+            }
 
             // Same-month switch into list mode preserves the chosen day.
             let sameMonth = CalendarProjection.Viewport(

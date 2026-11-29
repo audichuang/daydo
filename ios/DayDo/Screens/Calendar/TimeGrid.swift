@@ -62,7 +62,16 @@ struct TimeGrid: View {
     }
 
     static func hourHeight(isRegular: Bool) -> CGFloat { isRegular ? 52 : 56 }
+    /// Shared visual-duration rule across projection, drag preview, and hit-testing:
+    /// iPad regular scales minimum block duration to its 52pt hour grid so back-to-back
+    /// 15-minute blocks do not overlap; iPhone and Mac keep the 15-minute step.
+    static func blockMinDuration(isRegular: Bool) -> Int {
+        (isRegular && !Platform.isMac)
+            ? TimeGridDrag.minVisualDuration(hourHeight: Double(hourHeight(isRegular: isRegular)))
+            : TimeGridDrag.stepMinutes
+    }
     var hourH: CGFloat { Self.hourHeight(isRegular: isRegular) }
+    private var blockMinDuration: Int { Self.blockMinDuration(isRegular: isRegular) }
     var gutter: CGFloat { isRegular ? 52 : 40 }
 
     var body: some View {
@@ -456,7 +465,8 @@ struct TimeGrid: View {
             tasks: tasks,
             gutter: Double(gutter),
             columnWidth: Double(colW),
-            hourHeight: Double(hourH)
+            hourHeight: Double(hourH),
+            minDuration: blockMinDuration
         )
     }
 
@@ -547,7 +557,7 @@ struct TimeGrid: View {
                 }()
                 let colorHex = model.project(task.projectId)?.color
                 let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
-                let minDuration = TimeGridDrag.minVisualDuration(hourHeight: Double(hourH))
+                let minDuration = blockMinDuration
                 let segments: [(Int, DayLayout.Block)] = days.enumerated().flatMap { colIdx, d in
                     DayLayout.blocks(for: [previewTask], on: d, minDuration: minDuration).map { (colIdx, $0) }
                 }

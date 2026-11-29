@@ -1977,13 +1977,22 @@ private let guards: [Guard] = [
             guard var block = extractBlock(startingAt: spec.anchor, in: source) else {
                 return ["missing anchor '\(spec.anchor)'"]
             }
-            if spec.anchor == "@ViewBuilder var content: some View", spec.innerAnchor != nil {
-                guard let slice = extractCaseSlice(startingAt: "case .list:", endingAt: "case .year:", in: block) else {
-                    return ["missing case .list: slice inside content"]
+            if spec.anchor == "@ViewBuilder var content: some View", let inner = spec.innerAnchor {
+                if inner == "case .week, .threeDay, .day:" {
+                    guard let start = block.range(of: inner)?.lowerBound else {
+                        return ["missing slice '\(inner)' inside content"]
+                    }
+                    block = String(block[start...])
+                } else {
+                    guard let slice = extractCaseSlice(startingAt: "case .list:", endingAt: "case .year:", in: block) else {
+                        return ["missing case .list: slice inside content"]
+                    }
+                    guard let nested = extractBlock(startingAt: inner, in: slice) else {
+                        return ["missing inner anchor '\(inner)'"]
+                    }
+                    block = nested
                 }
-                block = slice
-            }
-            if let inner = spec.innerAnchor {
+            } else if let inner = spec.innerAnchor {
                 guard let nested = extractBlock(startingAt: inner, in: block) else {
                     return ["missing inner anchor '\(inner)'"]
                 }
@@ -2031,6 +2040,17 @@ private let guards: [Guard] = [
             requiredTokens: ["viewport.switchingMode(to: targetMode)"],
             forbiddenTokens: []
         )
+        let timeGridCacheCallSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "@ViewBuilder var content: some View",
+            innerAnchor: "case .week, .threeDay, .day:",
+            requiredTokens: [
+                "TimeGrid.blockMinDuration(isRegular: isRegular)",
+                "minDuration: timeGridMinDuration",
+                "tapDay: openDayView",
+            ],
+            forbiddenTokens: []
+        )
         let agendaPadRowSpec = ModeSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
             anchor: "private var padBody: some View",
@@ -2039,10 +2059,12 @@ private let guards: [Guard] = [
                 "Palette.flatRowSecondary",
                 "Palette.flatRowTertiary",
                 "Palette.separatorSoft",
+                "AgendaText.color(",
+                "flat: true",
                 "frame(width: 3)",
                 "size: 18",
             ],
-            forbiddenTokens: [".opacity(", "Platform.isMac", ".card(", "Palette.card"]
+            forbiddenTokens: [".opacity(", "Platform.isMac", ".card(", "Palette.card", "flat: false"]
         )
         let agendaTextSpec = ModeSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
@@ -2077,8 +2099,12 @@ private let guards: [Guard] = [
             anchor: "struct TimeGrid: View",
             requiredTokens: [
                 "static func hourHeight(isRegular: Bool) -> CGFloat { isRegular ? 52 : 56 }",
+                "static func blockMinDuration(isRegular: Bool) -> Int",
+                "isRegular && !Platform.isMac",
+                "TimeGridDrag.stepMinutes",
                 "TimeGridDrag.blockHeight(",
                 "TimeGridDrag.minVisualDuration(",
+                "minDuration: blockMinDuration",
                 "DateText.range(s, separator: \"-\")",
                 "Palette.eventBarFill",
                 "Palette.eventBarText",
@@ -2091,7 +2117,8 @@ private let guards: [Guard] = [
             file: "DayDoCore/Sources/DayDoCore/Domain/TimeGridDrag.swift",
             anchor: "public static func hitTestBlock(",
             requiredTokens: [
-                "minVisualDuration(hourHeight: hourHeight)",
+                "minDuration: Int = stepMinutes",
+                "DayLayout.blocks(for: tasks, on: day, minDuration: minDuration)",
                 "blockHeight(durationMinutes: b.end - b.start, hourHeight: hourHeight)",
             ],
             forbiddenTokens: ["DayLayout.blocks(for: tasks, on: day)"]
@@ -2178,17 +2205,33 @@ private let guards: [Guard] = [
         #expect(violations(in: goodModeSwitch, spec: modeSwitchSpec).isEmpty)
         #expect(!violations(in: "private func setMode(_ targetMode: CalMode) { modeRaw = targetMode.rawValue }", spec: modeSwitchSpec).isEmpty)
 
+        let goodTimeGridCacheCall = """
+        @ViewBuilder var content: some View {
+            switch mode {
+            case .week, .threeDay, .day:
+                let timeGridMinDuration = TimeGrid.blockMinDuration(isRegular: isRegular)
+                let _ = cache.timeGridData(days: days, tasks: tasks, minDuration: timeGridMinDuration)
+                TimeGrid(tapDay: openDayView)
+            }
+        }
+        """
+        #expect(violations(in: goodTimeGridCacheCall, spec: timeGridCacheCallSpec).isEmpty)
+        #expect(!violations(in: goodTimeGridCacheCall.replacingOccurrences(of: ", minDuration: timeGridMinDuration", with: ""), spec: timeGridCacheCallSpec).isEmpty)
+        #expect(!violations(in: goodTimeGridCacheCall.replacingOccurrences(of: "tapDay: openDayView", with: "tapDay: { d in selected = d }"), spec: timeGridCacheCallSpec).isEmpty)
+
         let goodAgendaPadRow = """
         private var padBody: some View {
             TaskCheckbox(done: isDone, priority: task.priority, size: 18)
             Text(task.title).foregroundStyle(Palette.flatRowDone)
             Text(task.content).foregroundStyle(Palette.flatRowSecondary)
+            Text(time).foregroundStyle(AgendaText.color(task, on: day, today: model.today, accent: accent, flat: true, isDone: isDone))
             Text(project.name).foregroundStyle(Palette.flatRowTertiary)
             Rectangle().fill(Palette.separatorSoft)
             Rectangle().frame(width: 3)
         }
         """
         #expect(violations(in: goodAgendaPadRow, spec: agendaPadRowSpec).isEmpty)
+        #expect(!violations(in: goodAgendaPadRow.replacingOccurrences(of: "flat: true", with: "flat: false"), spec: agendaPadRowSpec).isEmpty)
         #expect(!violations(in: goodAgendaPadRow.replacingOccurrences(of: "Rectangle().frame(width: 3)", with: "Rectangle().frame(width: 3).opacity(0.75)"), spec: agendaPadRowSpec).isEmpty)
         #expect(!violations(in: goodAgendaPadRow.replacingOccurrences(of: "Palette.flatRowTertiary", with: "Palette.textTertiary"), spec: agendaPadRowSpec).isEmpty)
 
@@ -2229,8 +2272,11 @@ private let guards: [Guard] = [
         let goodTimeGrid = """
         struct TimeGrid: View {
             static func hourHeight(isRegular: Bool) -> CGFloat { isRegular ? 52 : 56 }
+            static func blockMinDuration(isRegular: Bool) -> Int {
+                (isRegular && !Platform.isMac) ? TimeGridDrag.minVisualDuration(hourHeight: 52) : TimeGridDrag.stepMinutes
+            }
             var body: some View {
-                _ = TimeGridDrag.minVisualDuration(hourHeight: 52)
+                _ = TimeGridDrag.hitTestBlock(minDuration: blockMinDuration)
                 _ = TimeGridDrag.blockHeight(durationMinutes: 15, hourHeight: 52)
                 _ = DateText.range(s, separator: "-")
                 _ = Palette.eventBarFill(nil)
@@ -2242,18 +2288,20 @@ private let guards: [Guard] = [
         """
         #expect(violations(in: goodTimeGrid, spec: timeGridSpec).isEmpty)
         #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "isRegular ? 52 : 56", with: "isRegular ? 64 : 56"), spec: timeGridSpec).isEmpty)
+        #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "isRegular && !Platform.isMac", with: "isRegular"), spec: timeGridSpec).isEmpty)
+        #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "minDuration: blockMinDuration", with: ""), spec: timeGridSpec).isEmpty)
         #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "TimeGridDrag.blockHeight(durationMinutes: 15, hourHeight: 52)", with: "TimeGridDrag.minBlockHeight"), spec: timeGridSpec).isEmpty)
         #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "Palette.eventBarFill(nil)", with: "Palette.listColor(nil).opacity(0.3)"), spec: timeGridSpec).isEmpty)
 
         let goodHitTest = """
-        public static func hitTestBlock(hourHeight: Double) -> BlockHit? {
-            let blocks = DayLayout.blocks(for: tasks, on: day, minDuration: minVisualDuration(hourHeight: hourHeight))
+        public static func hitTestBlock(hourHeight: Double, minDuration: Int = stepMinutes) -> BlockHit? {
+            let blocks = DayLayout.blocks(for: tasks, on: day, minDuration: minDuration)
             let bh = blockHeight(durationMinutes: b.end - b.start, hourHeight: hourHeight)
             return nil
         }
         """
         #expect(violations(in: goodHitTest, spec: timeGridHitTestSpec).isEmpty)
-        #expect(!violations(in: goodHitTest.replacingOccurrences(of: ", minDuration: minVisualDuration(hourHeight: hourHeight)", with: ""), spec: timeGridHitTestSpec).isEmpty)
+        #expect(!violations(in: goodHitTest.replacingOccurrences(of: ", minDuration: minDuration", with: ""), spec: timeGridHitTestSpec).isEmpty)
 
         let goodWeekAgenda = """
         struct WeekAgendaGrid: View {
@@ -2287,6 +2335,7 @@ private let guards: [Guard] = [
             padListSpec,
             padAgendaSpec,
             modeSwitchSpec,
+            timeGridCacheCallSpec,
             agendaPadRowSpec,
             agendaTextSpec,
             dateGridSpec,

@@ -281,17 +281,93 @@ import Testing
         let lane1X = gutter + colW * 0.75
         let sharedY = 615.0 / 60.0 * hourHeight + 3.0 // 536pt: inside both A [520..538.8] and B [533..551.8]
 
-        let hitA = TimeGridDrag.hitTestBlock(x: lane0X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        let hitA = TimeGridDrag.hitTestBlock(x: lane0X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight, minDuration: minDuration)
         #expect(hitA?.block.task.id == "a")
         #expect(hitA?.block.lane == 0)
 
-        let hitB = TimeGridDrag.hitTestBlock(x: lane1X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        let hitB = TimeGridDrag.hitTestBlock(x: lane1X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight, minDuration: minDuration)
         #expect(hitB?.block.task.id == "b")
         #expect(hitB?.block.lane == 1)
 
-        let hitC = TimeGridDrag.hitTestBlock(x: lane0X, y: yC + 6.0, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        let hitC = TimeGridDrag.hitTestBlock(x: lane0X, y: yC + 6.0, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight, minDuration: minDuration)
         #expect(hitC?.block.task.id == "c")
         #expect(hitC?.block.lane == 0)
+
+        // Default minDuration (15m, used by iPhone/Mac) keeps origin/main single-lane layout.
+        let defaultBlocks = DayLayout.blocks(for: [first, second], on: d0)
+        #expect(defaultBlocks.map(\.lane) == [0, 0])
+        #expect(defaultBlocks.map(\.lanes) == [1, 1])
+    }
+
+    @Test func crossMidnightBackToBackEventsAt52ptDoNotOverlapInLayoutOrHitTest() {
+        let d0 = day("2026-11-18")
+        let d1 = day("2026-11-19")
+        let hourHeight = 52.0
+        let minDuration = TimeGridDrag.minVisualDuration(hourHeight: hourHeight)
+        #expect(minDuration == 24)
+
+        // Overnight 23:30–00:20 leaves a 20-minute visible tail on d1; next event starts at 00:20.
+        let overnightSchedule = Schedule.timed(d0, start: 23 * 60 + 30, end: 20)
+        let morningSchedule = Schedule.timed(d1, start: 20, end: 35)
+        let overnight = timedTask("overnight", overnightSchedule)
+        let morning = timedTask("morning", morningSchedule)
+
+        // Day 1 segment is 23:30–24:00 (30m) in a single lane.
+        let d0Blocks = DayLayout.blocks(for: [overnight, morning], on: d0, minDuration: minDuration)
+        #expect(d0Blocks.map { ($0.task.id, $0.start, $0.end, $0.lane, $0.lanes) }.elementsEqual([
+            ("overnight", 1410, 1440, 0, 1),
+        ], by: ==))
+
+        // Day 2 clipped segment applies minDuration to the visible tail [0, 20] -> [0, 24],
+        // so overnight and 00:20–00:35 split side-by-side instead of overlapping visually.
+        let d1Blocks = DayLayout.blocks(for: [overnight, morning], on: d1, minDuration: minDuration)
+        #expect(d1Blocks.map { ($0.task.id, $0.start, $0.end, $0.lane, $0.lanes) }.elementsEqual([
+            ("overnight", 0, 24, 0, 2),
+            ("morning", 20, 44, 1, 2),
+        ], by: ==))
+
+        // Stored schedules remain untouched.
+        #expect(d1Blocks[0].task.schedule == overnightSchedule)
+        #expect(d1Blocks[1].task.schedule == morningSchedule)
+
+        // CalendarProjection.timeGridData agrees.
+        let gridData = CalendarProjection.timeGridData(tasks: [overnight, morning], days: [d0, d1], minDuration: minDuration)
+        #expect(gridData.blocksByDay == [d0Blocks, d1Blocks])
+
+        // Hit-testing on d1 at 52pt distinguishes overnight (lane 0) from morning (lane 1)
+        // in the shared vertical band (00:20 starts at 17.33pt; overnight reaches 18.8pt).
+        let gutter = 52.0
+        let colW = 120.0
+        let d1ColX = gutter + colW
+        let sharedY = 20.0 / 60.0 * hourHeight + 0.5 // 17.83pt
+
+        let hitOvernight = TimeGridDrag.hitTestBlock(
+            x: d1ColX + colW * 0.25,
+            y: sharedY,
+            days: [d0, d1],
+            tasks: [overnight, morning],
+            gutter: gutter,
+            columnWidth: colW,
+            hourHeight: hourHeight,
+            minDuration: minDuration
+        )
+        #expect(hitOvernight?.day == d1)
+        #expect(hitOvernight?.block.task.id == "overnight")
+        #expect(hitOvernight?.block.lane == 0)
+
+        let hitMorning = TimeGridDrag.hitTestBlock(
+            x: d1ColX + colW * 0.75,
+            y: sharedY,
+            days: [d0, d1],
+            tasks: [overnight, morning],
+            gutter: gutter,
+            columnWidth: colW,
+            hourHeight: hourHeight,
+            minDuration: minDuration
+        )
+        #expect(hitMorning?.day == d1)
+        #expect(hitMorning?.block.task.id == "morning")
+        #expect(hitMorning?.block.lane == 1)
     }
 
     @Test func editorMoveCharacterization() {

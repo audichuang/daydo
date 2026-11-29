@@ -136,14 +136,15 @@ public enum TimeGridDrag {
         tasks: [TodoTask],
         gutter: Double,
         columnWidth: Double,
-        hourHeight: Double
+        hourHeight: Double,
+        minDuration: Int = stepMinutes
     ) -> BlockHit? {
         guard columnWidth > 0, hourHeight > 0, !days.isEmpty else { return nil }
         guard x >= gutter, x < gutter + columnWidth * Double(days.count),
               y >= 0, y <= hourHeight * 24 else { return nil }
         let col = columnIndex(x: x, gutter: gutter, columnWidth: columnWidth, columnCount: days.count)
         let day = days[col]
-        let blocks = DayLayout.blocks(for: tasks, on: day, minDuration: minVisualDuration(hourHeight: hourHeight))
+        let blocks = DayLayout.blocks(for: tasks, on: day, minDuration: minDuration)
         let colX = gutter + columnWidth * Double(col)
         for b in blocks.reversed() {
             let laneW = columnWidth / Double(b.lanes)
