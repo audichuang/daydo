@@ -83,7 +83,9 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 3), "Dirty iPad inline detail should show 儲存 pill")
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(app.buttons["已儲存"].waitForExistence(timeout: 3))
+        let savedPill = app.buttons["已儲存"]
+        XCTAssertTrue(savedPill.waitForExistence(timeout: 3))
+        XCTAssertTrue(savedPill.waitForNonExistence(timeout: 4), "已儲存 pill should auto-dismiss after ~1.5s on iPad inline detail")
 
         // Rotate to landscape and verify selection survives.
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -115,11 +117,41 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(completedTaskRow.label.contains("20:00"), "Completed row on iPad should keep its muted date/time: \(completedTaskRow.label)")
         shot("ipad-landscape-list-completed-expanded")
 
+        // Verify completed single all-day task today (預約牙醫洗牙) in 今天 shows muted "今天".
+        sidebarSmartButton("today").tap()
+        let completedTodayCheckbox = app.buttons["取消完成：預約牙醫洗牙"]
+        for _ in 0..<4 where !completedTodayCheckbox.exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.75))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(completedTodayCheckbox.waitForExistence(timeout: 3), app.debugDescription)
+        let completedTodayRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '預約牙醫洗牙' AND NOT (label BEGINSWITH '取消完成：')")).firstMatch
+        XCTAssertTrue(completedTodayRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(completedTodayRow.label.contains("今天"), "Completed single all-day task today on iPad should show 今天: \(completedTodayRow.label)")
+
         // Return to 工作 and rotate back to portrait to verify list scope stays on 工作.
         openListWorkFromSidebar()
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(app.staticTexts["工作"].waitForExistence(timeout: 3))
         shot("ipad-portrait-list-work")
+
+        // Capture a light-mode landscape iPad list + selected row screenshot.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.buttons["rail.settings"].tap()
+        let appearanceBtn = app.buttons["外觀"]
+        XCTAssertTrue(appearanceBtn.waitForExistence(timeout: 3), app.debugDescription)
+        appearanceBtn.tap()
+        let lightBtn = app.buttons["淺色"].firstMatch
+        XCTAssertTrue(lightBtn.waitForExistence(timeout: 3), app.debugDescription)
+        lightBtn.tap()
+        app.buttons["rail.tasks"].tap()
+        sidebarSmartButton("today").tap()
+        let lightBrief = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND NOT (label BEGINSWITH '完成：')")).firstMatch
+        XCTAssertTrue(lightBrief.waitForExistence(timeout: 3), app.debugDescription)
+        lightBrief.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitleField"].waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-landscape-today-light")
     }
 
     @MainActor

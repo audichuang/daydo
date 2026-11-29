@@ -123,6 +123,8 @@ struct TaskRow: View {
     private var padBody: some View {
         let compact = model.compact
         let pad: CGFloat = compact ? 7 : 10
+        let countdown = countdownText
+        let inlineProject = !hasPadMeta && showProject ? model.project(task.projectId) : nil
         return HStack(alignment: .top, spacing: 0) {
             Button { toggle() } label: {
                 TaskCheckbox(done: isDone, priority: task.priority, size: 18)
@@ -140,38 +142,51 @@ struct TaskRow: View {
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    TitleTrailingRowLayout(spacing: 8, maxTrailingRatio: 0.4) {
                         Text(task.title)
                             .txt(16, isSelected ? .medium : .regular)
-                            .foregroundStyle(isDone ? Palette.done : Palette.text)
-                            .strikethrough(isDone, color: Palette.done)
+                            .foregroundStyle(isDone ? Palette.flatRowDone : Palette.text)
+                            .strikethrough(isDone, color: Palette.flatRowDone)
                             .lineLimit(compact ? 1 : 2)
                             .multilineTextAlignment(.leading)
-                        if let countdown = countdownText {
-                            Spacer(minLength: 4)
-                            Text(countdown)
-                                .txt(12, .semibold)
-                                .foregroundStyle(accent.text)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(accent.soft))
-                                .fixedSize(horizontal: true, vertical: false)
-                                .layoutPriority(1)
-                                .accessibilityIdentifier("taskCountdownBadge")
-                        }
-                        if !hasPadMeta, showProject, let project = model.project(task.projectId) {
-                            Spacer(minLength: 8)
-                            HStack(spacing: 5) {
-                                ListDot(color: project.color)
-                                Text(project.name).txt(13).foregroundStyle(Palette.textTertiary).lineLimit(1)
-                            }
                             .layoutPriority(1)
+                        if countdown != nil || inlineProject != nil {
+                            HStack(spacing: 6) {
+                                if let countdown {
+                                    let badgeText = Palette.flatRowAccentText(accent)
+                                    Text(countdown)
+                                        .txt(12, .semibold)
+                                        .foregroundStyle(badgeText)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(isSelected ? .clear : accent.soft))
+                                        .overlay(
+                                            Capsule().strokeBorder(
+                                                isSelected ? badgeText : .clear,
+                                                lineWidth: 1
+                                            )
+                                        )
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
+                                        .accessibilityIdentifier("taskCountdownBadge")
+                                }
+                                if let project = inlineProject {
+                                    HStack(spacing: 5) {
+                                        ListDot(color: project.color)
+                                        Text(project.name)
+                                            .txt(13)
+                                            .foregroundStyle(Palette.flatRowTertiary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                    }
+                                }
+                            }
                         }
                     }
                     if !compact, !task.content.isEmpty {
                         Text(firstLine(task.content))
                             .txt(13)
-                            .foregroundStyle(isDone ? Palette.done : Palette.textSecondary)
+                            .foregroundStyle(isDone ? Palette.flatRowDone : Palette.flatRowSecondary)
                             .lineLimit(1)
                     }
                     if hasPadMeta { padMeta }
@@ -198,50 +213,50 @@ struct TaskRow: View {
     /// Meta other than the list name; without it the list name rides on the title line
     /// instead of taking a line of its own.
     private var hasPadMeta: Bool {
-        !dateLine.isEmpty || !task.items.isEmpty || task.commentCount > 0 || !task.attachments.isEmpty
+        !padDateLine.isEmpty || !task.items.isEmpty || task.commentCount > 0 || !task.attachments.isEmpty
             || (task.repeat != nil && !isDone)
     }
 
     @ViewBuilder private var padMeta: some View {
         let project = showProject ? model.project(task.projectId) : nil
-        let line = dateLine
+        let line = padDateLine
         HStack(spacing: 10) {
             if !line.isEmpty {
                 Text(line)
                     .txt(13)
                     .monospacedDigit()
-                    .foregroundStyle(padDateColor)
+                    .foregroundStyle(resolvedDateColor(flat: true))
                     .lineLimit(1)
+                    .layoutPriority(1)
             }
             if !task.items.isEmpty {
-                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel())
+                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet")
+                    .labelStyle(MetaLabel(color: Palette.flatRowTertiary))
             }
             if task.commentCount > 0 {
-                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel())
+                Label("\(task.commentCount)", systemImage: "bubble.left")
+                    .labelStyle(MetaLabel(color: Palette.flatRowTertiary))
             }
             if !task.attachments.isEmpty {
-                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel())
+                Label("\(task.attachments.count)", systemImage: "paperclip")
+                    .labelStyle(MetaLabel(color: Palette.flatRowTertiary))
             }
             if task.repeat != nil && !isDone {
-                Image(systemName: "repeat").font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
+                Image(systemName: "repeat").font(.system(size: 11)).foregroundStyle(Palette.flatRowTertiary)
             }
             Spacer(minLength: 0)
             if let project {
                 HStack(spacing: 5) {
                     ListDot(color: project.color)
-                    Text(project.name).txt(13).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                    Text(project.name)
+                        .txt(13)
+                        .foregroundStyle(Palette.flatRowTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
         }
         .frame(minHeight: 18)
-    }
-
-    private var padDateColor: Color {
-        if isDone { return Palette.done }
-        guard let s = task.schedule else { return Palette.textSecondary }
-        if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) { return Palette.overdue }
-        if s.occurs(on: model.today) { return accent.text }
-        return Palette.textSecondary
     }
 
     @ViewBuilder
@@ -350,22 +365,36 @@ struct TaskRow: View {
         }
     }
 
-    var dateLine: String {
+    private func resolvedDateLine(includeTodayForCompleted: Bool = false) -> String {
         guard let s = task.schedule else { return "" }
-        guard let day = sectionDay else { return DateText.taskLine(s, today: model.today) }
+        guard let day = sectionDay else {
+            return DateText.taskLine(s, today: model.today, includeTodayDay: includeTodayForCompleted && isDone)
+        }
         if s.isAllDay && !s.isMultiDay { return "" }
         return DateText.taskLine(s, on: day, today: model.today)
     }
+
+    var dateLine: String { resolvedDateLine() }
+
+    private var padDateLine: String { resolvedDateLine(includeTodayForCompleted: true) }
 
     var countdownText: String? {
         guard !isDone, !inTrash else { return nil }
         return DateText.countdownLabel(for: task, today: model.today)
     }
 
-    var dateColor: Color {
-        guard let s = task.schedule else { return Palette.textMuted }
-        if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) { return Palette.overdue }
-        if s.occurs(on: model.today) { return accent.text }
+    var dateColor: Color { resolvedDateColor(flat: false) }
+
+    private func resolvedDateColor(flat: Bool) -> Color {
+        if flat && isDone { return Palette.flatRowDone }
+        guard let s = task.schedule else { return flat ? Palette.flatRowSecondary : Palette.textMuted }
+        if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) {
+            return flat ? Palette.flatRowOverdue : Palette.overdue
+        }
+        if s.occurs(on: model.today) {
+            return flat ? Palette.flatRowAccentText(accent) : accent.text
+        }
+        if flat { return Palette.flatRowSecondary }
         return s.startDay > model.today ? accent.text.opacity(0.85) : Palette.textMuted
     }
 
@@ -452,11 +481,101 @@ extension View {
 }
 
 struct MetaLabel: LabelStyle {
+    var color: Color = Palette.textTertiary
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 3) {
             configuration.icon.font(.system(size: 11))
             configuration.title.txt(13)
         }
-        .foregroundStyle(Palette.textTertiary)
+        .foregroundStyle(color)
+    }
+}
+
+/// Gives the task title priority on a single-line title + trailing accessory row and caps
+/// the trailing accessory (list name / countdown) to `maxTrailingRatio` of the row width so
+/// the list name truncates first and the title stays readable in narrow columns or large text.
+private struct TitleTrailingRowLayout: Layout {
+    var spacing: CGFloat = 8
+    var maxTrailingRatio: CGFloat = 0.4
+
+    static func allocateWidths(
+        totalWidth: CGFloat,
+        spacing: CGFloat,
+        titleNatural: CGFloat,
+        trailingNatural: CGFloat,
+        maxTrailingRatio: CGFloat = 0.4
+    ) -> (title: CGFloat, trailing: CGFloat) {
+        let avail = max(0, totalWidth - spacing)
+        let maxTrailing = floor(avail * maxTrailingRatio)
+        let cappedTrailing = min(trailingNatural, maxTrailing)
+        let minTrailing = min(cappedTrailing, min(72, floor(avail * 0.28)))
+        let titleWidth = min(titleNatural, max(0, avail - minTrailing))
+        let trailingWidth = min(cappedTrailing, max(0, avail - titleWidth))
+        return (titleWidth, trailingWidth)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let title = subviews.first else { return .zero }
+        guard subviews.count >= 2 else {
+            return title.sizeThatFits(proposal)
+        }
+        let trailing = subviews[1]
+        let titleNat = title.sizeThatFits(.unspecified)
+        let trailingNat = trailing.sizeThatFits(.unspecified)
+        guard let totalWidth = proposal.width, totalWidth.isFinite else {
+            return CGSize(
+                width: titleNat.width + spacing + trailingNat.width,
+                height: max(titleNat.height, trailingNat.height)
+            )
+        }
+        let (titleW, trailingW) = Self.allocateWidths(
+            totalWidth: totalWidth,
+            spacing: spacing,
+            titleNatural: titleNat.width,
+            trailingNatural: trailingNat.width,
+            maxTrailingRatio: maxTrailingRatio
+        )
+        let titleDim = title.dimensions(in: ProposedViewSize(width: titleW, height: proposal.height))
+        let trailingDim = trailing.dimensions(in: ProposedViewSize(width: trailingW, height: proposal.height))
+        let titleBase = titleDim[.firstTextBaseline]
+        let trailingBase = trailingDim[.firstTextBaseline]
+        let top = max(titleBase, trailingBase)
+        let bottom = max(titleDim.height - titleBase, trailingDim.height - trailingBase)
+        return CGSize(width: totalWidth, height: top + bottom)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let title = subviews.first else { return }
+        guard subviews.count >= 2 else {
+            title.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+            )
+            return
+        }
+        let trailing = subviews[1]
+        let titleNat = title.sizeThatFits(.unspecified)
+        let trailingNat = trailing.sizeThatFits(.unspecified)
+        let (titleW, trailingW) = Self.allocateWidths(
+            totalWidth: bounds.width,
+            spacing: spacing,
+            titleNatural: titleNat.width,
+            trailingNatural: trailingNat.width,
+            maxTrailingRatio: maxTrailingRatio
+        )
+        let titleDim = title.dimensions(in: ProposedViewSize(width: titleW, height: bounds.height))
+        let trailingDim = trailing.dimensions(in: ProposedViewSize(width: trailingW, height: bounds.height))
+        let baseline = max(titleDim[.firstTextBaseline], trailingDim[.firstTextBaseline])
+        title.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + baseline - titleDim[.firstTextBaseline]),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: titleW, height: titleDim.height)
+        )
+        trailing.place(
+            at: CGPoint(x: bounds.maxX, y: bounds.minY + baseline - trailingDim[.firstTextBaseline]),
+            anchor: .topTrailing,
+            proposal: ProposedViewSize(width: trailingW, height: trailingDim.height)
+        )
     }
 }

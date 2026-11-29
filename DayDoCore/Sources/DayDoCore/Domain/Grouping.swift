@@ -274,10 +274,17 @@ public enum DateText {
 
     /// The meta line under a task title.
     /// - list mode (`viewDay == nil`, 1b): "18:00 – 18:30", "明天 10:00 – 11:00",
-    ///   "昨天 17:00", "全天・第 3/4 天", "12 月 24 日 起・5 天"; a single all-day task today shows "".
+    ///   "昨天 17:00", "全天・第 3/4 天", "12 月 24 日 起・5 天"; a single all-day task today shows ""
+    ///   unless `includeTodayDay` is true (e.g. completed rows on iPad that show a muted "今天").
     /// - agenda mode (`viewDay` set, 2a): no day prefix, "全天" spelled out.
-    public static func taskLine(_ s: Schedule, on viewDay: LocalDay? = nil, today: LocalDay) -> String {
-        let dayPart = (viewDay == nil && !s.isMultiDay && s.startDay != today) ? relative(s.startDay, today: today) : ""
+    public static func taskLine(
+        _ s: Schedule,
+        on viewDay: LocalDay? = nil,
+        today: LocalDay,
+        includeTodayDay: Bool = false
+    ) -> String {
+        let dayPart = (viewDay == nil && !s.isMultiDay && (includeTodayDay || s.startDay != today))
+            ? relative(s.startDay, today: today) : ""
         if s.isAllDay {
             if s.isMultiDay {
                 let probe = viewDay ?? (s.occurs(on: today) ? today : s.startDay)

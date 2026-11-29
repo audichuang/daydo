@@ -89,6 +89,8 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         #expect(DateText.taskLine(.timed(today.adding(days: 1), start: 600, end: 660), today: today) == "明天 10:00 – 11:00")
         #expect(DateText.taskLine(.timed(today.adding(days: -1), start: 1020, end: nil), today: today) == "昨天 17:00")
         #expect(DateText.taskLine(.allDay(today), today: today) == "")
+        #expect(DateText.taskLine(.allDay(today), today: today, includeTodayDay: true) == "今天")
+        #expect(DateText.taskLine(.timed(today, start: 1080, end: 1110), today: today, includeTodayDay: true) == "今天 18:00 – 18:30")
         #expect(DateText.taskLine(.allDay(today), on: today, today: today) == "全天")
     }
 

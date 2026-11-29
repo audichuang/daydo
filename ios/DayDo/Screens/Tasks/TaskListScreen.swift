@@ -136,7 +136,14 @@ struct TaskListScreen: View {
             }
 
             if showComposeFAB {
-                ComposeFAB { compose() }
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        ComposeFAB { compose() }
+                    }
+                }
+                .ignoresSafeArea(.keyboard)
             }
         }
         .navigationTitle(Platform.isMac ? model.scopeTitle(scope) : "")

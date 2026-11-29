@@ -212,8 +212,21 @@ struct TaskDetailContent: View {
     @State private var downloadingAttachmentIds: Set<String> = []
     @State private var attachmentErrors: [String: AttachmentDownloadError] = [:]
     @State private var attachmentError: String?
+    @State private var padPendingSaveFlash = false
+    @State private var padShowingSaved = false
+    @State private var padSavedFlashToken = 0
     @FocusState private var focus: Field?
     enum Field { case title, content, item }
+
+    private struct SavedTextKey: Equatable {
+        var title: String
+        var content: String
+        var flashed: Bool
+    }
+
+    private var savedTextKey: SavedTextKey {
+        SavedTextKey(title: textSaver.titleBaseline, content: textSaver.contentBaseline, flashed: textSaver.savedFlash)
+    }
 
     private var isPadInline: Bool {
         isInline && !Platform.isMac
@@ -236,6 +249,23 @@ struct TaskDetailContent: View {
         }
         .onChange(of: dirty) { _, newValue in
             onDirtyChange?(newValue)
+            if newValue {
+                padShowingSaved = false
+            }
+        }
+        .onChange(of: savedTextKey) { _, key in
+            guard isPadInline, padPendingSaveFlash, key.flashed, !dirty else { return }
+            padPendingSaveFlash = false
+            padShowingSaved = true
+            padSavedFlashToken += 1
+        }
+        .task(id: padSavedFlashToken) {
+            guard padSavedFlashToken > 0, padShowingSaved else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.toggle(reduceMotion)) {
+                padShowingSaved = false
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if isInline && phase == .background {
@@ -451,9 +481,15 @@ struct TaskDetailContent: View {
             .accessibilityLabel("所屬清單：\(model.project(task.projectId)?.name ?? "")" + (readOnly ? "" : "，點擊更換"))
 
             if !readOnly {
-                if !isPadInline || dirty || textSaver.savedFlash {
-                    PillButton(title: !dirty && textSaver.savedFlash ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) { saveText() }
-                        .padding(.trailing, isPadInline ? 4 : 0)
+                if !isPadInline || dirty || padShowingSaved {
+                    let showingSaved = isPadInline ? (!dirty && padShowingSaved) : (!dirty && textSaver.savedFlash)
+                    PillButton(title: showingSaved ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) {
+                        if isPadInline && dirty {
+                            padPendingSaveFlash = true
+                        }
+                        saveText()
+                    }
+                    .padding(.trailing, isPadInline ? 4 : 0)
                 }
 
                 Menu {
@@ -659,9 +695,14 @@ struct TaskDetailContent: View {
                 Text("子任務").txt(isPadInline ? 13 : 12, .semibold)
                 Spacer()
                 if !task.items.isEmpty {
-                    Text("\(task.completedItemCount) / \(task.items.count)")
-                        .txt(isPadInline ? 13 : 12, .semibold)
-                        .monospacedDigit()
+                    if isPadInline {
+                        Text("\(task.completedItemCount) / \(task.items.count)")
+                            .txt(13, .semibold)
+                            .monospacedDigit()
+                    } else {
+                        Text("\(task.completedItemCount) / \(task.items.count)")
+                            .txt(12, .semibold)
+                    }
                 }
             }
             .foregroundStyle(Palette.textTertiary)

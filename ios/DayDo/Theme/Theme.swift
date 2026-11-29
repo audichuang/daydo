@@ -153,6 +153,18 @@ enum Palette {
         return Color(uiColor: UIColor(red: stripe.r, green: stripe.g, blue: stripe.b, alpha: stripe.a))
     }
 
+    /// Flat iPad task-row text colors meeting >= 4.5:1 WCAG AA on both `Palette.background`
+    /// and `accent.soft` selected backgrounds in light and dark modes.
+    static let flatRowSecondary = dynamic(dark: FlatTaskRowColors.darkSecondary, light: FlatTaskRowColors.lightSecondary)
+    static let flatRowTertiary = dynamic(dark: FlatTaskRowColors.darkTertiary, light: FlatTaskRowColors.lightTertiary)
+    static let flatRowDone = dynamic(dark: FlatTaskRowColors.darkDone, light: FlatTaskRowColors.lightDone)
+    static let flatRowOverdue = dynamic(dark: FlatTaskRowColors.darkOverdue, light: FlatTaskRowColors.lightOverdue)
+
+    static func flatRowAccentText(_ accent: AccentTheme) -> Color {
+        let style = FlatTaskRowColors.resolve(accentHex: accent.hex)
+        return dynamic(dark: style.darkAccentText, light: style.lightAccentText)
+    }
+
     static func avatarColor(_ hex: String?, fallback: String) -> Color {
         Color(hex: hex ?? fallback)
     }

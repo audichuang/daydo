@@ -1166,17 +1166,34 @@ private let guards: [Guard] = [
     }
 
     /// Guards the T3 iPad task-list redesign rules using ComponentSpec block checks:
-    /// - `SectionCard.body` gates rounded card wrapping on `isRegular` (flat on iPad & Mac, cards on compact/iPhone).
-    /// - `TaskRow.padBody` uses flat hairline dividers (`Palette.separatorSoft`), 8pt selection fill,
-    ///   no whole-row `.opacity(` dimming for completed tasks, and no dead `Platform.isMac` branches.
-    /// - `TaskRow.phoneBody` has no dead `Platform.isMac` branches.
+    /// - `SectionCard.body` gates rounded card wrapping on `isRegular`, and the `if isRegular`
+    ///   branch itself must not wrap sections in `.card(`.
+    /// - `TaskRow.body` dispatches regular non-Mac windows to `padBody`.
+    /// - `TaskRow.padBody` uses flat hairline dividers (`Palette.separatorSoft`), 8pt `isSelected ? accent.soft`
+    ///   fill, contrast-checked `Palette.flatRow*` roles, no whole-row `.opacity(` dimming, and no dead `Platform.isMac`.
+    /// - `TaskRow.phoneBody` has no dead `Platform.isMac` branches, and `TaskRow` has only one overdue classifier.
     /// - `ComposeFAB` uses `Palette.fabForeground` (white "+") instead of `accent.onAccent`.
     @Test func iPadTaskListFlatSectionsAndRowRules() throws {
         struct FlatListSpec {
             let file: String
             let anchor: String
+            let innerAnchor: String?
             let requiredTokens: [String]
             let forbiddenTokens: [String]
+
+            init(
+                file: String,
+                anchor: String,
+                innerAnchor: String? = nil,
+                requiredTokens: [String],
+                forbiddenTokens: [String]
+            ) {
+                self.file = file
+                self.anchor = anchor
+                self.innerAnchor = innerAnchor
+                self.requiredTokens = requiredTokens
+                self.forbiddenTokens = forbiddenTokens
+            }
         }
 
         func extractBlock(startingAt anchor: String, in source: String) -> String? {
@@ -1213,7 +1230,19 @@ private let guards: [Guard] = [
             return nil
         }
 
-        func violations(in block: String, spec: FlatListSpec) -> [String] {
+        func violations(in source: String, spec: FlatListSpec) -> [String] {
+            guard let outer = extractBlock(startingAt: spec.anchor, in: source) else {
+                return ["missing anchor '\(spec.anchor)'"]
+            }
+            let block: String
+            if let inner = spec.innerAnchor {
+                guard let nested = extractBlock(startingAt: inner, in: outer) else {
+                    return ["missing inner anchor '\(inner)'"]
+                }
+                block = nested
+            } else {
+                block = outer
+            }
             var issues: [String] = []
             for token in spec.requiredTokens where !block.contains(token) {
                 issues.append("missing \(token)")
@@ -1230,10 +1259,30 @@ private let guards: [Guard] = [
             requiredTokens: ["if isRegular"],
             forbiddenTokens: ["if Platform.isMac"]
         )
+        let sectionCardRegularBranchSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
+            anchor: "var body: some View",
+            innerAnchor: "if isRegular",
+            requiredTokens: ["content"],
+            forbiddenTokens: [".card(", "RoundedRectangle("]
+        )
+        let taskRowBodySpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "var body: some View",
+            requiredTokens: ["if Platform.isMac", "macBody", "else if isRegular", "padBody", "phoneBody"],
+            forbiddenTokens: []
+        )
         let padRowSpec = FlatListSpec(
             file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
             anchor: "private var padBody: some View",
-            requiredTokens: ["Palette.separatorSoft", "RoundedRectangle(cornerRadius: 8"],
+            requiredTokens: [
+                "Palette.separatorSoft",
+                "RoundedRectangle(cornerRadius: 8",
+                ".fill(isSelected ? accent.soft : .clear)",
+                "Palette.flatRowDone",
+                "Palette.flatRowSecondary",
+                "Palette.flatRowTertiary",
+            ],
             forbiddenTokens: [".opacity(", "Platform.isMac"]
         )
         let phoneRowSpec = FlatListSpec(
@@ -1249,7 +1298,7 @@ private let guards: [Guard] = [
             forbiddenTokens: ["accent.onAccent"]
         )
 
-        // Negative examples mirroring the pre-T3 code must fail each guard.
+        // Negative examples mirroring pre-T3 code and concrete mutations must fail each guard.
         let oldSectionCardBody = """
         var body: some View {
             if Platform.isMac {
@@ -1261,21 +1310,59 @@ private let guards: [Guard] = [
             }
         }
         """
-        let extractedOldSection = try #require(extractBlock(startingAt: sectionCardSpec.anchor, in: oldSectionCardBody))
-        #expect(!violations(in: extractedOldSection, spec: sectionCardSpec).isEmpty, "guard misses SectionCard wrapping iPad sections in .card(16)")
+        #expect(!violations(in: oldSectionCardBody, spec: sectionCardSpec).isEmpty, "guard misses SectionCard gating on Platform.isMac")
+
+        let cardInRegularBranch = """
+        var body: some View {
+            if isRegular {
+                content
+                    .card(16)
+            } else {
+                content
+                    .card(16)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+        """
+        #expect(!violations(in: cardInRegularBranch, spec: sectionCardRegularBranchSpec).isEmpty, "guard misses .card(16) re-added in SectionCard's regular branch")
+
+        let droppedPadBodyDispatch = """
+        var body: some View {
+            if Platform.isMac {
+                macBody
+            } else {
+                phoneBody
+            }
+        }
+        """
+        #expect(!violations(in: droppedPadBodyDispatch, spec: taskRowBodySpec).isEmpty, "guard misses TaskRow.body dropping the padBody branch")
 
         let oldOpacityPadRow = """
         private var padBody: some View {
             VStack {
-                Text(task.title)
+                Text(task.title).foregroundStyle(Palette.flatRowDone)
+                Text(task.content).foregroundStyle(Palette.flatRowSecondary)
+                Text(project.name).foregroundStyle(Palette.flatRowTertiary)
             }
             .opacity(isDone ? 0.75 : 1)
             .overlay(alignment: .top) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(accent.soft))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? accent.soft : .clear))
         }
         """
-        let extractedOldPadRow = try #require(extractBlock(startingAt: padRowSpec.anchor, in: oldOpacityPadRow))
-        #expect(!violations(in: extractedOldPadRow, spec: padRowSpec).isEmpty, "guard misses whole-row opacity for done in TaskRow.padBody")
+        #expect(!violations(in: oldOpacityPadRow, spec: padRowSpec).isEmpty, "guard misses whole-row opacity for done in TaskRow.padBody")
+
+        let removedSelectedFillPadRow = """
+        private var padBody: some View {
+            VStack {
+                Text(task.title).foregroundStyle(Palette.flatRowDone)
+                Text(task.content).foregroundStyle(Palette.flatRowSecondary)
+                Text(project.name).foregroundStyle(Palette.flatRowTertiary)
+            }
+            .overlay(alignment: .top) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.clear))
+        }
+        """
+        #expect(!violations(in: removedSelectedFillPadRow, spec: padRowSpec).isEmpty, "guard misses removed selected fill in TaskRow.padBody")
 
         let deadMacPhoneRow = """
         private var phoneBody: some View {
@@ -1283,8 +1370,7 @@ private let guards: [Guard] = [
             Text(task.title).padding(.vertical, pad)
         }
         """
-        let extractedDeadMacPhone = try #require(extractBlock(startingAt: phoneRowSpec.anchor, in: deadMacPhoneRow))
-        #expect(!violations(in: extractedDeadMacPhone, spec: phoneRowSpec).isEmpty, "guard misses dead Platform.isMac ternary in TaskRow.phoneBody")
+        #expect(!violations(in: deadMacPhoneRow, spec: phoneRowSpec).isEmpty, "guard misses dead Platform.isMac ternary in TaskRow.phoneBody")
 
         let oldFab = """
         struct ComposeFAB: View {
@@ -1293,22 +1379,31 @@ private let guards: [Guard] = [
             }
         }
         """
-        let extractedOldFab = try #require(extractBlock(startingAt: fabSpec.anchor, in: oldFab))
-        #expect(!violations(in: extractedOldFab, spec: fabSpec).isEmpty, "guard misses ComposeFAB using accent.onAccent")
+        #expect(!violations(in: oldFab, spec: fabSpec).isEmpty, "guard misses ComposeFAB using accent.onAccent")
 
-        let specs = [sectionCardSpec, padRowSpec, phoneRowSpec, fabSpec]
+        let specs = [
+            sectionCardSpec,
+            sectionCardRegularBranchSpec,
+            taskRowBodySpec,
+            padRowSpec,
+            phoneRowSpec,
+            fabSpec,
+        ]
         var offenses: [String] = []
         for spec in specs {
             let source = try codeLines(spec.file)
-            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
-                offenses.append("\(spec.file): missing component anchor '\(spec.anchor)'")
-                continue
-            }
-            let issues = violations(in: block, spec: spec)
+            let issues = violations(in: source, spec: spec)
             if !issues.isEmpty {
-                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+                let label = spec.innerAnchor.map { "\(spec.anchor) -> \($0)" } ?? spec.anchor
+                offenses.append("\(spec.file) [\(label)]: \(issues.joined(separator: ", "))")
             }
         }
         #expect(offenses.isEmpty, "iPad task-list flat sections / row / FAB guards failed:\n\(offenses.joined(separator: "\n"))")
+
+        // Ensure TaskRow has a single date classification (no parallel padDateColor rule).
+        let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
+        let overdueChecks = taskRowCode.components(separatedBy: "TaskGrouping.isOverdue(").count - 1
+        #expect(overdueChecks == 1, "TaskRow must classify overdue/today dates in one place, found \(overdueChecks)")
+        #expect(!taskRowCode.contains("padDateColor"), "TaskRow must extend dateColor instead of keeping a parallel padDateColor")
     }
 }
