@@ -91,6 +91,8 @@ enum Palette {
     static let navSelection = dynamic(dark: "#FFFFFF", light: "#000000", darkAlpha: 0.08, lightAlpha: 0.07)
     static let navShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.35, lightAlpha: 0.14)
     static let fabShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.35, lightAlpha: 0.14)
+    /// Pure white "+" over any built-in accent circle on the floating add button.
+    static let fabForeground = Color.white
 
     static let accentOptions = ["#FF8A1E", "#4772FA", "#2BB673", "#8B6CE8"]
     static let listColors: [(String, String)] = [("無", "#5B6461"), ("紅", "#F2555A"), ("橘", "#E98A5B"), ("黃", "#E8C14E"), ("綠", "#4FC3A1"), ("天藍", "#4AA8E8"), ("靛", "#4E8BF7"), ("紫", "#C77DDB")]

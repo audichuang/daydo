@@ -75,12 +75,12 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertFalse(app.buttons["展開為全屏"].exists, "Inline detail should not show phone full-screen toggle")
 
         let save = app.buttons["儲存"]
-        XCTAssertTrue(save.exists)
-        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(save.exists, "Clean iPad inline detail should hide 儲存 pill")
         shot("ipad-portrait-today-detail")
 
         titleField.tap()
         titleField.typeText("（v2）")
+        XCTAssertTrue(save.waitForExistence(timeout: 3), "Dirty iPad inline detail should show 儲存 pill")
         XCTAssertTrue(save.isEnabled)
         save.tap()
         XCTAssertTrue(app.buttons["已儲存"].waitForExistence(timeout: 3))
@@ -97,9 +97,26 @@ final class DayDoIPadTests: XCTestCase {
         // Navigate via sidebar to list 工作.
         openListWorkFromSidebar()
         XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists, "Unselected iPad tasks list must not show empty detail column")
+        XCTAssertFalse(app.staticTexts["已顯示全部"].exists, "iPad task list should not show 已顯示全部 footer")
         shot("ipad-landscape-list-work")
 
-        // Rotate back to portrait and verify list scope stays on 工作.
+        // Open list 學習 (which has both active and completed timed tasks) and expand 已完成.
+        let study = app.buttons["drawer.list.學習"]
+        XCTAssertTrue(study.waitForExistence(timeout: 3), app.debugDescription)
+        study.tap()
+        XCTAssertTrue(app.staticTexts["學習"].waitForExistence(timeout: 3), app.debugDescription)
+        let completedHeader = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '已完成' AND identifier != 'drawer.smart.completed'")).firstMatch
+        XCTAssertTrue(completedHeader.waitForExistence(timeout: 3), app.debugDescription)
+        completedHeader.tap()
+        let completedTaskCheckbox = app.buttons["取消完成：讀書會"]
+        XCTAssertTrue(completedTaskCheckbox.waitForExistence(timeout: 3), app.debugDescription)
+        let completedTaskRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '讀書會' AND NOT (label BEGINSWITH '取消完成：')")).firstMatch
+        XCTAssertTrue(completedTaskRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(completedTaskRow.label.contains("20:00"), "Completed row on iPad should keep its muted date/time: \(completedTaskRow.label)")
+        shot("ipad-landscape-list-completed-expanded")
+
+        // Return to 工作 and rotate back to portrait to verify list scope stays on 工作.
+        openListWorkFromSidebar()
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(app.staticTexts["工作"].waitForExistence(timeout: 3))
         shot("ipad-portrait-list-work")
@@ -539,9 +556,9 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertFalse(app.buttons["展開為全屏"].exists)
 
         // Switch back to list view and verify Kanban columns disappear.
-        let navMoreOptions = app.navigationBars.buttons["更多選項"].firstMatch
-        XCTAssertTrue(navMoreOptions.waitForExistence(timeout: 3))
-        navMoreOptions.tap()
+        let listMoreOptions = app.buttons["taskList.moreMenu"]
+        XCTAssertTrue(listMoreOptions.waitForExistence(timeout: 3), app.debugDescription)
+        listMoreOptions.tap()
         XCTAssertTrue(viewMenu.waitForExistence(timeout: 3))
         viewMenu.tap()
         let listItem = app.buttons["列表"]
@@ -717,6 +734,7 @@ final class DayDoIPadTests: XCTestCase {
         titleField.typeText(" [草稿標題]")
         contentField.tap()
         contentField.typeText(" [草稿描述]")
+        XCTAssertTrue(saveBtn.waitForExistence(timeout: 3), "Unsaved edits should reveal 儲存 pill")
         XCTAssertTrue(saveBtn.isEnabled, "Unsaved edits should mark detail dirty")
 
         // Rotate to portrait: same detail instance keeps both unsaved drafts.

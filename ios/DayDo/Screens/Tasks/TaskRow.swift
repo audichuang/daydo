@@ -5,6 +5,7 @@ import DayDoCore
 struct TaskRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
+    @Environment(\.isRegularWindow) private var isRegular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var task: TodoTask
     var separator: Bool
@@ -29,8 +30,10 @@ struct TaskRow: View {
     var body: some View {
         if Platform.isMac {
             macBody
+        } else if isRegular {
+            padBody
         } else {
-            touchBody
+            phoneBody
         }
     }
 
@@ -115,16 +118,17 @@ struct TaskRow: View {
         .contextMenu { menu }
     }
 
-    @ViewBuilder
-    private var touchBody: some View {
+    /// iPad regular width: flat row on the main canvas with 1pt text-aligned hairlines,
+    /// muted dates on completed tasks, and no whole-row opacity dimming.
+    private var padBody: some View {
         let compact = model.compact
-        let pad: CGFloat = Platform.isMac ? (compact ? 6 : 8) : (compact ? 9 : 12)
-        HStack(alignment: .top, spacing: 0) {
+        let pad: CGFloat = compact ? 7 : 10
+        return HStack(alignment: .top, spacing: 0) {
             Button { toggle() } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: Platform.isMac ? 17 : 20)
+                TaskCheckbox(done: isDone, priority: task.priority, size: 18)
                     .padding(.top, pad + 1)
-                    .frame(width: Platform.isMac ? 38 : 48, alignment: .top)
-                    .frame(minHeight: Platform.isMac ? 34 : 44, alignment: .top)
+                    .frame(width: 44, alignment: .top)
+                    .frame(minHeight: 44, alignment: .top)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.press(scale: 0.9, opacity: 0.85))
@@ -135,7 +139,132 @@ struct TaskRow: View {
             Button {
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
-                VStack(alignment: .leading, spacing: Platform.isMac ? 2 : 4) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(task.title)
+                            .txt(16, isSelected ? .medium : .regular)
+                            .foregroundStyle(isDone ? Palette.done : Palette.text)
+                            .strikethrough(isDone, color: Palette.done)
+                            .lineLimit(compact ? 1 : 2)
+                            .multilineTextAlignment(.leading)
+                        if let countdown = countdownText {
+                            Spacer(minLength: 4)
+                            Text(countdown)
+                                .txt(12, .semibold)
+                                .foregroundStyle(accent.text)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(accent.soft))
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(1)
+                                .accessibilityIdentifier("taskCountdownBadge")
+                        }
+                        if !hasPadMeta, showProject, let project = model.project(task.projectId) {
+                            Spacer(minLength: 8)
+                            HStack(spacing: 5) {
+                                ListDot(color: project.color)
+                                Text(project.name).txt(13).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                            }
+                            .layoutPriority(1)
+                        }
+                    }
+                    if !compact, !task.content.isEmpty {
+                        Text(firstLine(task.content))
+                            .txt(13)
+                            .foregroundStyle(isDone ? Palette.done : Palette.textSecondary)
+                            .lineLimit(1)
+                    }
+                    if hasPadMeta { padMeta }
+                }
+                .animation(Motion.check(reduceMotion), value: isDone)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, pad)
+                .padding(.trailing, 13)
+                .overlay(alignment: .top) {
+                    if separator && !isSelected {
+                        Rectangle().fill(Palette.separatorSoft).frame(height: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press(scale: 0.99, opacity: 0.95, highlight: Palette.pressHighlightStrong))
+            .hoverEffect(.highlight)
+        }
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? accent.soft : .clear))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .contextMenu { menu }
+    }
+
+    /// Meta other than the list name; without it the list name rides on the title line
+    /// instead of taking a line of its own.
+    private var hasPadMeta: Bool {
+        !dateLine.isEmpty || !task.items.isEmpty || task.commentCount > 0 || !task.attachments.isEmpty
+            || (task.repeat != nil && !isDone)
+    }
+
+    @ViewBuilder private var padMeta: some View {
+        let project = showProject ? model.project(task.projectId) : nil
+        let line = dateLine
+        HStack(spacing: 10) {
+            if !line.isEmpty {
+                Text(line)
+                    .txt(13)
+                    .monospacedDigit()
+                    .foregroundStyle(padDateColor)
+                    .lineLimit(1)
+            }
+            if !task.items.isEmpty {
+                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel())
+            }
+            if task.commentCount > 0 {
+                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel())
+            }
+            if !task.attachments.isEmpty {
+                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel())
+            }
+            if task.repeat != nil && !isDone {
+                Image(systemName: "repeat").font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
+            }
+            Spacer(minLength: 0)
+            if let project {
+                HStack(spacing: 5) {
+                    ListDot(color: project.color)
+                    Text(project.name).txt(13).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                }
+            }
+        }
+        .frame(minHeight: 18)
+    }
+
+    private var padDateColor: Color {
+        if isDone { return Palette.done }
+        guard let s = task.schedule else { return Palette.textSecondary }
+        if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) { return Palette.overdue }
+        if s.occurs(on: model.today) { return accent.text }
+        return Palette.textSecondary
+    }
+
+    @ViewBuilder
+    private var phoneBody: some View {
+        let compact = model.compact
+        let pad: CGFloat = compact ? 9 : 12
+        HStack(alignment: .top, spacing: 0) {
+            Button { toggle() } label: {
+                TaskCheckbox(done: isDone, priority: task.priority, size: 20)
+                    .padding(.top, pad + 1)
+                    .frame(width: 48, alignment: .top)
+                    .frame(minHeight: 44, alignment: .top)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+            .hoverEffect(.highlight)
+            .disabled(inTrash || model.isViewer(projectId: task.projectId))
+            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
+
+            Button {
+                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(task.title)
                             .txt(17, .medium)

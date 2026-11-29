@@ -215,6 +215,10 @@ struct TaskDetailContent: View {
     @FocusState private var focus: Field?
     enum Field { case title, content, item }
 
+    private var isPadInline: Bool {
+        isInline && !Platform.isMac
+    }
+
     var dirty: Bool {
         guard let task, !model.isViewer(projectId: task.projectId) else { return false }
         return textSaver.isDirty
@@ -306,10 +310,10 @@ struct TaskDetailContent: View {
             VStack(spacing: 0) {
                 header(task, readOnly: readOnly)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: isPadInline ? 14 : 16) {
                         statusRow(task, readOnly: readOnly, isDone: isDone)
                         TextField("任務標題", text: $textSaver.title, axis: .vertical)
-                            .txt(22, .bold)
+                            .txt(isPadInline ? 20 : 22, isPadInline ? .semibold : .bold)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
                             .lineLimit(1...6)
@@ -321,7 +325,7 @@ struct TaskDetailContent: View {
                             countdownRow(task, readOnly: readOnly)
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("描述").txt(12, .semibold).foregroundStyle(Palette.textTertiary)
+                            Text("描述").txt(isPadInline ? 13 : 12, .semibold).foregroundStyle(Palette.textTertiary)
                             descriptionField(readOnly: readOnly)
                         }
                         checklist(task, readOnly: readOnly)
@@ -329,7 +333,7 @@ struct TaskDetailContent: View {
                         if task.importNote != nil || task.sourceRaw != nil { importCard(task) }
                         Text(footer(task)).txt(12).foregroundStyle(Palette.textDisabled)
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, isPadInline ? 18 : 20)
                     .padding(.top, 6)
                     .padding(.bottom, 48)
                 }
@@ -383,14 +387,22 @@ struct TaskDetailContent: View {
     }
 
     func header(_ task: TodoTask, readOnly: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: isPadInline ? 2 : 8) {
             if showBackButton {
                 Button(action: onClose) {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.textDay)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Palette.control))
+                    if isPadInline {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    } else {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.textDay)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Palette.control))
+                    }
                 }
                 .buttonStyle(.press)
                 .hoverEffect(.highlight)
@@ -428,7 +440,8 @@ struct TaskDetailContent: View {
                     }
                 }
                 .foregroundStyle(Palette.textDay)
-                .frame(height: 40)
+                .padding(.leading, isPadInline && !showBackButton ? 6 : 0)
+                .frame(height: isPadInline ? 44 : 40)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -438,7 +451,10 @@ struct TaskDetailContent: View {
             .accessibilityLabel("所屬清單：\(model.project(task.projectId)?.name ?? "")" + (readOnly ? "" : "，點擊更換"))
 
             if !readOnly {
-                PillButton(title: !dirty && textSaver.savedFlash ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) { saveText() }
+                if !isPadInline || dirty || textSaver.savedFlash {
+                    PillButton(title: !dirty && textSaver.savedFlash ? "已儲存" : "儲存", kind: dirty ? .primary : .disabled) { saveText() }
+                        .padding(.trailing, isPadInline ? 4 : 0)
+                }
 
                 Menu {
                     Menu("優先級", systemImage: "flag") {
@@ -460,11 +476,19 @@ struct TaskDetailContent: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.textDay)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Palette.control))
+                    if isPadInline {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    } else {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.textDay)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Palette.control))
+                    }
                 }
                 .hoverEffect(.highlight)
                 .accessibilityLabel("更多選項")
@@ -472,11 +496,19 @@ struct TaskDetailContent: View {
 
             if showCloseButton {
                 Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.textDay)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Palette.control))
+                    if isPadInline {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    } else {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.textDay)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Palette.control))
+                    }
                 }
                 .buttonStyle(.press)
                 .hoverEffect(.highlight)
@@ -485,9 +517,11 @@ struct TaskDetailContent: View {
                 .accessibilityIdentifier("taskDetailClose")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, isInline ? (Platform.isMac ? 4 : 8) : 16)
-        .frame(height: isInline ? (Platform.isMac ? 44 : 56) : 68)
+        .padding(.horizontal, isPadInline ? 12 : 14)
+        .padding(.vertical, isPadInline ? 3 : 0)
+        .padding(.top, isPadInline ? 0 : (isInline ? 4 : 16))
+        .frame(height: isPadInline ? nil : (isInline ? 44 : 68))
+        .frame(minHeight: isPadInline ? 50 : nil)
     }
 
     func statusRow(_ task: TodoTask, readOnly: Bool, isDone: Bool) -> some View {
@@ -532,9 +566,10 @@ struct TaskDetailContent: View {
         .padding(.leading, -12)
     }
 
+    @ViewBuilder
     func countdownRow(_ task: TodoTask, readOnly: Bool) -> some View {
         let disabled = readOnly || task.deletedAt != nil
-        return HStack(spacing: 12) {
+        let row = HStack(spacing: 12) {
             Image(systemName: "timer")
                 .font(.system(size: 16))
                 .foregroundStyle(Palette.textSecondary)
@@ -567,9 +602,17 @@ struct TaskDetailContent: View {
             .disabled(disabled)
             .accessibilityIdentifier("countdownToggle")
         }
-        .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .card(14, color: Palette.raised)
+
+        if isPadInline {
+            row
+                .overlay(alignment: .top) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
+        } else {
+            row
+                .padding(.horizontal, 14)
+                .card(14, color: Palette.raised)
+        }
     }
 
     func tagsRow(_ task: TodoTask, readOnly: Bool) -> some View {
@@ -609,17 +652,22 @@ struct TaskDetailContent: View {
         }
     }
 
+    @ViewBuilder
     func checklist(_ task: TodoTask, readOnly: Bool) -> some View {
-        VStack(spacing: 0) {
+        let content = VStack(spacing: 0) {
             HStack {
-                Text("子任務").txt(12, .semibold)
+                Text("子任務").txt(isPadInline ? 13 : 12, .semibold)
                 Spacer()
-                if !task.items.isEmpty { Text("\(task.completedItemCount) / \(task.items.count)").txt(12, .semibold) }
+                if !task.items.isEmpty {
+                    Text("\(task.completedItemCount) / \(task.items.count)")
+                        .txt(isPadInline ? 13 : 12, .semibold)
+                        .monospacedDigit()
+                }
             }
             .foregroundStyle(Palette.textTertiary)
-            .padding(.top, 8).padding(.bottom, 4)
+            .padding(.top, isPadInline ? 12 : 8).padding(.bottom, 4)
             ForEach(Array(task.items.enumerated()), id: \.element.id) { i, item in
-                HStack(spacing: 12) {
+                HStack(spacing: isPadInline ? 0 : 12) {
                     Button {
                         let id = item.id, done = !item.isDone
                         Task { await model.perform { try await $0.updateChecklistItem(id: id, title: nil, done: done) } }
@@ -628,13 +676,14 @@ struct TaskDetailContent: View {
                             .strokeBorder(item.isDone ? accent.color : Palette.checkboxMuted, lineWidth: 2)
                             .background(Circle().fill(item.isDone ? accent.color : .clear))
                             .frame(width: 18, height: 18)
-                            .frame(width: 30, height: 44)
+                            .frame(width: isPadInline ? 44 : 30, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.press(scale: 0.9, opacity: 0.85))
                     .hoverEffect(.highlight)
                     .disabled(readOnly)
                     .accessibilityLabel((item.isDone ? "取消完成：" : "完成：") + item.title)
+                    .padding(.leading, isPadInline ? -13 : 0)
                     Text(item.title).txt(15).foregroundStyle(item.isDone ? Palette.done : Palette.text)
                         .strikethrough(item.isDone, color: Palette.done)
                     Spacer()
@@ -651,8 +700,12 @@ struct TaskDetailContent: View {
                 }
             }
             if !readOnly {
-                HStack(spacing: 12) {
-                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textTertiary).frame(width: 30)
+                HStack(spacing: isPadInline ? 0 : 12) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                        .frame(width: isPadInline ? 44 : 30, height: isPadInline ? 44 : nil)
+                        .padding(.leading, isPadInline ? -13 : 0)
                     TextField("新增子任務", text: $newItem)
                         .txt(15)
                         .foregroundStyle(Palette.text)
@@ -664,15 +717,22 @@ struct TaskDetailContent: View {
                 .overlay(alignment: .top) { if !task.items.isEmpty { Rectangle().fill(Palette.separatorSoft).frame(height: 1) } }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
-        .card(14, color: Palette.raised)
+
+        if isPadInline {
+            content
+                .overlay(alignment: .top) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
+        } else {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .card(14, color: Palette.raised)
+        }
     }
 
     func attachments(_ task: TodoTask, readOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(task.attachments.isEmpty ? "附件" : "附件 \(task.attachments.count)").txt(12, .semibold).foregroundStyle(Palette.textTertiary)
+                Text(task.attachments.isEmpty ? "附件" : "附件 \(task.attachments.count)").txt(isPadInline ? 13 : 12, .semibold).foregroundStyle(Palette.textTertiary)
                 Spacer()
                 if !readOnly {
                     Button { importing = true } label: {

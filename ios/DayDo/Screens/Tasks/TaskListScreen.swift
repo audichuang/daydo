@@ -81,6 +81,10 @@ struct TaskListScreen: View {
         return false
     }
 
+    private var isPadRegular: Bool {
+        isRegular && !Platform.isMac
+    }
+
     private var showComposeFAB: Bool {
         !Platform.isMac && model.canCompose(in: scope)
     }
@@ -107,6 +111,8 @@ struct TaskListScreen: View {
                 VStack(spacing: 0) {
                     if Platform.isMac {
                         macHeader
+                    } else if isRegular {
+                        padHeader
                     }
                     if isKanbanMode {
                         kanbanContent
@@ -135,29 +141,7 @@ struct TaskListScreen: View {
         }
         .navigationTitle(Platform.isMac ? model.scopeTitle(scope) : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(Platform.isMac ? .hidden : .automatic, for: .navigationBar)
-        .toolbar {
-            if isRegular && !Platform.isMac {
-                if let sidebarToggle = padSidebarToggle {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: sidebarToggle.toggle) {
-                            Image(systemName: "sidebar.left")
-                                .foregroundStyle(Palette.text)
-                        }
-                        .accessibilityLabel(sidebarToggle.isVisible ? "隱藏側邊欄" : "顯示側邊欄")
-                        .accessibilityIdentifier("pad.sidebarToggle")
-                    }
-                }
-                if isDuplicatingCurrentProject {
-                    ToolbarItem(placement: .principal) {
-                        duplicatingStatusView
-                    }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    trailingActions
-                }
-            }
-        }
+        .toolbar(isRegular ? .hidden : .automatic, for: .navigationBar)
         .task(id: activeReload) {
             await load(for: activeReload)
         }
@@ -204,7 +188,7 @@ struct TaskListScreen: View {
         @Bindable var model = model
         return ScrollViewReader { scrollProxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Platform.isMac ? 10 : 16) {
+                LazyVStack(alignment: .leading, spacing: Platform.isMac ? 10 : (isRegular ? 12 : 16)) {
                     if Platform.isMac {
                         Text(subtitle)
                             .txt(12)
@@ -220,6 +204,14 @@ struct TaskListScreen: View {
                         }
                         if showQuickAdd {
                             quickAddBar
+                        }
+                    } else if isRegular {
+                        if scope == .smart(.all) && model.filterMembers.count > 1 {
+                            MemberFilterChips(
+                                members: model.filterMembers,
+                                selection: Binding(get: { model.effectiveAllMemberFilter }, set: { model.allMemberFilter = $0 })
+                            )
+                            .padding(.horizontal, 12)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
@@ -257,12 +249,12 @@ struct TaskListScreen: View {
                         }
                         .buttonStyle(.press)
                         .hoverEffect(.highlight)
-                    } else if !visibleSections.isEmpty {
+                    } else if !visibleSections.isEmpty && !isPadRegular {
                         Text("已顯示全部").txt(12).foregroundStyle(Palette.textFaint).frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
                 }
-                .padding(.horizontal, Platform.isMac ? 12 : 16)
-                .padding(.top, isRegular ? (Platform.isMac ? 8 : 12) : 60)
+                .padding(.horizontal, isRegular ? 12 : 16)
+                .padding(.top, Platform.isMac ? 8 : (isRegular ? 4 : 60))
                 .padding(.bottom, isRegular ? (showComposeFAB ? 96 : 24) : 170)
                 .enclosingScrollsToTop(isActive)
             }
@@ -279,28 +271,30 @@ struct TaskListScreen: View {
 
     private var kanbanContent: some View {
         VStack(alignment: .leading, spacing: Platform.isMac ? 10 : 12) {
-            VStack(alignment: .leading, spacing: Platform.isMac ? 10 : 2) {
-                if Platform.isMac {
-                    Text(subtitle)
-                        .txt(12)
-                        .foregroundStyle(Palette.textSecondary)
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(isScopeLoaded ? Motion.count(reduceMotion) : nil, value: subtitle)
-                        .padding(.horizontal, 4)
-                    if showQuickAdd {
-                        quickAddBar
+            if !isPadRegular {
+                VStack(alignment: .leading, spacing: Platform.isMac ? 10 : 2) {
+                    if Platform.isMac {
+                        Text(subtitle)
+                            .txt(12)
+                            .foregroundStyle(Palette.textSecondary)
+                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .animation(isScopeLoaded ? Motion.count(reduceMotion) : nil, value: subtitle)
+                            .padding(.horizontal, 4)
+                        if showQuickAdd {
+                            quickAddBar
+                        }
+                    } else {
+                        Text(model.scopeTitle(scope)).txt(30, .bold).foregroundStyle(Palette.text)
+                        Text(subtitle)
+                            .txt(14)
+                            .foregroundStyle(Palette.textSecondary)
+                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .animation(isScopeLoaded ? Motion.count(reduceMotion) : nil, value: subtitle)
                     }
-                } else {
-                    Text(model.scopeTitle(scope)).txt(30, .bold).foregroundStyle(Palette.text)
-                    Text(subtitle)
-                        .txt(14)
-                        .foregroundStyle(Palette.textSecondary)
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(isScopeLoaded ? Motion.count(reduceMotion) : nil, value: subtitle)
                 }
+                .padding(.horizontal, Platform.isMac ? 12 : 16)
+                .padding(.top, Platform.isMac ? 8 : 60)
             }
-            .padding(.horizontal, Platform.isMac ? 12 : 16)
-            .padding(.top, isRegular ? (Platform.isMac ? 8 : 12) : 60)
 
             GeometryReader { geo in
                 let colWidth: CGFloat = isRegular ? 272 : max(240, min(320, geo.size.width * 0.8))
@@ -465,7 +459,7 @@ struct TaskListScreen: View {
         }
     }
 
-    /// Phone header and iPad toolbar only; the Mac uses `macHeader`.
+    /// Phone header only; iPad uses `padHeader` and Mac uses `macHeader`.
     @ViewBuilder
     private var trailingActions: some View {
         if case .project(let id) = scope, !(model.project(id)?.isInbox ?? false) {
@@ -484,6 +478,83 @@ struct TaskListScreen: View {
         } else {
             ellipsisLabel.accessibilityHidden(true)
         }
+    }
+
+    /// iPad regular width top bar inside the list column: sidebar toggle, title + pending
+    /// count, and 44pt share/more controls in one 50pt bar aligned with inline detail.
+    private var padHeader: some View {
+        HStack(spacing: 8) {
+            if let sidebarToggle = padSidebarToggle {
+                Button(action: sidebarToggle.toggle) {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Palette.text)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+                .accessibilityLabel(sidebarToggle.isVisible ? "隱藏側邊欄" : "顯示側邊欄")
+                .accessibilityIdentifier("pad.sidebarToggle")
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.scopeTitle(scope))
+                    .txt(17, .semibold)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .txt(13)
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(isScopeLoaded ? Motion.count(reduceMotion) : nil, value: subtitle)
+            }
+
+            if isDuplicatingCurrentProject {
+                duplicatingStatusView
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 2) {
+                if case .project(let id) = scope, !(model.project(id)?.isInbox ?? false) {
+                    Button { model.sharingProjectId = id } label: {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(Palette.text)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .hoverEffect(.highlight)
+                    .accessibilityLabel("共享")
+                }
+
+                let ellipsisLabel = Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Palette.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                if isActive {
+                    Menu {
+                        moreMenuItems
+                    } label: {
+                        ellipsisLabel
+                    }
+                    .hoverEffect(.highlight)
+                    .background(ActivityAnchor(text: $shareText))
+                    .accessibilityLabel("更多選項")
+                    .accessibilityIdentifier("taskList.moreMenu")
+                } else {
+                    ellipsisLabel.accessibilityHidden(true)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .frame(minHeight: 50)
     }
 
     /// Mac top bar inside the list column: sidebar toggle and left-aligned title, small

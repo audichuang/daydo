@@ -5,6 +5,7 @@ import DayDoCore
 struct SectionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
+    @Environment(\.isRegularWindow) private var isRegular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var section: TaskSection
     var scope: TaskScope
@@ -33,7 +34,7 @@ struct SectionCard: View {
     }
 
     var body: some View {
-        if Platform.isMac {
+        if isRegular {
             content
         } else {
             content
@@ -68,11 +69,47 @@ struct SectionCard: View {
         .contentShape(Rectangle())
     }
 
+    /// iPad regular width: flat section header aligned with the row checkbox edge.
+    private var padHeader: some View {
+        HStack(spacing: 8) {
+            Text(section.title).txt(15, .semibold).foregroundStyle(titleColor)
+            Spacer()
+            if section.kind == .overdue,
+               !isViewerScope,
+               !model.editableTaskIds(in: section.tasks).isEmpty {
+                Button("全部延到今天") {
+                    model.postponeOverdue(tasks: section.tasks)
+                }
+                .txt(13, .semibold)
+                .foregroundStyle(accent.text)
+                .padding(.trailing, 6)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+            }
+            Text("\(section.tasks.count)")
+                .txt(13)
+                .monospacedDigit()
+                .foregroundStyle(Palette.textSecondary)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.textSecondary)
+                .rotationEffect(.degrees(closed ? -90 : 0))
+        }
+        .padding(.horizontal, 13)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
             Button(action: toggle) {
               if Platform.isMac {
                 macHeader
+              } else if isRegular {
+                padHeader
               } else {
                 HStack(spacing: 8) {
                     Text(section.title).txt(15, .bold).foregroundStyle(titleColor)

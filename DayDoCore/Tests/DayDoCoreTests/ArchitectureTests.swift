@@ -1164,4 +1164,151 @@ private let guards: [Guard] = [
         }
         #expect(offenses.isEmpty, "Migrated event-bar components must use eventBar* roles:\n\(offenses.joined(separator: "\n"))")
     }
+
+    /// Guards the T3 iPad task-list redesign rules using ComponentSpec block checks:
+    /// - `SectionCard.body` gates rounded card wrapping on `isRegular` (flat on iPad & Mac, cards on compact/iPhone).
+    /// - `TaskRow.padBody` uses flat hairline dividers (`Palette.separatorSoft`), 8pt selection fill,
+    ///   no whole-row `.opacity(` dimming for completed tasks, and no dead `Platform.isMac` branches.
+    /// - `TaskRow.phoneBody` has no dead `Platform.isMac` branches.
+    /// - `ComposeFAB` uses `Palette.fabForeground` (white "+") instead of `accent.onAccent`.
+    @Test func iPadTaskListFlatSectionsAndRowRules() throws {
+        struct FlatListSpec {
+            let file: String
+            let anchor: String
+            let requiredTokens: [String]
+            let forbiddenTokens: [String]
+        }
+
+        func extractBlock(startingAt anchor: String, in source: String) -> String? {
+            guard let anchorRange = source.range(of: anchor) else { return nil }
+            guard let openBrace = source[anchorRange.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var idx = openBrace
+            while idx < source.endIndex {
+                let ch = source[idx]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            return String(source[anchorRange.lowerBound...idx])
+                        }
+                    }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in block: String, spec: FlatListSpec) -> [String] {
+            var issues: [String] = []
+            for token in spec.requiredTokens where !block.contains(token) {
+                issues.append("missing \(token)")
+            }
+            for token in spec.forbiddenTokens where block.contains(token) {
+                issues.append("uses \(token)")
+            }
+            return issues
+        }
+
+        let sectionCardSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
+            anchor: "var body: some View",
+            requiredTokens: ["if isRegular"],
+            forbiddenTokens: ["if Platform.isMac"]
+        )
+        let padRowSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "private var padBody: some View",
+            requiredTokens: ["Palette.separatorSoft", "RoundedRectangle(cornerRadius: 8"],
+            forbiddenTokens: [".opacity(", "Platform.isMac"]
+        )
+        let phoneRowSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "private var phoneBody: some View",
+            requiredTokens: [],
+            forbiddenTokens: ["Platform.isMac"]
+        )
+        let fabSpec = FlatListSpec(
+            file: "ios/DayDo/Components/Components.swift",
+            anchor: "struct ComposeFAB: View",
+            requiredTokens: ["Palette.fabForeground"],
+            forbiddenTokens: ["accent.onAccent"]
+        )
+
+        // Negative examples mirroring the pre-T3 code must fail each guard.
+        let oldSectionCardBody = """
+        var body: some View {
+            if Platform.isMac {
+                content
+            } else {
+                content
+                    .card(16)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+        """
+        let extractedOldSection = try #require(extractBlock(startingAt: sectionCardSpec.anchor, in: oldSectionCardBody))
+        #expect(!violations(in: extractedOldSection, spec: sectionCardSpec).isEmpty, "guard misses SectionCard wrapping iPad sections in .card(16)")
+
+        let oldOpacityPadRow = """
+        private var padBody: some View {
+            VStack {
+                Text(task.title)
+            }
+            .opacity(isDone ? 0.75 : 1)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.separatorSoft).frame(height: 1) }
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(accent.soft))
+        }
+        """
+        let extractedOldPadRow = try #require(extractBlock(startingAt: padRowSpec.anchor, in: oldOpacityPadRow))
+        #expect(!violations(in: extractedOldPadRow, spec: padRowSpec).isEmpty, "guard misses whole-row opacity for done in TaskRow.padBody")
+
+        let deadMacPhoneRow = """
+        private var phoneBody: some View {
+            let pad: CGFloat = Platform.isMac ? 6 : 12
+            Text(task.title).padding(.vertical, pad)
+        }
+        """
+        let extractedDeadMacPhone = try #require(extractBlock(startingAt: phoneRowSpec.anchor, in: deadMacPhoneRow))
+        #expect(!violations(in: extractedDeadMacPhone, spec: phoneRowSpec).isEmpty, "guard misses dead Platform.isMac ternary in TaskRow.phoneBody")
+
+        let oldFab = """
+        struct ComposeFAB: View {
+            var body: some View {
+                Image(systemName: "plus").foregroundStyle(accent.onAccent)
+            }
+        }
+        """
+        let extractedOldFab = try #require(extractBlock(startingAt: fabSpec.anchor, in: oldFab))
+        #expect(!violations(in: extractedOldFab, spec: fabSpec).isEmpty, "guard misses ComposeFAB using accent.onAccent")
+
+        let specs = [sectionCardSpec, padRowSpec, phoneRowSpec, fabSpec]
+        var offenses: [String] = []
+        for spec in specs {
+            let source = try codeLines(spec.file)
+            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
+                offenses.append("\(spec.file): missing component anchor '\(spec.anchor)'")
+                continue
+            }
+            let issues = violations(in: block, spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "iPad task-list flat sections / row / FAB guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
 }
