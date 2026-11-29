@@ -191,3 +191,22 @@ public enum EventBarColors {
         return initial
     }
 }
+
+/// Foreground for text drawn on a solid accent fill (widget today pill).
+public enum AccentColors {
+    private static let lightOnAccent = SRGBColor(r: 1, g: 1, b: 1)
+    private static let darkOnAccentHex = "#1A1206"
+    private static let darkOnAccent = SRGBColor(hex: darkOnAccentHex)
+
+    /// White or the warm near-black, whichever contrasts more with `accentHex`; pure black when
+    /// neither reaches 4.5:1 (mid-luminance accents such as the built-in blue `#4772FA`).
+    public static func onAccentHex(_ accentHex: String) -> String {
+        let fill = SRGBColor(hex: accentHex)
+        let white = fill.contrastRatio(with: lightOnAccent)
+        let dark = fill.contrastRatio(with: darkOnAccent)
+        if max(white, dark) >= 4.5 {
+            return white >= dark ? "#FFFFFF" : darkOnAccentHex
+        }
+        return "#000000"
+    }
+}

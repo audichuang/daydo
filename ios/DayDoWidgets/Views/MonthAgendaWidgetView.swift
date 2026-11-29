@@ -2,60 +2,77 @@ import SwiftUI
 import WidgetKit
 import DayDoCore
 
-struct MonthAgendaWidgetView: View {
-    var data: WidgetCalendarData?
-    var accent: WidgetAccent
+/// Sizes for the 月曆＋今天 widget. The style (fonts, paddings) follows the canvas height; row
+/// heights are then derived from the height left inside the padding so 6-week months and four
+/// agenda rows fit every real canvas (e.g. 305.5×141 iPad, 321×148 iPhone).
+struct MonthAgendaWidgetMetrics: Equatable {
+    static let agendaRows = 4
 
-    private struct Metrics {
-        var outerPadding: EdgeInsets
-        var columnGap: CGFloat
-        var leftWidthRatio: CGFloat
-        var monthFontSize: CGFloat
-        var monthRowHeight: CGFloat
-        var weekdayFontSize: CGFloat
-        var weekdayRowHeight: CGFloat
-        var headerGap: CGFloat
-        var dayFontSize: CGFloat
-        var todayPillHeight: CGFloat
-        var todayPillWidth: CGFloat
-        var dotSize: CGFloat
-        var dotGap: CGFloat
-        var itemRowHeight: CGFloat
-        var itemGap: CGFloat
-        var stripeHeight: CGFloat
-        var timeFontSize: CGFloat
-        var titleFontSize: CGFloat
-        var overflowFontSize: CGFloat
-        var emptyFontSize: CGFloat
+    var outerPadding: EdgeInsets
+    var columnGap: CGFloat
+    var leftWidthRatio: CGFloat
+    var monthFontSize: CGFloat
+    var monthRowHeight: CGFloat
+    var weekdayFontSize: CGFloat
+    var weekdayRowHeight: CGFloat
+    var headerGap: CGFloat
+    var dayRowHeight: CGFloat
+    var dayFontSize: CGFloat
+    var todayPillHeight: CGFloat
+    var todayPillWidth: CGFloat
+    var dotSize: CGFloat
+    var dotGap: CGFloat
+    var itemRowHeight: CGFloat
+    var itemGap: CGFloat
+    var stripeHeight: CGFloat
+    var timeFontSize: CGFloat
+    var titleFontSize: CGFloat
+    var overflowFontSize: CGFloat
+    var emptyFontSize: CGFloat
+    var weekCount: Int
 
-        static func resolve(containerSize: CGSize, weekCount: Int) -> Metrics {
-            let isCompact = containerSize.height < 140
-            let isSixWeek = weekCount >= 6
-            if isCompact {
-                return Metrics(
-                    outerPadding: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8),
-                    columnGap: 6,
-                    leftWidthRatio: 0.49,
-                    monthFontSize: 10.5,
-                    monthRowHeight: 12,
-                    weekdayFontSize: 8,
-                    weekdayRowHeight: 9.5,
-                    headerGap: 1,
-                    dayFontSize: 8.5,
-                    todayPillHeight: isSixWeek ? 10.5 : 12,
-                    todayPillWidth: 14.5,
-                    dotSize: isSixWeek ? 2 : 2.5,
-                    dotGap: isSixWeek ? 0.5 : 1,
-                    itemRowHeight: 22,
-                    itemGap: 4,
-                    stripeHeight: 13,
-                    timeFontSize: 9.5,
-                    titleFontSize: 11,
-                    overflowFontSize: 10,
-                    emptyFontSize: 11.5
-                )
-            }
-            return Metrics(
+    /// Height inside the outer padding.
+    var availableHeight: CGFloat = 0
+    /// Height the mini month needs: header rows plus one fixed-height row per week.
+    var miniMonthHeight: CGFloat {
+        monthRowHeight + weekdayRowHeight + headerGap + dayRowHeight * CGFloat(weekCount)
+    }
+    /// Height the agenda needs at its row cap.
+    var agendaHeight: CGFloat {
+        itemRowHeight * CGFloat(Self.agendaRows) + itemGap * CGFloat(Self.agendaRows - 1)
+    }
+
+    static func resolve(containerSize: CGSize, weekCount: Int) -> MonthAgendaWidgetMetrics {
+        let isCompact = containerSize.height < 140
+        let isSixWeek = weekCount >= 6
+        var m: MonthAgendaWidgetMetrics
+        if isCompact {
+            m = MonthAgendaWidgetMetrics(
+                outerPadding: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8),
+                columnGap: 6,
+                leftWidthRatio: 0.49,
+                monthFontSize: 10.5,
+                monthRowHeight: 12,
+                weekdayFontSize: 8,
+                weekdayRowHeight: 9.5,
+                headerGap: 1,
+                dayRowHeight: 0,
+                dayFontSize: 8.5,
+                todayPillHeight: isSixWeek ? 10.5 : 12,
+                todayPillWidth: 14.5,
+                dotSize: isSixWeek ? 2 : 2.5,
+                dotGap: isSixWeek ? 0.5 : 1,
+                itemRowHeight: 22,
+                itemGap: 4,
+                stripeHeight: 13,
+                timeFontSize: 9.5,
+                titleFontSize: 11,
+                overflowFontSize: 10,
+                emptyFontSize: 11.5,
+                weekCount: weekCount
+            )
+        } else {
+            m = MonthAgendaWidgetMetrics(
                 outerPadding: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12),
                 columnGap: 8,
                 leftWidthRatio: 0.46,
@@ -64,6 +81,7 @@ struct MonthAgendaWidgetView: View {
                 weekdayFontSize: 9,
                 weekdayRowHeight: 12,
                 headerGap: 2,
+                dayRowHeight: 0,
                 dayFontSize: 10,
                 todayPillHeight: isSixWeek ? 13.5 : 15,
                 todayPillWidth: 18,
@@ -75,10 +93,29 @@ struct MonthAgendaWidgetView: View {
                 timeFontSize: 10.5,
                 titleFontSize: 12,
                 overflowFontSize: 10.5,
-                emptyFontSize: 12.5
+                emptyFontSize: 12.5,
+                weekCount: weekCount
             )
         }
+        let available = max(0, containerSize.height - m.outerPadding.top - m.outerPadding.bottom)
+        m.availableHeight = available
+        let header = m.monthRowHeight + m.weekdayRowHeight + m.headerGap
+        m.dayRowHeight = max(0, available - header) / CGFloat(max(1, weekCount))
+        // Pill and dot share the week row; shrink the pill (and its digits) before the row overflows.
+        m.todayPillHeight = max(0, min(m.todayPillHeight, m.dayRowHeight - m.dotGap - m.dotSize))
+        m.dayFontSize = min(m.dayFontSize, m.todayPillHeight - 1.5)
+        let rows = CGFloat(agendaRows)
+        m.itemRowHeight = max(0, min(m.itemRowHeight, (available - m.itemGap * (rows - 1)) / rows))
+        m.stripeHeight = min(m.stripeHeight, m.itemRowHeight)
+        return m
     }
+}
+
+struct MonthAgendaWidgetView: View {
+    var data: WidgetCalendarData?
+    var accent: WidgetAccent
+
+    private typealias Metrics = MonthAgendaWidgetMetrics
 
     var body: some View {
         Group {
@@ -98,9 +135,7 @@ struct MonthAgendaWidgetView: View {
     }
 
     private func content(_ data: WidgetCalendarData) -> some View {
-        let weeks = stride(from: 0, to: data.miniDays.count, by: 7).map { idx in
-            Array(data.miniDays[idx..<min(idx + 7, data.miniDays.count)])
-        }
+        let weeks = data.miniWeeks
 
         return GeometryReader { geo in
             let metrics = Metrics.resolve(containerSize: geo.size, weekCount: weeks.count)
@@ -127,7 +162,7 @@ struct MonthAgendaWidgetView: View {
 
     private func miniMonthPane(
         data: WidgetCalendarData,
-        weeks: [[LocalDay]],
+        weeks: [[WidgetCalendarData.MiniDay]],
         metrics: Metrics
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -150,16 +185,14 @@ struct MonthAgendaWidgetView: View {
             .padding(.bottom, metrics.headerGap)
 
             VStack(spacing: 0) {
-                ForEach(Array(weeks.enumerated()), id: \.offset) { wIdx, week in
+                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     HStack(spacing: 0) {
-                        ForEach(week, id: \.self) { day in
-                            let inMonth = day.month == data.month.month
-                            let isToday = day == data.today
-                            let hasEvent = inMonth && data.daysWithEvents.contains(day)
+                        ForEach(week, id: \.day) { cell in
+                            let isToday = cell.isToday
 
-                            Link(destination: WidgetDeepLink.calendar(day).url) {
+                            Link(destination: WidgetDeepLink.calendar(cell.day).url) {
                                 VStack(spacing: metrics.dotGap) {
-                                    Text("\(day.day)")
+                                    Text("\(cell.day.day)")
                                         .font(.system(size: metrics.dayFontSize, weight: isToday ? .bold : .medium))
                                         .monospacedDigit()
                                         .lineLimit(1)
@@ -171,25 +204,22 @@ struct MonthAgendaWidgetView: View {
                                                 .fill(isToday ? accent.color : .clear)
                                         )
                                     Circle()
-                                        .fill(hasEvent ? (isToday ? accent.text : WidgetPalette.textSecondary) : .clear)
+                                        .fill(cell.hasEvent ? (isToday ? accent.text : WidgetPalette.textSecondary) : .clear)
                                         .frame(width: metrics.dotSize, height: metrics.dotSize)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
-                            .opacity(inMonth ? 1 : 0.35)
+                            .opacity(cell.inMonth ? 1 : 0.35)
                         }
                     }
-                    if wIdx < weeks.count - 1 {
-                        Spacer(minLength: 0)
-                    }
+                    .frame(height: metrics.dayRowHeight)
                 }
             }
-            .frame(maxHeight: .infinity)
         }
     }
 
     private func todayAgendaPane(data: WidgetCalendarData, metrics: Metrics) -> some View {
-        let visible = Array(data.todayEvents.prefix(4))
+        let visible = Array(data.todayEvents.prefix(Metrics.agendaRows))
         let extra = max(0, data.todayEvents.count - visible.count)
 
         return Group {
@@ -198,7 +228,7 @@ struct MonthAgendaWidgetView: View {
                     Spacer(minLength: 0)
                     Text("今天沒有行程")
                         .font(.system(size: metrics.emptyFontSize))
-                        .foregroundStyle(WidgetPalette.textMuted)
+                        .foregroundStyle(WidgetPalette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                     Spacer(minLength: 0)
                 }

@@ -84,4 +84,24 @@ import Testing
             #expect(style.lightFill.contrastRatio(with: style.lightSecondaryText) >= 4.5)
         }
     }
+
+    @Test func onAccentTextReaches4_5ToOneOnEveryAccent() {
+        // Built-in themes (Palette.accentOptions): orange and green keep the warm near-black,
+        // purple switches to it from white, blue (neither white nor #1A1206 reaches 4.5) gets black.
+        #expect(AccentColors.onAccentHex("#FF8A1E") == "#1A1206")
+        #expect(AccentColors.onAccentHex("#2BB673") == "#1A1206")
+        #expect(AccentColors.onAccentHex("#8B6CE8") == "#1A1206")
+        #expect(AccentColors.onAccentHex("#4772FA") == "#000000")
+        // Dark accents keep white text.
+        #expect(AccentColors.onAccentHex("#1F3A93") == "#FFFFFF")
+        for r in stride(from: 0, through: 255, by: 51) {
+            for g in stride(from: 0, through: 255, by: 51) {
+                for b in stride(from: 0, through: 255, by: 51) {
+                    let hex = String(format: "#%02X%02X%02X", r, g, b)
+                    let ratio = SRGBColor(hex: hex).contrastRatio(with: SRGBColor(hex: AccentColors.onAccentHex(hex)))
+                    #expect(ratio >= 4.5, "\(hex) on-accent contrast \(ratio)")
+                }
+            }
+        }
+    }
 }

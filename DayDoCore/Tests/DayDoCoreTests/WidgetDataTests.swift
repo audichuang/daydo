@@ -62,6 +62,26 @@ extension FileBackedDatabaseTests {
         )
     }
 
+    @Test func miniWeeksGroupGridIntoWeeksWithInMonthTodayAndDotState() {
+        let tasks = [
+            makeTask("in", schedule: .allDay(day("2026-11-05"))),
+            // Spill-over day from the next month shows no dot even with an event.
+            makeTask("out", schedule: .allDay(day("2026-12-02"))),
+        ]
+        let data = WidgetCalendarData.build(tasks: tasks, projectsById: ["p1": makeProject("p1", name: "P", color: "#4AA8E8")], today: day("2026-11-18"))
+        let weeks = data.miniWeeks
+        #expect(weeks.count == data.miniDays.count / 7)
+        #expect(weeks.allSatisfy { $0.count == 7 })
+        #expect(weeks.flatMap { $0 }.map(\.day) == data.miniDays)
+        let cells = Dictionary(uniqueKeysWithValues: weeks.flatMap { $0 }.map { ($0.day, $0) })
+        #expect(cells[day("2026-11-05")]?.hasEvent == true)
+        #expect(cells[day("2026-11-06")]?.hasEvent == false)
+        #expect(cells[day("2026-12-02")]?.inMonth == false)
+        #expect(cells[day("2026-12-02")]?.hasEvent == false)
+        #expect(cells[day("2026-11-18")]?.isToday == true)
+        #expect(weeks.flatMap { $0 }.filter(\.isToday).count == 1)
+    }
+
     @Test func deepLinksRoundTripAndDoNotCollideWithInvites() {
         #expect(WidgetDeepLink(url: WidgetDeepLink.today.url) == .today)
         #expect(WidgetDeepLink(url: WidgetDeepLink.task("t-123").url) == .task("t-123"))

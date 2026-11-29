@@ -70,7 +70,7 @@ struct CalendarMonthWidgetMetrics: Equatable {
         return fittingLanes(rowHeight: gridHeight / CGFloat(count))
     }
 
-    func fittingLanes(rowHeight: CGFloat) -> Int {
+    private func fittingLanes(rowHeight: CGFloat) -> Int {
         let available = rowHeight - dayHeaderHeight
         guard available >= barHeight else { return 0 }
         let gap = max(0, laneStep - barHeight)
@@ -114,9 +114,7 @@ struct CalendarWidgetView: View {
     }
 
     private func small(_ data: WidgetCalendarData) -> some View {
-        let weeks = stride(from: 0, to: data.miniDays.count, by: 7).map { idx in
-            Array(data.miniDays[idx..<min(idx + 7, data.miniDays.count)])
-        }
+        let weeks = data.miniWeeks
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(data.month.month) 月")
                 .font(.system(size: 12, weight: .bold))
@@ -129,13 +127,11 @@ struct CalendarWidgetView: View {
             VStack(spacing: 0) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { wIdx, week in
                     HStack(spacing: 0) {
-                        ForEach(week, id: \.self) { day in
-                            let inMonth = day.month == data.month.month
-                            let isToday = day == data.today
-                            let hasEvent = inMonth && data.daysWithEvents.contains(day)
+                        ForEach(week, id: \.day) { cell in
+                            let isToday = cell.isToday
 
                             VStack(spacing: 1) {
-                                Text("\(day.day)")
+                                Text("\(cell.day.day)")
                                     .font(.system(size: 10, weight: isToday ? .bold : .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(isToday ? accent.text : WidgetPalette.textDay)
@@ -146,11 +142,11 @@ struct CalendarWidgetView: View {
                                         }
                                     }
                                 Circle()
-                                    .fill(hasEvent ? WidgetPalette.textSecondary : .clear)
+                                    .fill(cell.hasEvent ? WidgetPalette.textSecondary : .clear)
                                     .frame(width: 3, height: 3)
                             }
                             .frame(maxWidth: .infinity)
-                            .opacity(inMonth ? 1 : 0.38)
+                            .opacity(cell.inMonth ? 1 : 0.38)
                         }
                     }
                     if wIdx < weeks.count - 1 {
@@ -195,6 +191,8 @@ struct CalendarWidgetView: View {
         let weekCount = max(1, data.monthLayout.weeks.count)
         return GeometryReader { containerGeo in
             let metrics = CalendarMonthWidgetMetrics.resolve(containerSize: containerGeo.size, family: family)
+            let maxLanes = metrics.fittingLanes(containerHeight: containerGeo.size.height, weekCount: weekCount)
+            let layout = data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(String(data.month.year)) 年 \(data.month.month) 月")
@@ -208,22 +206,16 @@ struct CalendarWidgetView: View {
                     .frame(height: metrics.weekdayRowHeight)
                     .padding(.bottom, metrics.headerBottomGap)
 
-                GeometryReader { gridGeo in
-                    let rowHeight = gridGeo.size.height / CGFloat(weekCount)
-                    let maxLanes = metrics.fittingLanes(rowHeight: rowHeight)
-                    let layout = data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(layout.weeks.enumerated()), id: \.offset) { _, week in
-                            WidgetCalendarWeekView(
-                                week: week,
-                                month: data.month,
-                                today: data.today,
-                                metrics: metrics,
-                                projectColorsById: data.projectColorsById,
-                                accent: accent
-                            )
-                        }
+                VStack(spacing: 0) {
+                    ForEach(Array(layout.weeks.enumerated()), id: \.offset) { _, week in
+                        WidgetCalendarWeekView(
+                            week: week,
+                            month: data.month,
+                            today: data.today,
+                            metrics: metrics,
+                            projectColorsById: data.projectColorsById,
+                            accent: accent
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -236,6 +236,23 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertTrue(busyMediumTodayData.todayEvents.prefix(4).contains { $0.task.isCompleted })
         let emptyMediumTodayData = satCalData
         XCTAssertTrue(emptyMediumTodayData.todayEvents.isEmpty)
+        XCTAssertGreaterThan(month6DenseData.todayEvents.count, MonthAgendaWidgetMetrics.agendaRows)
+
+        // Real 月曆＋今天 canvases (iPad mini, iPad 305.5×141, iPhone 321×148 / 338×158): the mini month
+        // and a full agenda fit inside the padding for 5- and 6-week months, and the pill/digits fit their row.
+        for size in [CGSize(width: 253, height: 117), CGSize(width: 305.5, height: 141), CGSize(width: 321, height: 148), CGSize(width: 338, height: 158)] {
+            for weekCount in [5, 6] {
+                let m = MonthAgendaWidgetMetrics.resolve(containerSize: size, weekCount: weekCount)
+                let label = "\(size.width)x\(size.height) \(weekCount) weeks"
+                XCTAssertEqual(m.availableHeight, size.height - m.outerPadding.top - m.outerPadding.bottom, accuracy: 0.01, label)
+                XCTAssertLessThanOrEqual(m.miniMonthHeight, m.availableHeight + 0.01, label)
+                XCTAssertLessThanOrEqual(m.agendaHeight, m.availableHeight + 0.01, label)
+                XCTAssertLessThanOrEqual(m.todayPillHeight + m.dotGap + m.dotSize, m.dayRowHeight + 0.01, label)
+                XCTAssertLessThan(m.dayFontSize, m.todayPillHeight, label)
+                XCTAssertGreaterThanOrEqual(m.dayFontSize, 8, label)
+                XCTAssertGreaterThanOrEqual(m.itemRowHeight, 20, label)
+            }
+        }
 
         let accent = WidgetAccent(hex: "#FF8A1E")
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
@@ -266,6 +283,11 @@ final class WidgetSnapshotTests: XCTestCase {
             ("month-agenda-medium-empty-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: emptyMediumTodayData, accent: accent))),
             ("month-agenda-medium-6week-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: month6DenseData, accent: accent))),
             ("month-agenda-medium-busy-iphone", .systemMedium, CGSize(width: 338, height: 158), AnyView(MonthAgendaWidgetView(data: busyMediumTodayData, accent: accent))),
+            ("month-agenda-medium-6week-busy-ipad-305x141", .systemMedium, CGSize(width: 305.5, height: 141), AnyView(MonthAgendaWidgetView(data: month6DenseData, accent: accent))),
+            ("month-agenda-medium-6week-busy-iphone-321x148", .systemMedium, CGSize(width: 321, height: 148), AnyView(MonthAgendaWidgetView(data: month6DenseData, accent: accent))),
+            ("month-agenda-medium-6week-busy-iphone", .systemMedium, CGSize(width: 338, height: 158), AnyView(MonthAgendaWidgetView(data: month6DenseData, accent: accent))),
+            ("month-agenda-medium-busy-blue-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: busyMediumTodayData, accent: WidgetAccent(hex: "#4772FA")))),
+            ("month-agenda-medium-busy-purple-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: busyMediumTodayData, accent: WidgetAccent(hex: "#8B6CE8")))),
             ("month-agenda-medium-empty-iphone", .systemMedium, CGSize(width: 338, height: 158), AnyView(MonthAgendaWidgetView(data: emptyMediumTodayData, accent: accent))),
             ("week-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(WeekWidgetView(data: calData, family: .systemMedium, accent: accent))),
             ("week-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(WeekWidgetView(data: calData, family: .systemLarge, accent: accent))),
@@ -409,6 +431,17 @@ final class WidgetSnapshotTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: darkTraits), 4.5, "Dark completed secondary contrast for \(probe ?? "nil")")
             XCTAssertGreaterThanOrEqual(contrastRatio(doneFill, doneSecondary, traits: lightTraits), 4.5, "Light completed secondary contrast for \(probe ?? "nil")")
         }
+        // Today pill: text on every built-in accent reaches 4.5:1 in light and dark.
+        for accentHex in Palette.accentOptions {
+            let accent = WidgetAccent(hex: accentHex)
+            for (name, traits) in [("dark", darkTraits), ("light", lightTraits)] {
+                XCTAssertGreaterThanOrEqual(contrastRatio(accent.color, accent.onAccent, traits: traits), 4.5, "\(name) on-accent contrast for \(accentHex)")
+            }
+        }
+        // 月曆＋今天 empty state.
+        XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.textSecondary, traits: darkTraits), 4.5)
+        XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.textSecondary, traits: lightTraits), 4.5)
+
         XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: darkTraits), "#242628")
         XCTAssertEqual(hex(WidgetPalette.eventBarFill("#4FC3A1", completed: true), traits: lightTraits), "#ECEDEF")
         XCTAssertEqual(hex(WidgetPalette.eventBarText("#4FC3A1", completed: true), traits: darkTraits), "#9BA3A0")

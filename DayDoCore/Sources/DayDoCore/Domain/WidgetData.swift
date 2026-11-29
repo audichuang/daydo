@@ -406,6 +406,25 @@ public struct WidgetCalendarData: Sendable {
         return "\(first.month)/\(first.day) – \(last.month)/\(last.day)"
     }
 
+    /// One cell of the small month grid (日曆 small, 月曆＋今天).
+    public struct MiniDay: Hashable, Sendable {
+        public var day: LocalDay
+        public var inMonth: Bool
+        public var isToday: Bool
+        /// In-month day with at least one event: draws the event dot.
+        public var hasEvent: Bool
+    }
+
+    /// `miniDays` grouped into Sunday-first weeks with each cell's month, today and dot state.
+    public var miniWeeks: [[MiniDay]] {
+        stride(from: 0, to: miniDays.count, by: 7).map { idx in
+            miniDays[idx..<min(idx + 7, miniDays.count)].map { day in
+                let inMonth = day.month == month.month
+                return MiniDay(day: day, inMonth: inMonth, isToday: day == today, hasEvent: inMonth && daysWithEvents.contains(day))
+            }
+        }
+    }
+
     public var todayEvents: [DayAgenda.Event] {
         weekDays.first(where: { $0.day == today })?.events ?? []
     }

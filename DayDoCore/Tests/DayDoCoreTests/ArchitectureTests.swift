@@ -385,6 +385,25 @@ private let guards: [Guard] = [
         ]
     ),
     Guard(
+        name: "small widget month grid uses WidgetCalendarData.miniWeeks (one rule for week grouping, in-month and event dots)",
+        directories: ["ios/DayDoWidgets"],
+        pattern: #"\bdaysWithEvents\.contains\(|stride\(from: 0, to: data\.miniDays\.count"#,
+        allow: [],
+        bad: [
+            "let hasEvent = inMonth && data.daysWithEvents.contains(day)",
+            "let weeks = stride(from: 0, to: data.miniDays.count, by: 7).map { idx in",
+        ]
+    ),
+    Guard(
+        name: "widget text on the accent fill comes from DayDoCore AccentColors.onAccentHex",
+        directories: ["ios/DayDoWidgets"],
+        pattern: #"pow\(\(c \+ 0\.055\) / 1\.055"#,
+        allow: [],
+        bad: [
+            "let lin = { (c: Double) in c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }",
+        ]
+    ),
+    Guard(
         name: "event-bar RGB contrast math lives solely in DayDoCore EventBarColors",
         directories: ["ios/DayDo", "ios/DayDoWidgets"],
         pattern: #"\b(?:mixedForContrast|relativeLuminance)\s*\("#,
@@ -2451,6 +2470,7 @@ private let guards: [Guard] = [
             anchor: "private func monthGrid(",
             requiredTokens: [
                 "CalendarMonthWidgetMetrics.resolve(",
+                "metrics.fittingLanes(containerHeight: containerGeo.size.height, weekCount: weekCount)",
                 "data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)",
             ],
             forbiddenTokens: [
@@ -2475,16 +2495,44 @@ private let guards: [Guard] = [
                 "WidgetPalette.tintedListText(",
             ]
         )
+        // Each "+N" entry of the month widget (date header badge, inline lane badge) opens the day view on its own.
+        let headerOverflowSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+            anchor: "if let headerBadge {",
+            requiredTokens: ["WidgetDeepLink.dayView(day).url"],
+            forbiddenTokens: ["WidgetDeepLink.calendar(day).url"]
+        )
+        let laneOverflowSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+            anchor: "ForEach(week.overflowBadges, id: \\.column) { badge in",
+            requiredTokens: ["WidgetDeepLink.dayView(day).url"],
+            forbiddenTokens: ["WidgetDeepLink.calendar(day).url"]
+        )
+        let monthAgendaMiniMonthSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/MonthAgendaWidgetView.swift",
+            anchor: "private func miniMonthPane(",
+            requiredTokens: [".frame(height: metrics.dayRowHeight)"],
+            forbiddenTokens: ["Spacer("]
+        )
+        let monthAgendaPaneSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/MonthAgendaWidgetView.swift",
+            anchor: "private func todayAgendaPane(",
+            requiredTokens: [
+                "data.todayEvents.prefix(Metrics.agendaRows)",
+                ".frame(height: metrics.itemRowHeight)",
+            ],
+            // < 4.5:1 on the dark widget background
+            forbiddenTokens: ["WidgetPalette.textMuted"]
+        )
         let monthAgendaViewSpec = WidgetSpec(
             file: "ios/DayDoWidgets/Views/MonthAgendaWidgetView.swift",
             anchor: "struct MonthAgendaWidgetView: View",
             requiredTokens: [
-                "data.miniDays",
-                "data.daysWithEvents",
+                "data.miniWeeks",
                 "data.todayEvents",
                 "WidgetPalette.eventBarStripe(",
                 "WidgetPalette.eventBarText(hex, completed: done)",
-                "WidgetDeepLink.calendar(day).url",
+                "WidgetDeepLink.calendar(cell.day).url",
                 "WidgetDeepLink.dayView(data.today).url",
                 "WidgetDeepLink.task(event.task.id).url",
             ],
@@ -2539,6 +2587,7 @@ private let guards: [Guard] = [
         let goodMonthGrid = """
         private func monthGrid(_ data: WidgetCalendarData) -> some View {
             let metrics = CalendarMonthWidgetMetrics.resolve(containerSize: .zero, family: family)
+            let maxLanes = metrics.fittingLanes(containerHeight: containerGeo.size.height, weekCount: weekCount)
             let layout = data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)
             EmptyView()
         }
@@ -2547,6 +2596,8 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: ", inlineOverflow: true", with: ""), spec: monthGridSpec).isEmpty)
         #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: "inlineOverflow: true", with: "inlineOverflow: false"), spec: monthGridSpec).isEmpty)
         #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: "CalendarMonthWidgetMetrics.resolve(containerSize: .zero, family: family)", with: "Self.fittingTwoWeekLanes(rowHeight: 40, cap: 3)"), spec: monthGridSpec).isEmpty)
+        // lanes from a per-row height the snapshot capacity test never exercises
+        #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: "metrics.fittingLanes(containerHeight: containerGeo.size.height, weekCount: weekCount)", with: "metrics.fittingLanes(rowHeight: gridGeo.size.height / CGFloat(weekCount))"), spec: monthGridSpec).isEmpty)
 
         let goodMonthWeek = """
         private struct WidgetCalendarWeekView: View {
@@ -2569,15 +2620,49 @@ private let guards: [Guard] = [
         // "+N" back on the plain date link keeps month view, where the hidden items still don't show
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: monthWeekSpec).isEmpty)
 
+        let goodHeaderOverflow = """
+        if let headerBadge {
+            Link(destination: WidgetDeepLink.dayView(day).url) { Text("+\\(headerBadge.count)") }
+        }
+        """
+        #expect(violations(in: goodHeaderOverflow, spec: headerOverflowSpec).isEmpty)
+        #expect(!violations(in: goodHeaderOverflow.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: headerOverflowSpec).isEmpty)
+        let goodLaneOverflow = """
+        ForEach(week.overflowBadges, id: \\.column) { badge in
+            Link(destination: WidgetDeepLink.dayView(day).url) { Text("+\\(badge.count)") }
+        }
+        """
+        #expect(violations(in: goodLaneOverflow, spec: laneOverflowSpec).isEmpty)
+        #expect(!violations(in: goodLaneOverflow.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: laneOverflowSpec).isEmpty)
+
+        let goodMiniMonth = """
+        private func miniMonthPane(data: WidgetCalendarData, weeks: [[WidgetCalendarData.MiniDay]], metrics: Metrics) -> some View {
+            ForEach(weeks.indices, id: \\.self) { _ in HStack { }.frame(height: metrics.dayRowHeight) }
+        }
+        """
+        #expect(violations(in: goodMiniMonth, spec: monthAgendaMiniMonthSpec).isEmpty)
+        // fixed rows spread with Spacers: the grid grows past the canvas instead of fitting the row budget
+        #expect(!violations(in: goodMiniMonth.replacingOccurrences(of: ".frame(height: metrics.dayRowHeight)", with: "; Spacer(minLength: 0)"), spec: monthAgendaMiniMonthSpec).isEmpty)
+
+        let goodAgendaPane = """
+        private func todayAgendaPane(data: WidgetCalendarData, metrics: Metrics) -> some View {
+            let visible = Array(data.todayEvents.prefix(Metrics.agendaRows))
+            Text("今天沒有行程").foregroundStyle(WidgetPalette.textSecondary)
+            agendaRow(event, metrics: metrics).frame(height: metrics.itemRowHeight)
+        }
+        """
+        #expect(violations(in: goodAgendaPane, spec: monthAgendaPaneSpec).isEmpty)
+        #expect(!violations(in: goodAgendaPane.replacingOccurrences(of: "WidgetPalette.textSecondary", with: "WidgetPalette.textMuted"), spec: monthAgendaPaneSpec).isEmpty)
+        #expect(!violations(in: goodAgendaPane.replacingOccurrences(of: "prefix(Metrics.agendaRows)", with: "prefix(4)"), spec: monthAgendaPaneSpec).isEmpty)
+
         let goodMonthAgenda = """
         struct MonthAgendaWidgetView: View {
             var body: some View {
-                _ = data.miniDays
-                _ = data.daysWithEvents
+                _ = data.miniWeeks
                 _ = data.todayEvents
                 _ = WidgetPalette.eventBarStripe(hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
-                _ = WidgetDeepLink.calendar(day).url
+                _ = WidgetDeepLink.calendar(cell.day).url
                 _ = WidgetDeepLink.dayView(data.today).url
                 _ = WidgetDeepLink.task(event.task.id).url
             }
@@ -2637,6 +2722,10 @@ private let guards: [Guard] = [
             monthAgendaViewSpec,
             monthAgendaRegistrationSpec,
             widgetBundleSpec,
+            headerOverflowSpec,
+            laneOverflowSpec,
+            monthAgendaMiniMonthSpec,
+            monthAgendaPaneSpec,
         ] + existingKindSpecs
         var offenses: [String] = []
         for spec in specs {
