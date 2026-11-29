@@ -126,6 +126,107 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(satCalData.weekDays[3].events.map(\.task.id), ["wed-1", "wed-2", "wed-3"])
         XCTAssertEqual(satCalData.weekDays[4].events.map(\.task.id), ["thu-done-1", "thu-done-2"])
 
+        // 5-week dense month (Nov 2026): includes a 3-event non-overflowing day (Mon 11/16),
+        // an overflowing day (Wed 11/18) crossed by multi-day bars (one on lane 0, one pushed out
+        // of the last lane by inline overflow), single-day timed events, and completed items.
+        func spanTask(_ id: String, _ title: String, _ projectId: String, _ start: LocalDay, _ end: LocalDay, completed: Bool = false) -> TodoTask {
+            let sched = Schedule.allDay(start, through: end)
+            return TodoTask(
+                id: id, projectId: projectId, title: title, content: "", priority: .none, status: completed ? 2 : 0,
+                schedule: sched, start: nil, due: nil, allDay: true, timeZone: nil,
+                reminders: [], repeat: nil, tags: [], items: [], assigneeId: nil, sortKey: id,
+                completedAt: nil, createdAt: 0, updatedAt: 0, deletedAt: nil, attachments: [],
+                commentCount: 0, sourceRaw: nil, importNote: nil
+            )
+        }
+        let month5Tasks: [TodoTask] = [
+            // Week 1 (11/1..11/7)
+            satTask("n-02-1", "客戶簡報", "g", LocalDay(year: 2026, month: 11, day: 2), 10 * 60, 11 * 60),
+            satTask("n-02-2", "程式審查", "b", LocalDay(year: 2026, month: 11, day: 2), 14 * 60, 15 * 60),
+            satTask("n-02-3", "英文口說", "p", LocalDay(year: 2026, month: 11, day: 2), 20 * 60, 21 * 60),
+            satTask("n-05-1", "牙醫回診", "o", LocalDay(year: 2026, month: 11, day: 5), 11 * 60, 12 * 60, completed: true),
+            // Week 2 (11/8..11/14)
+            spanTask("n-trip", "高雄出差", "o", LocalDay(year: 2026, month: 11, day: 10), LocalDay(year: 2026, month: 11, day: 12)),
+            satTask("n-11-1", "專案同步", "g", LocalDay(year: 2026, month: 11, day: 11), 10 * 60, 11 * 60),
+            satTask("n-11-2", "健身房", "p", LocalDay(year: 2026, month: 11, day: 11), 19 * 60, 20 * 60),
+            // Week 3 (11/15..11/21): Mon 11/16 has 3 events (fills all 3 lanes, zero overflow);
+            // Wed 11/18 overflows with multi-day bars crossing it (Tue..Thu).
+            satTask("n-16-1", "週一站會", "g", LocalDay(year: 2026, month: 11, day: 16), 9 * 60 + 30, 10 * 60),
+            satTask("n-16-2", "設計走查", "b", LocalDay(year: 2026, month: 11, day: 16), 14 * 60, 15 * 60),
+            satTask("n-16-3", "健身訓練", "p", LocalDay(year: 2026, month: 11, day: 16), 19 * 60, 20 * 60),
+            spanTask("n-span-top", "系統上線週", "g", LocalDay(year: 2026, month: 11, day: 17), LocalDay(year: 2026, month: 11, day: 19)),
+            spanTask("n-span-mid", "技術研討", "b", LocalDay(year: 2026, month: 11, day: 18), LocalDay(year: 2026, month: 11, day: 20)),
+            spanTask("n-span-low", "值班支援", "o", LocalDay(year: 2026, month: 11, day: 17), LocalDay(year: 2026, month: 11, day: 19)),
+            satTask("n-18-1", "晨會同步", "b", LocalDay(year: 2026, month: 11, day: 18), 10 * 60, 11 * 60),
+            satTask("n-18-2", "架構討論", "g", LocalDay(year: 2026, month: 11, day: 18), 13 * 60 + 30, 14 * 60 + 30),
+            satTask("n-18-3", "客戶訪談", "o", LocalDay(year: 2026, month: 11, day: 18), 16 * 60, 17 * 60),
+            satTask("n-18-4", "家族晚餐", "p", LocalDay(year: 2026, month: 11, day: 18), 19 * 60, 21 * 60),
+            // Week 4 (11/22..11/28)
+            satTask("n-25-1", "季度規劃", "g", LocalDay(year: 2026, month: 11, day: 25), 10 * 60, 11 * 60 + 30),
+            satTask("n-25-2", "聯調驗收", "b", LocalDay(year: 2026, month: 11, day: 25), 15 * 60, 16 * 60),
+            satTask("n-25-3", "讀書會", "p", LocalDay(year: 2026, month: 11, day: 25), 20 * 60, 21 * 60),
+            satTask("n-25-4", "補貨採買", "o", LocalDay(year: 2026, month: 11, day: 25), nil, nil),
+        ]
+        let month5DenseData = WidgetCalendarData.build(tasks: month5Tasks, projectsById: satProjects, today: denseToday)
+        XCTAssertEqual(month5DenseData.monthLayout.weeks.count, 5)
+
+        // Verify 5-week iPad mini Large fits at least 3 bars per day, and inline overflow never covers a multi-day bar.
+        let miniLargeMetrics = CalendarMonthWidgetMetrics.resolve(containerSize: CGSize(width: 253, height: 253), family: .systemLarge)
+        let miniLarge5Lanes = miniLargeMetrics.fittingLanes(containerHeight: 253, weekCount: 5)
+        let miniLarge6Lanes = miniLargeMetrics.fittingLanes(containerHeight: 253, weekCount: 6)
+        XCTAssertGreaterThanOrEqual(miniLarge5Lanes, 3, "5-week iPad mini Large must fit at least 3 bars per day")
+        XCTAssertEqual(miniLarge6Lanes, 2, "6-week iPad mini Large should fit 2 bars per day")
+
+        let miniXLMetrics = CalendarMonthWidgetMetrics.resolve(containerSize: CGSize(width: 527, height: 253), family: .systemExtraLarge)
+        XCTAssertEqual(miniXLMetrics.fittingLanes(containerHeight: 253, weekCount: 5), 3)
+        XCTAssertEqual(miniXLMetrics.fittingLanes(containerHeight: 253, weekCount: 6), 2)
+        XCTAssertTrue(miniXLMetrics.showSingleDayTimePrefix)
+        XCTAssertFalse(miniLargeMetrics.showSingleDayTimePrefix)
+
+        let iphoneLargeMetrics = CalendarMonthWidgetMetrics.resolve(containerSize: CGSize(width: 338, height: 354), family: .systemLarge)
+        XCTAssertGreaterThanOrEqual(iphoneLargeMetrics.fittingLanes(containerHeight: 354, weekCount: 5), 3)
+        XCTAssertGreaterThanOrEqual(iphoneLargeMetrics.fittingLanes(containerHeight: 354, weekCount: 6), 3)
+
+        let miniInlineLayout = month5DenseData.monthLayout(maxLanes: miniLarge5Lanes, inlineOverflow: true)
+        let week3 = miniInlineLayout.weeks[2]
+        let mon16Bars = week3.bars.filter { $0.startColumn == 1 && $0.endColumn == 1 }
+        XCTAssertEqual(mon16Bars.count, 3, "Non-overflowing Mon 11/16 should display all 3 bars")
+        XCTAssertNil(week3.overflow[1])
+        XCTAssertFalse(week3.overflowBadges.isEmpty, "Dense Wed 11/18 must produce an inline overflow badge")
+        for badge in week3.overflowBadges {
+            XCTAssertEqual(badge.lane, miniLarge5Lanes - 1)
+            let overlappingBars = week3.bars.filter {
+                $0.lane == badge.lane && $0.startColumn <= badge.column && badge.column <= $0.endColumn
+            }
+            XCTAssertTrue(overlappingBars.isEmpty, "Inline +N badge at col \(badge.column) must not cover any bar")
+        }
+        XCTAssertTrue(week3.bars.contains { $0.task.id == "n-span-top" && $0.startColumn == 2 && $0.endColumn == 4 && $0.lane == 0 })
+
+        // 6-week dense month (Aug 2026, today = Sat 8/15) with multi-day bar crossing an overflowing day.
+        let augToday = LocalDay(year: 2026, month: 8, day: 15)
+        let month6Tasks: [TodoTask] = [
+            satTask("a-01-1", "月初結算", "g", LocalDay(year: 2026, month: 8, day: 1), 10 * 60, 11 * 60),
+            satTask("a-01-2", "家庭採買", "o", LocalDay(year: 2026, month: 8, day: 1), 15 * 60, 16 * 60),
+            spanTask("a-span-top", "花蓮旅行", "o", LocalDay(year: 2026, month: 8, day: 11), LocalDay(year: 2026, month: 8, day: 14)),
+            spanTask("a-span-low", "展覽活動", "p", LocalDay(year: 2026, month: 8, day: 12), LocalDay(year: 2026, month: 8, day: 14)),
+            satTask("a-12-1", "晨間站會", "b", LocalDay(year: 2026, month: 8, day: 12), 9 * 60, 10 * 60),
+            satTask("a-12-2", "客戶會議", "g", LocalDay(year: 2026, month: 8, day: 12), 14 * 60, 15 * 60),
+            satTask("a-15-1", "週末早午餐", "o", augToday, 10 * 60, 11 * 60 + 30),
+            satTask("a-15-2", "游泳訓練", "b", augToday, 14 * 60, 15 * 60 + 30),
+            satTask("a-15-3", "整理相簿", "p", augToday, nil, nil),
+            satTask("a-15-4", "電影之夜", "g", augToday, 19 * 60 + 30, 21 * 60 + 30),
+            satTask("a-15-5", "宵夜聚餐", "o", augToday, 22 * 60, 23 * 60),
+            satTask("a-31-1", "月底檢討", "g", LocalDay(year: 2026, month: 8, day: 31), 11 * 60, 12 * 60),
+        ]
+        let month6DenseData = WidgetCalendarData.build(tasks: month6Tasks, projectsById: satProjects, today: augToday)
+        XCTAssertEqual(month6DenseData.monthLayout.weeks.count, 6)
+
+        // Medium "月曆＋今天" busy (6 today items -> 4 rows + "+2") and empty today fixtures.
+        let busyMediumTodayData = denseCalData
+        XCTAssertGreaterThan(busyMediumTodayData.todayEvents.count, 4)
+        let emptyMediumTodayData = satCalData
+        XCTAssertTrue(emptyMediumTodayData.todayEvents.isEmpty)
+
         let accent = WidgetAccent(hex: "#FF8A1E")
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {
@@ -145,6 +246,17 @@ final class WidgetSnapshotTests: XCTestCase {
             ("calendar-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(CalendarWidgetView(data: calData, family: .systemMedium, accent: accent))),
             ("calendar-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(CalendarWidgetView(data: calData, family: .systemLarge, accent: accent))),
             ("calendar-xl", .systemExtraLarge, CGSize(width: 715, height: 364), AnyView(CalendarWidgetView(data: calData, family: .systemExtraLarge, accent: accent))),
+            ("calendar-large-ipadmini", .systemLarge, CGSize(width: 253, height: 253), AnyView(CalendarWidgetView(data: month5DenseData, family: .systemLarge, accent: accent))),
+            ("calendar-xl-ipadmini", .systemExtraLarge, CGSize(width: 527, height: 253), AnyView(CalendarWidgetView(data: month5DenseData, family: .systemExtraLarge, accent: accent))),
+            ("calendar-large-6week-ipadmini", .systemLarge, CGSize(width: 253, height: 253), AnyView(CalendarWidgetView(data: month6DenseData, family: .systemLarge, accent: accent))),
+            ("calendar-xl-6week-ipadmini", .systemExtraLarge, CGSize(width: 527, height: 253), AnyView(CalendarWidgetView(data: month6DenseData, family: .systemExtraLarge, accent: accent))),
+            ("calendar-large-iphone", .systemLarge, CGSize(width: 338, height: 354), AnyView(CalendarWidgetView(data: month5DenseData, family: .systemLarge, accent: accent))),
+            ("calendar-large-6week-iphone", .systemLarge, CGSize(width: 338, height: 354), AnyView(CalendarWidgetView(data: month6DenseData, family: .systemLarge, accent: accent))),
+            ("month-agenda-medium-busy-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: busyMediumTodayData, accent: accent))),
+            ("month-agenda-medium-empty-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: emptyMediumTodayData, accent: accent))),
+            ("month-agenda-medium-6week-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(MonthAgendaWidgetView(data: month6DenseData, accent: accent))),
+            ("month-agenda-medium-busy-iphone", .systemMedium, CGSize(width: 338, height: 158), AnyView(MonthAgendaWidgetView(data: busyMediumTodayData, accent: accent))),
+            ("month-agenda-medium-empty-iphone", .systemMedium, CGSize(width: 338, height: 158), AnyView(MonthAgendaWidgetView(data: emptyMediumTodayData, accent: accent))),
             ("week-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(WeekWidgetView(data: calData, family: .systemMedium, accent: accent))),
             ("week-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(WeekWidgetView(data: calData, family: .systemLarge, accent: accent))),
             ("week-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(WeekWidgetView(data: calData, family: .systemMedium, accent: accent))),

@@ -134,4 +134,5 @@ ticktick/*.jpg（使用者 iPad mini 真機截圖）、daydo-now/、audit-agy.md
 | T2 | 完成（TestFlight 見 T3 commit）。偏離：審查 3 輪＋1 輪修正；詳情草稿跨編輯器交接、關閉後存檔失敗記入 spec/sync.md 已知限制 | 666706e..4e279f9 |
 | T3 | 完成（TestFlight build 35）。偏離：iPad 平面列文字另立 FlatTaskRowColors 以保證淺色底 ≥4.5:1；看板與搜尋維持原觸控列；審查 3 輪後使用者選擇修 2 項即合併，其餘維護性意見（對比護欄覆蓋 UI 路徑、逾期延後條件三份）留待 T7／T8 | b42e52b..d9f1045 |
 | T4 | 完成（TestFlight build 36）。偏離：iPad 月曆點事件與 Mac 同一條路由（外部開啟其他任務走表單，保護未確認的日期草稿）；「+N」只佔溢出那幾天的最後一條；CalendarScreen 拆 regularBody／compactBody（共用外層曾讓 iPhone 週清單切換失效）；審查 3 輪後使用者選擇修 2 項即合併，留下：共用寬度規則護欄雙向檢查、inlineCalendarTaskId 與 inlineTaskId 重複、月外日期雙擊偶發 | 92f00b0..d7905b8 |
-| T5 | 進行中 | |
+| T5 | 完成（TestFlight build 37）。偏離：最短視覺時長、跨午夜可見段排版、切換模式時對齊選取日與月份、時間軸日期鈕改走 openDayView，使用者決定三平台一起改；平面列日期角色與月曆日期圈狀態改為共用 | 2351858..f6994ae |
+| T6 | 進行中 | |

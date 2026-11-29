@@ -409,8 +409,9 @@ public struct WidgetCalendarData: Sendable {
         return MonthLayout(days: twoWeekDays, tasks: orderedTasks, maxLanes: max(1, maxLanes))
     }
 
-    public func monthLayout(maxLanes: Int) -> MonthLayout {
-        MonthLayout(days: miniDays, tasks: orderedTasks, maxLanes: max(1, maxLanes))
+    public func monthLayout(maxLanes: Int, inlineOverflow: Bool = false) -> MonthLayout {
+        let clamped = inlineOverflow ? max(0, maxLanes) : max(1, maxLanes)
+        return MonthLayout(days: miniDays, tasks: orderedTasks, maxLanes: clamped, inlineOverflow: inlineOverflow)
     }
 
     public static func queryRange(for today: LocalDay) -> ClosedRange<LocalDay> {

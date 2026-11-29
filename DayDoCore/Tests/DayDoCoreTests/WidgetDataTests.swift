@@ -280,6 +280,45 @@ extension FileBackedDatabaseTests {
         #expect(aug.month == day("2026-08-01"))
     }
 
+    @Test func calendarDataMonthLayoutInlineOverflowKeepsNonOverflowColumnsAndProtectsMultiDayBars() {
+        // Nov 2026 is a 5-week month; week 2 is Sun 11/15 .. Sat 11/21.
+        let projects = ["w": makeProject("w", name: "工作", color: "#4AA8E8")]
+        let tasks = [
+            // Mon 11/16 (col 1): 3 single-day events -> fills all 3 lanes with zero overflow.
+            makeTask("m1", title: "站會", projectId: "w", schedule: .timed(day("2026-11-16"), start: 9 * 60, end: 10 * 60, timeZone: "Asia/Taipei")),
+            makeTask("m2", title: "設計", projectId: "w", schedule: .timed(day("2026-11-16"), start: 11 * 60, end: 12 * 60, timeZone: "Asia/Taipei")),
+            makeTask("m3", title: "審查", projectId: "w", schedule: .timed(day("2026-11-16"), start: 15 * 60, end: 16 * 60, timeZone: "Asia/Taipei")),
+            // Multi-day bars spanning Tue 11/17..Thu 11/19 (cols 2..4) and Wed 11/18..Fri 11/20 (cols 3..5).
+            makeTask("span-top", title: "出差", projectId: "w", schedule: .allDay(day("2026-11-17"), through: day("2026-11-19"))),
+            makeTask("span-mid", title: "黑客松", projectId: "w", schedule: .allDay(day("2026-11-18"), through: day("2026-11-20"))),
+            makeTask("span-low", title: "支援值班", projectId: "w", schedule: .allDay(day("2026-11-17"), through: day("2026-11-19"))),
+            // Wed 11/18 (col 3) extra single-day events -> forces overflow on col 3.
+            makeTask("w1", title: "晨會", projectId: "w", schedule: .timed(day("2026-11-18"), start: 9 * 60, end: 10 * 60, timeZone: "Asia/Taipei")),
+            makeTask("w2", title: "晚餐", projectId: "w", schedule: .timed(day("2026-11-18"), start: 19 * 60, end: 20 * 60, timeZone: "Asia/Taipei")),
+        ]
+        let calData = WidgetCalendarData.build(tasks: tasks, projectsById: projects, today: day("2026-11-18"))
+        let layout = calData.monthLayout(maxLanes: 3, inlineOverflow: true)
+        let week = layout.weeks[2]
+
+        // Col 1 keeps all 3 lanes with no overflow.
+        let monBars = week.bars.filter { $0.startColumn == 1 && $0.endColumn == 1 }
+        #expect(monBars.count == 3)
+        #expect(Set(monBars.map(\.lane)) == [0, 1, 2])
+        #expect(week.overflow[1] == nil)
+
+        // Overflow badges never collide with any visible bar (including multi-day spans).
+        #expect(!week.overflowBadges.isEmpty)
+        for badge in week.overflowBadges {
+            #expect(badge.lane == 2)
+            let colliding = week.bars.filter {
+                $0.lane == badge.lane && $0.startColumn <= badge.column && badge.column <= $0.endColumn
+            }
+            #expect(colliding.isEmpty, "Overflow badge at col \(badge.column) must not overlap a bar")
+        }
+        // Top multi-day bar remains visible across cols 2..4 on lane 0.
+        #expect(week.bars.contains { $0.task.id == "span-top" && $0.startColumn == 2 && $0.endColumn == 4 && $0.lane == 0 })
+    }
+
     @Test func calendarDataExcludesCompletedTasksWhenHidden() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("daydo-widget-cal-hide-\(UUID().uuidString)", isDirectory: true)

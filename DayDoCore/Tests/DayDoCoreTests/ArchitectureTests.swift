@@ -1148,6 +1148,14 @@ private let guards: [Guard] = [
                 forbidTextSecondary: false
             ),
             ComponentSpec(
+                file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+                anchor: "private struct WidgetTwoWeekRowView: View",
+                palette: "WidgetPalette",
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarStripe"],
+                forbidListColor: true,
+                forbidTextSecondary: false
+            ),
+            ComponentSpec(
                 file: "ios/DayDoWidgets/Views/WeekWidgetView.swift",
                 anchor: "private func large(",
                 palette: "WidgetPalette",
@@ -2357,5 +2365,204 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Regular calendar list/modes/year guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
+
+    /// Guards T6 home-screen calendar widgets: Large/XL month widget uses MonthLayout's
+    /// inline overflow (never reserves a separate footer row or hides multi-day bars under +N)
+    /// and WidgetPalette.eventBar roles; the medium 月曆＋今天 widget reuses WidgetCalendarData
+    /// builders, WidgetPalette.eventBarStripe, and registers as `.systemMedium` on CalendarProvider.
+    @Test func calendarWidgetInlineOverflowAndEventBarRoleGuards() throws {
+        struct WidgetSpec {
+            var file: String
+            var anchor: String
+            var requiredTokens: [String]
+            var forbiddenTokens: [String]
+        }
+
+        func extractBlock(startingAt anchor: String, in source: String) -> String? {
+            guard let anchorRange = source.range(of: anchor) else { return nil }
+            guard let openBrace = source[anchorRange.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var idx = openBrace
+            while idx < source.endIndex {
+                let ch = source[idx]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            return String(source[anchorRange.lowerBound...idx])
+                        }
+                    }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in source: String, spec: WidgetSpec) -> [String] {
+            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
+                return ["missing anchor '\(spec.anchor)'"]
+            }
+            var issues: [String] = []
+            for token in spec.requiredTokens where !block.contains(token) {
+                issues.append("missing \(token)")
+            }
+            for token in spec.forbiddenTokens where block.contains(token) {
+                issues.append("uses \(token)")
+            }
+            return issues
+        }
+
+        let monthGridSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+            anchor: "private func monthGrid(",
+            requiredTokens: [
+                "CalendarMonthWidgetMetrics.resolve(",
+                "data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)",
+            ],
+            forbiddenTokens: [
+                "inlineOverflow: false",
+                "fittingTwoWeekLanes(",
+            ]
+        )
+        let monthWeekSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/CalendarWidgetView.swift",
+            anchor: "private struct WidgetCalendarWeekView: View",
+            requiredTokens: [
+                "week.overflowBadges",
+                "WidgetDeepLink.calendar(day).url",
+                "WidgetPalette.eventBarFill(",
+                "WidgetPalette.eventBarText(",
+                "WidgetPalette.eventBarStripe(",
+            ],
+            forbiddenTokens: [
+                "week.overflow.keys",
+                "WidgetPalette.listColor(",
+                "WidgetPalette.tintedListText(",
+            ]
+        )
+        let monthAgendaViewSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/Views/MonthAgendaWidgetView.swift",
+            anchor: "struct MonthAgendaWidgetView: View",
+            requiredTokens: [
+                "data.miniDays",
+                "data.daysWithEvents",
+                "data.todayEvents",
+                "WidgetPalette.eventBarStripe(",
+                "WidgetDeepLink.calendar(day).url",
+                "WidgetDeepLink.task(event.task.id).url",
+            ],
+            forbiddenTokens: [
+                "WidgetPalette.listColor(",
+                "WidgetPalette.tintedListText(",
+            ]
+        )
+        let monthAgendaRegistrationSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/DayDoWidgetsBundle.swift",
+            anchor: "struct DayDoMonthAgendaWidget: Widget",
+            requiredTokens: [
+                "CalendarProvider()",
+                ".configurationDisplayName(\"月曆＋今天\")",
+                ".supportedFamilies([.systemMedium])",
+            ],
+            forbiddenTokens: [
+                ".systemSmall",
+                ".systemLarge",
+                ".systemExtraLarge",
+            ]
+        )
+
+        // Independent single-mutation negative examples: each starts from a valid baseline
+        // and reverts exactly ONE fix, proving every rule fails on its own.
+        let goodMonthGrid = """
+        private func monthGrid(_ data: WidgetCalendarData) -> some View {
+            let metrics = CalendarMonthWidgetMetrics.resolve(containerSize: .zero, family: family)
+            let layout = data.monthLayout(maxLanes: maxLanes, inlineOverflow: true)
+            EmptyView()
+        }
+        """
+        #expect(violations(in: goodMonthGrid, spec: monthGridSpec).isEmpty)
+        #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: ", inlineOverflow: true", with: ""), spec: monthGridSpec).isEmpty)
+        #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: "inlineOverflow: true", with: "inlineOverflow: false"), spec: monthGridSpec).isEmpty)
+        #expect(!violations(in: goodMonthGrid.replacingOccurrences(of: "CalendarMonthWidgetMetrics.resolve(containerSize: .zero, family: family)", with: "Self.fittingTwoWeekLanes(rowHeight: 40, cap: 3)"), spec: monthGridSpec).isEmpty)
+
+        let goodMonthWeek = """
+        private struct WidgetCalendarWeekView: View {
+            var body: some View {
+                _ = WidgetDeepLink.calendar(day).url
+                _ = WidgetPalette.eventBarFill(hex, completed: done)
+                _ = WidgetPalette.eventBarText(hex, completed: done)
+                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                ForEach(week.overflowBadges, id: \\.column) { _ in }
+            }
+        }
+        """
+        #expect(violations(in: goodMonthWeek, spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "week.overflowBadges", with: "week.overflow.keys.sorted()"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarFill(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarText(hex, completed: done)", with: "WidgetPalette.tintedListText(hex)"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.calendar(day).url", with: "WidgetDeepLink.calendar(nil).url"), spec: monthWeekSpec).isEmpty)
+
+        let goodMonthAgenda = """
+        struct MonthAgendaWidgetView: View {
+            var body: some View {
+                _ = data.miniDays
+                _ = data.daysWithEvents
+                _ = data.todayEvents
+                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = WidgetDeepLink.calendar(day).url
+                _ = WidgetDeepLink.task(event.task.id).url
+            }
+        }
+        """
+        #expect(violations(in: goodMonthAgenda, spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "data.todayEvents", with: "[]"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.task(event.task.id).url", with: "WidgetDeepLink.today.url"), spec: monthAgendaViewSpec).isEmpty)
+
+        let goodRegistration = """
+        struct DayDoMonthAgendaWidget: Widget {
+            var body: some WidgetConfiguration {
+                StaticConfiguration(kind: "DayDoMonthAgendaWidget", provider: CalendarProvider()) { _ in EmptyView() }
+                    .configurationDisplayName("月曆＋今天")
+                    .supportedFamilies([.systemMedium])
+            }
+        }
+        """
+        #expect(violations(in: goodRegistration, spec: monthAgendaRegistrationSpec).isEmpty)
+        #expect(!violations(in: goodRegistration.replacingOccurrences(of: "[.systemMedium]", with: "[.systemMedium, .systemLarge]"), spec: monthAgendaRegistrationSpec).isEmpty)
+        #expect(!violations(in: goodRegistration.replacingOccurrences(of: "CalendarProvider()", with: "TodayProvider()"), spec: monthAgendaRegistrationSpec).isEmpty)
+        #expect(!violations(in: goodRegistration.replacingOccurrences(of: "\"月曆＋今天\"", with: "\"日曆\""), spec: monthAgendaRegistrationSpec).isEmpty)
+
+        let specs = [
+            monthGridSpec,
+            monthWeekSpec,
+            monthAgendaViewSpec,
+            monthAgendaRegistrationSpec,
+        ]
+        var offenses: [String] = []
+        for spec in specs {
+            let source = try codeLines(spec.file)
+            let issues = violations(in: source, spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "Calendar widget guards failed:\n\(offenses.joined(separator: "\n"))")
     }
 }
