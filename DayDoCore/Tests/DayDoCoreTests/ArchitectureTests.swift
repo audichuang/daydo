@@ -1904,4 +1904,271 @@ private let guards: [Guard] = [
         }
         #expect(offenses.isEmpty, "Regular month calendar / inspector guards failed:\n\(offenses.joined(separator: "\n"))")
     }
+
+    /// Guards T5 iPad regular list mode (full-width top mini-month + flat agenda),
+    /// TimeGrid/WeekAgenda proportions and eventBar roles, and Year weekday headers on regular width.
+    @Test func regularCalendarListModesAndYearGuards() throws {
+        struct ModeSpec {
+            var file: String
+            var anchor: String
+            var requiredTokens: [String]
+            var forbiddenTokens: [String]
+        }
+
+        func extractBlock(startingAt anchor: String, in source: String) -> String? {
+            guard let anchorRange = source.range(of: anchor) else { return nil }
+            guard let openBrace = source[anchorRange.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var idx = openBrace
+            while idx < source.endIndex {
+                let ch = source[idx]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            return String(source[anchorRange.lowerBound...idx])
+                        }
+                    }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in source: String, spec: ModeSpec) -> [String] {
+            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
+                return ["missing anchor '\(spec.anchor)'"]
+            }
+            var issues: [String] = []
+            for token in spec.requiredTokens where !block.contains(token) {
+                issues.append("missing \(token)")
+            }
+            for token in spec.forbiddenTokens where block.contains(token) {
+                issues.append("uses \(token)")
+            }
+            return issues
+        }
+
+        let listDispatchSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "@ViewBuilder var content: some View",
+            requiredTokens: ["padList"],
+            forbiddenTokens: ["geo.size.width >= 720", ".frame(width: 360)"]
+        )
+        let padListSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private var padList: some View",
+            requiredTokens: ["dateGrid", "Palette.separator", "ScrollView", "padAgenda"],
+            forbiddenTokens: ["HStack(", "cardAgenda", ".frame(width: 360)"]
+        )
+        let padAgendaSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private var padAgenda: some View",
+            requiredTokens: ["AgendaRow(", "flatPadStyle: true"],
+            forbiddenTokens: ["Palette.card", "RoundedRectangle(", ".card("]
+        )
+        let agendaPadRowSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
+            anchor: "private var padBody: some View",
+            requiredTokens: [
+                "Palette.flatRowDone",
+                "Palette.flatRowSecondary",
+                "Palette.flatRowTertiary",
+                "Palette.separatorSoft",
+                "frame(width: 3)",
+                "size: 18",
+            ],
+            forbiddenTokens: [".opacity(", "Platform.isMac", ".card(", "Palette.card"]
+        )
+        let agendaTextSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarAgenda.swift",
+            anchor: "enum AgendaText",
+            requiredTokens: [
+                "Palette.flatRowDone",
+                "Palette.flatRowOverdue",
+                "Palette.flatRowAccentText(",
+                "Palette.flatRowSecondary",
+            ],
+            forbiddenTokens: []
+        )
+        let dateGridSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarDateGrid.swift",
+            anchor: "var body: some View",
+            requiredTokens: [
+                "minHeight: 44",
+                "allowsHitTesting(progress > 0",
+                "accessibilityHidden(progress == 0",
+            ],
+            forbiddenTokens: ["let rowH: CGFloat = 50"]
+        )
+        let timeGridSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/TimeGrid.swift",
+            anchor: "struct TimeGrid: View",
+            requiredTokens: [
+                "var hourH: CGFloat { isRegular ? 52 : 56 }",
+                "DateText.range(s, separator: \"-\")",
+                "Palette.eventBarFill",
+                "Palette.eventBarText",
+                "Palette.eventBarSecondaryText",
+                "Palette.eventBarStripe",
+            ],
+            forbiddenTokens: ["isRegular ? 64", "Palette.listColor("]
+        )
+        let weekAgendaSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/WeekAgendaGrid.swift",
+            anchor: "struct WeekAgendaGrid: View",
+            requiredTokens: [
+                "let bottomPad: CGFloat = isRegular ? 12 : 170",
+                "Palette.eventBarFill",
+                "Palette.eventBarText",
+                "Palette.eventBarSecondaryText",
+                "Palette.eventBarStripe",
+            ],
+            forbiddenTokens: ["isRegular ? 96", "Palette.listColor("]
+        )
+        let yearGridSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarYear.swift",
+            anchor: "struct YearGrid: View",
+            requiredTokens: ["alignment: isRegular ? .top : .center"],
+            forbiddenTokens: ["Platform.isMac"]
+        )
+        let yearCellSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarYear.swift",
+            anchor: "struct YearMonthCell: View, Equatable",
+            requiredTokens: ["if isRegular"],
+            forbiddenTokens: ["Platform.isMac"]
+        )
+
+        // Independent single-mutation negative examples: each starts from a valid baseline
+        // and reverts one rule so every guard is proven non-hollow.
+        let goodListDispatch = "@ViewBuilder var content: some View { if isRegular { padList } else { stackedList } }"
+        #expect(violations(in: goodListDispatch, spec: listDispatchSpec).isEmpty)
+        #expect(!violations(in: "@ViewBuilder var content: some View { if geo.size.width >= 720 { padList } }", spec: listDispatchSpec).isEmpty)
+        #expect(!violations(in: "@ViewBuilder var content: some View { dateGrid.frame(width: 360); padList }", spec: listDispatchSpec).isEmpty)
+
+        let goodPadList = "private var padList: some View { VStack { dateGrid; Rectangle().fill(Palette.separator); ScrollView { padAgenda } } }"
+        #expect(violations(in: goodPadList, spec: padListSpec).isEmpty)
+        #expect(!violations(in: goodPadList.replacingOccurrences(of: "VStack {", with: "HStack(spacing: 20) {"), spec: padListSpec).isEmpty)
+        #expect(!violations(in: goodPadList.replacingOccurrences(of: "padAgenda", with: "cardAgenda"), spec: padListSpec).isEmpty)
+
+        let goodPadAgenda = "private var padAgenda: some View { VStack { AgendaRow(task: t, day: sel, flatPadStyle: true) } }"
+        #expect(violations(in: goodPadAgenda, spec: padAgendaSpec).isEmpty)
+        #expect(!violations(in: goodPadAgenda.replacingOccurrences(of: "VStack {", with: "VStack { }.background(Palette.card); VStack {"), spec: padAgendaSpec).isEmpty)
+        #expect(!violations(in: goodPadAgenda.replacingOccurrences(of: "flatPadStyle: true", with: "flatPadStyle: false"), spec: padAgendaSpec).isEmpty)
+
+        let goodAgendaPadRow = """
+        private var padBody: some View {
+            TaskCheckbox(done: isDone, priority: task.priority, size: 18)
+            Text(task.title).foregroundStyle(Palette.flatRowDone)
+            Text(task.content).foregroundStyle(Palette.flatRowSecondary)
+            Text(project.name).foregroundStyle(Palette.flatRowTertiary)
+            Rectangle().fill(Palette.separatorSoft)
+            Rectangle().frame(width: 3)
+        }
+        """
+        #expect(violations(in: goodAgendaPadRow, spec: agendaPadRowSpec).isEmpty)
+        #expect(!violations(in: goodAgendaPadRow.replacingOccurrences(of: "Rectangle().frame(width: 3)", with: "Rectangle().frame(width: 3).opacity(0.75)"), spec: agendaPadRowSpec).isEmpty)
+        #expect(!violations(in: goodAgendaPadRow.replacingOccurrences(of: "Palette.flatRowTertiary", with: "Palette.textTertiary"), spec: agendaPadRowSpec).isEmpty)
+
+        let goodAgendaText = """
+        enum AgendaText {
+            static func color() {
+                _ = Palette.flatRowDone
+                _ = Palette.flatRowOverdue
+                _ = Palette.flatRowAccentText(accent)
+                _ = Palette.flatRowSecondary
+            }
+        }
+        """
+        #expect(violations(in: goodAgendaText, spec: agendaTextSpec).isEmpty)
+        #expect(!violations(in: goodAgendaText.replacingOccurrences(of: "Palette.flatRowOverdue", with: "Palette.overdue"), spec: agendaTextSpec).isEmpty)
+
+        let goodDateGrid = """
+        var body: some View {
+            let rowH: CGFloat = isRegular ? 44 : 50
+            EmptyView()
+                .allowsHitTesting(progress > 0 || idx / 7 == selectedRow)
+                .accessibilityHidden(progress == 0 && idx / 7 != selectedRow)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        """
+        #expect(violations(in: goodDateGrid, spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "minHeight: 44", with: "minHeight: 22"), spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "let rowH: CGFloat = isRegular ? 44 : 50", with: "let rowH: CGFloat = 50"), spec: dateGridSpec).isEmpty)
+
+        let goodTimeGrid = """
+        struct TimeGrid: View {
+            var hourH: CGFloat { isRegular ? 52 : 56 }
+            var body: some View {
+                _ = DateText.range(s, separator: "-")
+                _ = Palette.eventBarFill(nil)
+                _ = Palette.eventBarText(nil)
+                _ = Palette.eventBarSecondaryText(nil)
+                _ = Palette.eventBarStripe(nil)
+            }
+        }
+        """
+        #expect(violations(in: goodTimeGrid, spec: timeGridSpec).isEmpty)
+        #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "isRegular ? 52 : 56", with: "isRegular ? 64 : 56"), spec: timeGridSpec).isEmpty)
+        #expect(!violations(in: goodTimeGrid.replacingOccurrences(of: "Palette.eventBarFill(nil)", with: "Palette.listColor(nil).opacity(0.3)"), spec: timeGridSpec).isEmpty)
+
+        let goodWeekAgenda = """
+        struct WeekAgendaGrid: View {
+            var body: some View {
+                let bottomPad: CGFloat = isRegular ? 12 : 170
+                _ = Palette.eventBarFill(nil)
+                _ = Palette.eventBarText(nil)
+                _ = Palette.eventBarSecondaryText(nil)
+                _ = Palette.eventBarStripe(nil)
+            }
+        }
+        """
+        #expect(violations(in: goodWeekAgenda, spec: weekAgendaSpec).isEmpty)
+        #expect(!violations(in: goodWeekAgenda.replacingOccurrences(of: "isRegular ? 12 : 170", with: "isRegular ? 96 : 170"), spec: weekAgendaSpec).isEmpty)
+        #expect(!violations(in: goodWeekAgenda.replacingOccurrences(of: "Palette.eventBarFill(nil)", with: "Palette.listColor(nil).opacity(0.16)"), spec: weekAgendaSpec).isEmpty)
+
+        let goodYearGrid = "struct YearGrid: View { var body: some View { let a = alignment: isRegular ? .top : .center } }"
+        #expect(violations(in: goodYearGrid, spec: yearGridSpec).isEmpty)
+        #expect(!violations(in: goodYearGrid.replacingOccurrences(of: "isRegular", with: "Platform.isMac"), spec: yearGridSpec).isEmpty)
+
+        let goodYearCell = "struct YearMonthCell: View, Equatable { var body: some View { if isRegular { EmptyView() } } }"
+        #expect(violations(in: goodYearCell, spec: yearCellSpec).isEmpty)
+        #expect(!violations(in: goodYearCell.replacingOccurrences(of: "if isRegular", with: "if Platform.isMac"), spec: yearCellSpec).isEmpty)
+
+        let specs = [
+            listDispatchSpec,
+            padListSpec,
+            padAgendaSpec,
+            agendaPadRowSpec,
+            agendaTextSpec,
+            dateGridSpec,
+            timeGridSpec,
+            weekAgendaSpec,
+            yearGridSpec,
+            yearCellSpec,
+        ]
+        var offenses: [String] = []
+        for spec in specs {
+            let source = try codeLines(spec.file)
+            let issues = violations(in: source, spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "Regular calendar list/modes/year guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
 }

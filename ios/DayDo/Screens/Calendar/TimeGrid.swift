@@ -61,7 +61,7 @@ struct TimeGrid: View {
         return ContinuousClock.now < until
     }
 
-    var hourH: CGFloat { Platform.isMac ? 52 : (isRegular ? 64 : 56) }
+    var hourH: CGFloat { isRegular ? 52 : 56 }
     var gutter: CGFloat { isRegular ? 52 : 40 }
 
     var body: some View {
@@ -94,6 +94,35 @@ struct TimeGrid: View {
                             .overlay(alignment: .leading) {
                                 Rectangle().fill(Palette.gridColumnLine).frame(width: 1)
                             }
+                            .accessibilityLabel(DateText.full(d))
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Palette.separator).frame(height: 1)
+                    }
+                } else if isRegular {
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: gutter)
+                        ForEach(days, id: \.self) { d in
+                            let isToday = d == today
+                            Button { tapDay(d) } label: {
+                                VStack(spacing: 2) {
+                                    Text(LocalDay.weekdaySymbols[d.weekday])
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(Palette.textSecondary)
+                                    Text("\(d.day)")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(isToday ? accent.onAccent : Palette.text)
+                                        .frame(width: 26, height: 26)
+                                        .background(Circle().fill(isToday ? accent.color : .clear))
+                                }
+                                .padding(.vertical, 4)
+                                .frame(width: colW)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.press(scale: 0.95, opacity: 0.88))
+                            .hoverEffect(.highlight)
                             .accessibilityLabel(DateText.full(d))
                         }
                     }
@@ -141,8 +170,8 @@ struct TimeGrid: View {
                             Text("全天")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Palette.textFaint)
-                                .padding(.trailing, Platform.isMac ? 8 : 0)
-                                .frame(width: gutter, alignment: Platform.isMac ? .trailing : .center)
+                                .padding(.trailing, isRegular ? 8 : 0)
+                                .frame(width: gutter, alignment: isRegular ? .trailing : .center)
                                 .padding(.top, 4)
                             ScrollView(.vertical, showsIndicators: totalLanes > maxVisibleLanes) {
                                 ZStack(alignment: .topLeading) {
@@ -164,8 +193,8 @@ struct TimeGrid: View {
                             Text("全天")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Palette.textFaint)
-                                .padding(.trailing, Platform.isMac ? 8 : 0)
-                                .frame(width: gutter, alignment: Platform.isMac ? .trailing : .center)
+                                .padding(.trailing, isRegular ? 8 : 0)
+                                .frame(width: gutter, alignment: isRegular ? .trailing : .center)
                                 .padding(.top, 4)
                             ForEach(Array(ad.filter { $0.lane < maxVisibleLanes }.enumerated()), id: \.offset) { _, item in
                                 allDayChip(item.task, width: colW * CGFloat(item.lastColumn - item.firstColumn + 1) - 3)
@@ -198,7 +227,7 @@ struct TimeGrid: View {
                             VStack(spacing: 0) {
                                 ForEach(0..<25, id: \.self) { h in
                                     HStack(alignment: .top, spacing: 0) {
-                                        if Platform.isMac {
+                                        if isRegular {
                                             Text(h == 24 ? "00:00" : String(format: "%02d:00", h))
                                                 .font(.system(size: 11))
                                                 .monospacedDigit()
@@ -314,7 +343,7 @@ struct TimeGrid: View {
             HStack(spacing: 0) {
                 Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 2)
                 Text(t.title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: isRegular && !Platform.isMac ? 12 : 11, weight: .medium))
                     .foregroundStyle(Palette.eventBarText(colorHex, completed: done))
                     .strikethrough(done)
                     .lineLimit(1)
@@ -381,14 +410,15 @@ struct TimeGrid: View {
         return HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
-                if Platform.isMac {
+                if isRegular {
                     let showRange = h >= 36 && schedule?.startMinute != nil
                     // Title only: a "[HH:MM]" prefix crowded out titles of side-by-side blocks and showed the wrong day on cross-midnight continuations.
                     Text(task.title)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: Platform.isMac ? 12 : 12.5, weight: .medium))
                         .foregroundStyle(titleColor)
                         .strikethrough(done)
-                        .lineLimit(1)
+                        .lineLimit(Platform.isMac ? 1 : (h >= 60 ? 2 : 1))
+                        .multilineTextAlignment(.leading)
                     if showRange, let s = schedule {
                         Text(DateText.range(s, separator: "-"))
                             .font(.system(size: 11, weight: .regular))
@@ -553,7 +583,8 @@ struct TimeGrid: View {
             let y = CGFloat(range.startMinute) / 60 * hourH
             let w = colW - 2
             let h = max(CGFloat(range.endMinute - range.startMinute) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
-            let timeText = DateText.hm(range.startMinute) + " – " + (range.endMinute >= 1440 ? "隔日 " : "") + DateText.hm(range.endMinute)
+            let rangeSep = isRegular ? "-" : " – "
+            let timeText = DateText.hm(range.startMinute) + rangeSep + (range.endMinute >= 1440 ? "隔日 " : "") + DateText.hm(range.endMinute)
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("新任務").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(accent.hex)).lineLimit(1)

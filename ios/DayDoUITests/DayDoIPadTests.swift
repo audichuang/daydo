@@ -935,6 +935,97 @@ final class DayDoIPadTests: XCTestCase {
         shot("ipad-portrait-calendar-month-dense")
     }
 
+    @MainActor
+    func testIPadCalendarListCollapseAndOtherModes() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        // Open Calendar (default mode on iPad is 清單: full-width mini-month + flat agenda below).
+        app.buttons["rail.calendar"].tap()
+        let modeButton = app.buttons["calendarMode"]
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(modeButton.label.contains("清單"), "Expected default list mode on iPad, got: \(modeButton.label)")
+
+        let windowWidth = app.windows.firstMatch.frame.width
+        let satHeader = app.staticTexts["六"].firstMatch
+        XCTAssertTrue(satHeader.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertGreaterThan(satHeader.frame.minX, windowWidth * 0.7, "Mini-month should span full width, not a 360pt side column")
+
+        let collapseBtn = app.buttons["calendarCollapseToggle"]
+        XCTAssertTrue(collapseBtn.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(collapseBtn.label, "收合成單週")
+        XCTAssertGreaterThanOrEqual(collapseBtn.frame.height, 43.5, "Collapse control should provide a 44pt hit area")
+
+        let agendaRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND NOT (label BEGINSWITH '完成：')")).firstMatch
+        XCTAssertTrue(agendaRow.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertGreaterThan(agendaRow.frame.minY, collapseBtn.frame.maxY - 2, "Agenda should sit below the mini-month, not side-by-side")
+        XCTAssertGreaterThan(agendaRow.frame.width, windowWidth * 0.7, "Flat agenda rows should span full width")
+        shot("ipad-landscape-calendar-list")
+
+        // Collapse mini-month to the selected week via the visible 44pt control.
+        let comps = Calendar.current.dateComponents([.month, .day], from: Date())
+        let farDay = comps.day! <= 14 ? 28 : 1
+        let farDayPrefix = "\(comps.month!) 月 \(farDay) 日"
+        let farDayCell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", farDayPrefix)).firstMatch
+        XCTAssertTrue(farDayCell.exists, "Expected day \(farDay) to be visible while month is expanded")
+
+        collapseBtn.tap()
+        XCTAssertTrue(app.buttons["展開整個月份"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(farDayCell.exists, "Hidden weeks must be removed from accessibility when collapsed to one week")
+        shot("ipad-landscape-calendar-list-collapsed")
+
+        // Portrait collapsed & expanded.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["展開整個月份"].waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-portrait-calendar-list-collapsed")
+
+        app.buttons["展開整個月份"].tap()
+        XCTAssertTrue(app.buttons["收合成單週"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(farDayCell.waitForExistence(timeout: 3), "Expanding month should restore hidden week days")
+        shot("ipad-portrait-calendar-list")
+
+        // Landscape other modes: week agenda, 3-day, day, year (time-of-day independent).
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Week time grid + week agenda 2x4.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["週"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["週"].tap()
+        let hhmmGutter = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ':00'")).firstMatch
+        XCTAssertTrue(hhmmGutter.waitForExistence(timeout: 4), "iPad TimeGrid should display HH:00 gutter labels")
+
+        let weekLayoutToggle = app.buttons["weekLayoutToggle"]
+        XCTAssertTrue(weekLayoutToggle.waitForExistence(timeout: 3), app.debugDescription)
+        weekLayoutToggle.tap()
+        XCTAssertTrue(app.otherElements["weekAgenda"].waitForExistence(timeout: 4), app.debugDescription)
+        shot("ipad-landscape-calendar-week-agenda")
+        weekLayoutToggle.tap()
+        XCTAssertTrue(hhmmGutter.waitForExistence(timeout: 4), app.debugDescription)
+
+        // 3-day.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["3日"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["3日"].tap()
+        XCTAssertTrue(hhmmGutter.waitForExistence(timeout: 4), app.debugDescription)
+        shot("ipad-landscape-calendar-3day")
+
+        // Day.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["日"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["日"].tap()
+        XCTAssertTrue(hhmmGutter.waitForExistence(timeout: 4), app.debugDescription)
+        shot("ipad-landscape-calendar-day")
+
+        // Year (4-column mini months with weekday headers on regular width).
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["年"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["年"].tap()
+        let janTitle = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 月'")).firstMatch
+        XCTAssertTrue(janTitle.waitForExistence(timeout: 4), app.debugDescription)
+        shot("ipad-landscape-calendar-year")
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch

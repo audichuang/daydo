@@ -24,7 +24,7 @@ struct WeekAgendaGrid: View {
         GeometryReader { geo in
             let hPad: CGFloat = isRegular ? 16 : 8
             let topPad: CGFloat = 4
-            let bottomPad: CGFloat = isRegular ? 96 : 170
+            let bottomPad: CGFloat = isRegular ? 12 : 170
             let gridW = max(0, geo.size.width - hPad * 2)
             let gridH = max(0, geo.size.height - topPad - bottomPad)
             let colW = max(0, (gridW - 1) / 2)

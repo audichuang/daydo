@@ -21,7 +21,7 @@ struct YearGrid: View {
             }
             return out
         }()
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: isRegular ? 20 : 14, alignment: Platform.isMac ? .top : .center), count: cols), spacing: isRegular ? 22 : 18) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: isRegular ? 20 : 14, alignment: isRegular ? .top : .center), count: cols), spacing: isRegular ? 22 : 18) {
             ForEach(1...12, id: \.self) { m in
                 YearMonthCell(
                     year: year,
@@ -78,7 +78,7 @@ struct YearMonthCell: View, Equatable {
             .accessibilityLabel(Text(verbatim: "\(year) 年 \(month) 月"))
 
             VStack(spacing: 2) {
-                if Platform.isMac {
+                if isRegular {
                     HStack(spacing: 0) {
                         ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { w in
                             Text(w).font(.system(size: 10)).foregroundStyle(Palette.textTertiary)

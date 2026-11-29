@@ -23,7 +23,7 @@ struct CalendarDateGrid: View {
 
     var body: some View {
         let rowCount = max(1, days.count / 7)
-        let rowH: CGFloat = 50
+        let rowH: CGFloat = isRegular ? 44 : 50
         let rowSpacing: CGFloat = 2
         let fullGridHeight = CGFloat(rowCount) * rowH + CGFloat(rowCount - 1) * rowSpacing
         let collapsedGridHeight = rowH
@@ -36,7 +36,19 @@ struct CalendarDateGrid: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(LocalDay.weekdaySymbols, id: \.self) { Text($0).txt(12).foregroundStyle(Palette.textTertiary).frame(maxWidth: .infinity) }
+                ForEach(LocalDay.weekdaySymbols, id: \.self) { symbol in
+                    if isRegular {
+                        Text(symbol)
+                            .txt(13, .medium)
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(symbol)
+                            .txt(12)
+                            .foregroundStyle(Palette.textTertiary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
             }
             .padding(.bottom, 6)
             ZStack(alignment: .top) {
@@ -48,6 +60,7 @@ struct CalendarDateGrid: View {
                             day: d,
                             isSelected: d == selected,
                             isToday: d == today,
+                            isRegular: isRegular,
                             dotColors: dayDotColors[d] ?? [],
                             reduceMotion: reduceMotion,
                             onTap: { onSelectDay(d) }
@@ -72,11 +85,27 @@ struct CalendarDateGrid: View {
                     drag.collapseY = 0
                 }
             } label: {
-                Capsule().fill(Palette.handle).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 22)
+                if isRegular {
+                    HStack(spacing: 4) {
+                        Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(collapsed ? "展開月份" : "收合單週")
+                            .txt(12, .medium)
+                    }
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(Capsule().fill(Palette.control))
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                } else {
+                    Capsule().fill(Palette.handle).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 22)
+                        .contentShape(Rectangle())
+                }
             }
             .buttonStyle(.press)
             .accessibilityLabel(collapsed ? "展開整個月份" : "收合成單週")
+            .accessibilityIdentifier("calendarCollapseToggle")
         }
         .padding(.top, 4)
         .gesture(
@@ -115,6 +144,7 @@ struct CalendarDayCell: View, Equatable {
     var day: LocalDay
     var isSelected: Bool
     var isToday: Bool
+    var isRegular: Bool = false
     var dotColors: [String]
     var reduceMotion: Bool
     var onTap: () -> Void
@@ -123,6 +153,7 @@ struct CalendarDayCell: View, Equatable {
         lhs.day == rhs.day
             && lhs.isSelected == rhs.isSelected
             && lhs.isToday == rhs.isToday
+            && lhs.isRegular == rhs.isRegular
             && lhs.dotColors == rhs.dotColors
             && lhs.reduceMotion == rhs.reduceMotion
     }
@@ -130,17 +161,33 @@ struct CalendarDayCell: View, Equatable {
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 3) {
-                Text("\(day.day)")
-                    .txt(17, isSelected || isToday ? .bold : .medium)
-                    .foregroundStyle(isSelected ? accent.onAccent : (isToday ? Palette.todayText(accent: accent) : Palette.textDay))
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(isSelected ? accent.color : (isToday ? Palette.todayFill(accent: accent) : .clear)))
+                if isRegular {
+                    let circleSize = CalendarMonthMetrics.padDateCircleSize
+                    Text("\(day.day)")
+                        .txt(16, isSelected || isToday ? .semibold : .medium)
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? accent.onAccent : (isToday ? accent.text : Palette.textDay))
+                        .frame(width: circleSize, height: circleSize)
+                        .background {
+                            if isSelected {
+                                Circle().fill(accent.color)
+                            } else if isToday {
+                                Circle().strokeBorder(accent.color, lineWidth: 1.5)
+                            }
+                        }
+                } else {
+                    Text("\(day.day)")
+                        .txt(17, isSelected || isToday ? .bold : .medium)
+                        .foregroundStyle(isSelected ? accent.onAccent : (isToday ? Palette.todayText(accent: accent) : Palette.textDay))
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(isSelected ? accent.color : (isToday ? Palette.todayFill(accent: accent) : .clear)))
+                }
                 HStack(spacing: 3) {
                     ForEach(dotColors, id: \.self) { c in Circle().fill(Palette.listColor(c)).frame(width: 4, height: 4) }
                 }
                 .frame(height: 4)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: isRegular ? 44 : 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.92, opacity: 0.85))

@@ -909,32 +909,7 @@ struct CalendarScreen: View {
             switch mode {
             case .list:
                 if isRegular {
-                    GeometryReader { geo in
-                        if geo.size.width >= 720 {
-                            HStack(alignment: .top, spacing: 20) {
-                                ScrollView {
-                                    dateGrid
-                                }
-                                .scrollIndicators(.hidden)
-                                .frame(width: 360)
-
-                                ScrollView {
-                                    Group {
-                                        if timelineStyle { timelineAgenda } else { cardAgenda }
-                                    }
-                                    .padding(.bottom, 32)
-                                }
-                                .scrollIndicators(.hidden)
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.top, 8)
-                        } else {
-                            ScrollView {
-                                stackedList.padding(.bottom, 32)
-                            }
-                            .scrollIndicators(.hidden)
-                        }
-                    }
+                    padList
                 } else {
                     ScrollView {
                         stackedList
@@ -1078,7 +1053,35 @@ struct CalendarScreen: View {
         }
     }
 
-    /// Date grid above the agenda: the phone, and iPad when too narrow for side-by-side.
+    /// iPad regular list mode: full-width collapsible mini-month over a hairline and an
+    /// independently scrolling flat agenda.
+    private var padList: some View {
+        let bottomPad: CGFloat = !model.isViewer(projectId: projectFilter) ? 96 : 24
+        return VStack(spacing: 0) {
+            dateGrid
+                .padding(.horizontal, 12)
+            Rectangle()
+                .fill(Palette.separator)
+                .frame(height: 1)
+            ScrollView {
+                Group {
+                    if timelineStyle {
+                        timelineAgenda
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                    } else {
+                        padAgenda
+                    }
+                }
+                .padding(.bottom, bottomPad)
+                .enclosingScrollsToTop(isActive)
+            }
+            .scrollPosition($listScrollPosition)
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    /// Date grid above the agenda (compact phone layout).
     private var stackedList: some View {
         VStack(spacing: 12) {
             dateGrid
@@ -1148,6 +1151,37 @@ struct CalendarScreen: View {
 
     private var agendaContext: CalAgendaContext {
         CalAgendaContext(day: sel, member: effectiveMemberFilter, project: projectFilter, completed: showCompleted)
+    }
+
+    /// Flat agenda for iPad regular list mode (no enclosing card).
+    private var padAgenda: some View {
+        let items = dayItems
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(dayTitle)
+                .txt(16, .bold)
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+            Group {
+                if items.isEmpty { emptyDay }
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, t in
+                    AgendaRow(
+                        task: t,
+                        day: sel,
+                        separator: index > 0,
+                        flatPadStyle: true,
+                        showOwnerAvatar: showOwnerAvatars,
+                        showProject: projectFilter == nil,
+                        onOpen: openCalendarTask
+                    )
+                    .transition(Motion.rowTransition(reduceMotion))
+                }
+            }
+            // Switching day/filter swaps the list instantly; only same-context reloads play row transitions.
+            .transaction(value: agendaContext) { $0.animation = nil }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var cardAgenda: some View {
