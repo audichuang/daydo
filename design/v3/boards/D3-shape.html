@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>DayDo D3 圓角與間距</title><style>:root{--bg:#0E0F10;--card:#18191B;--raised:#1F2123;--ctl:#232527;--sep:#26282A;--t1:#F1F3F2;--t2:#9BA3A0;--t3:#8A928F;--acc:#FF8A1E;--over:#FF7A70}
+.light{--bg:#F2F3F5;--card:#FFFFFF;--raised:#F4F5F7;--ctl:#ECEDEF;--sep:#E3E5E7;--t1:#111314;--t2:#4A524F;--t3:#68706D;--acc:#FF8A1E;--over:#D9383E}
+.lightold{--t2:#5F6764;--t3:#646C69}
+*{box-sizing:border-box}body{margin:0;background:#F5F4EF;font-family:-apple-system,"PingFang TC",sans-serif;color:#222;padding:40px}
+h1{font-size:30px;margin:0 0 6px}h2{font-size:20px;margin:28px 0 10px}p.lead{color:#555;margin:0 0 20px;font-size:15px}
+.board{background:#0B0C0D;color:#eee;border-radius:24px;padding:32px;margin-bottom:28px}.board h2{color:#fff;margin-top:0}.board p{color:#aaa;font-size:14px;line-height:1.6}
+.row{display:flex;gap:20px;flex-wrap:wrap}.col{flex:1;min-width:300px}
+.panel{background:var(--bg);color:var(--t1);border-radius:20px;padding:18px}
+.card{background:var(--card);border-radius:16px;padding:6px 14px}
+.task{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--sep)}.task:last-child{border:0}
+.cb{width:20px;height:20px;border-radius:6px;border:2px solid var(--t3);flex:none;margin-top:2px}
+.t17{font-size:17px}.t15{font-size:15px}.t14{font-size:14px}.t13{font-size:13px}.t12{font-size:12px}.t11{font-size:11px}
+.s2{color:var(--t2)}.s3{color:var(--t3)}.acc{color:var(--acc)}.meta{display:flex;justify-content:space-between;margin-top:3px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px 10px;border-bottom:1px solid #2a2c2e;text-align:left;vertical-align:top}th{color:#9BA3A0;font-weight:600}
+.tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}.bad{background:#5a1f1f;color:#ffb3ad}.good{background:#173d2b;color:#9fe0c4}
+.sw{display:inline-block;width:44px;height:44px;border-radius:10px;border:1px solid #333;vertical-align:middle;margin-right:8px}
+img.ref{width:100%;border-radius:16px;display:block}
+.group{background:var(--card);border-radius:16px}.gi{display:flex;gap:12px;align-items:center;padding:14px;border-bottom:1px solid var(--sep);font-size:17px}.gi:last-child{border:0}.gi .v{margin-left:auto;color:var(--t3);font-size:15px}
+.sec{font-size:13px;color:var(--t3);margin:14px 4px 6px}
+.chip{display:inline-block;padding:7px 14px;border-radius:999px;border:1px solid var(--sep);font-size:15px;margin:4px 6px 0 0}.chip.on{border-color:var(--acc);color:var(--acc);background:rgba(255,138,30,.18)}
+.rad{display:inline-flex;align-items:center;justify-content:center;width:90px;height:64px;background:#232527;color:#ddd;font-size:13px;margin:0 10px 10px 0}</style><body><h1>D3 · 圓角與間距</h1><p class="lead">圓角 12 種 → 6 種；間距以 4 為單位，頁邊 16、卡片內距 14。</p>
+<div class="board"><h2>圓角</h2>
+<span class="rad" style="border-radius:28px">sheet 28</span><span class="rad" style="border-radius:16px">card 16</span><span class="rad" style="border-radius:12px">inner 12</span><span class="rad" style="border-radius:8px">control 8</span><span class="rad" style="border-radius:4px">bar 4</span><span class="rad" style="border-radius:999px">capsule</span>
+<p>併入：10、14 → 12（內層卡、輸入框）｜18、20 → 16｜2、2.5、3 → 4（日曆長條、檔案徽章）｜Mac 工具列按鈕維持 6（MacCalChrome，桌面慣例）。</p>
+<h2>間距</h2><table><tr><th>用途</th><th>值</th></tr><tr><td>頁面左右邊距</td><td>16</td></tr><tr><td>卡片內距</td><td>14</td></tr><tr><td>卡片之間</td><td>12</td></tr><tr><td>列內元件間距</td><td>8／12</td></tr><tr><td>可點區域</td><td>≥ 44×44（Mac ≥ 28 高）</td></tr></table></div></body>
