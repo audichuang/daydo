@@ -222,8 +222,18 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(month6DenseData.monthLayout.weeks.count, 6)
 
         // Medium "月曆＋今天" busy (6 today items -> 4 rows + "+2") and empty today fixtures.
-        let busyMediumTodayData = denseCalData
+        // Three of today's items are completed so one completed row (sorted after active) is visible.
+        let busyMediumTodayData = WidgetCalendarData.build(
+            tasks: denseTasks.map { task in
+                var t = task
+                if ["d1", "d2", "d3"].contains(t.id) { t.status = 2 }
+                return t
+            },
+            projectsById: denseProjects,
+            today: denseToday
+        )
         XCTAssertGreaterThan(busyMediumTodayData.todayEvents.count, 4)
+        XCTAssertTrue(busyMediumTodayData.todayEvents.prefix(4).contains { $0.task.isCompleted })
         let emptyMediumTodayData = satCalData
         XCTAssertTrue(emptyMediumTodayData.todayEvents.isEmpty)
 
@@ -384,6 +394,12 @@ final class WidgetSnapshotTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrastRatio(fill, text, traits: lightTraits), 7.0, "Light title contrast for \(probe ?? "nil")")
             XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: darkTraits), 4.5, "Dark secondary contrast for \(probe ?? "nil")")
             XCTAssertGreaterThanOrEqual(contrastRatio(fill, secondary, traits: lightTraits), 4.5, "Light secondary contrast for \(probe ?? "nil")")
+
+            // 月曆＋今天 draws completed rows without a fill, straight on the widget background.
+            XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.eventBarText(probe, completed: true), traits: darkTraits), 4.5, "Dark completed text on widget background for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.eventBarText(probe, completed: true), traits: lightTraits), 4.5, "Light completed text on widget background for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.eventBarSecondaryText(probe, completed: true), traits: darkTraits), 4.5, "Dark completed time on widget background for \(probe ?? "nil")")
+            XCTAssertGreaterThanOrEqual(contrastRatio(WidgetPalette.background, WidgetPalette.eventBarSecondaryText(probe, completed: true), traits: lightTraits), 4.5, "Light completed time on widget background for \(probe ?? "nil")")
 
             let doneFill = WidgetPalette.eventBarFill(probe, completed: true)
             let doneText = WidgetPalette.eventBarText(probe, completed: true)

@@ -5,6 +5,9 @@ public enum WidgetDeepLink: Equatable, Sendable {
     case today
     case task(String)
     case calendar(LocalDay?)
+    /// Opens `day` in the calendar's day view (the widgets' "+N" overflow badges), whatever mode
+    /// the app was on; plain `calendar(day)` keeps the current mode.
+    case dayView(LocalDay)
 
     public var url: URL {
         switch self {
@@ -21,11 +24,13 @@ public enum WidgetDeepLink: Equatable, Sendable {
                 return URL(string: "daydo://calendar/\(day.description)")!
             }
             return URL(string: "daydo://calendar")!
+        case .dayView(let day):
+            return URL(string: "daydo://calendar/\(day.description)/day")!
         }
     }
 
     /// Parses widget deep links (`daydo://today`, `daydo://task/<id>`,
-    /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`). Invite links
+    /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`, `daydo://calendar/<yyyy-MM-dd>/day`). Invite links
     /// (`daydo://invite/<code>`) are intentionally ignored so
     /// `SyncEngine.parseInviteCode(from:)` handles them exclusively.
     public init?(url: URL) {
@@ -46,6 +51,8 @@ public enum WidgetDeepLink: Equatable, Sendable {
                 self = .calendar(nil)
             } else if segments.count == 1, let day = LocalDay(segments[0]) {
                 self = .calendar(day)
+            } else if segments.count == 2, segments[1] == "day", let day = LocalDay(segments[0]) {
+                self = .dayView(day)
             } else {
                 return nil
             }

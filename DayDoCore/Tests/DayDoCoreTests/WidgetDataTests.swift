@@ -67,12 +67,20 @@ extension FileBackedDatabaseTests {
         #expect(WidgetDeepLink(url: WidgetDeepLink.task("t-123").url) == .task("t-123"))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(nil).url) == .calendar(nil))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(day("2026-11-15")).url) == .calendar(day("2026-11-15")))
+        #expect(WidgetDeepLink(url: WidgetDeepLink.dayView(day("2026-11-15")).url) == .dayView(day("2026-11-15")))
+        #expect(WidgetDeepLink.dayView(day("2026-11-15")).url.absoluteString == "daydo://calendar/2026-11-15/day")
+        // URLs from widgets built before the day-view variant still open the plain calendar day.
+        #expect(WidgetDeepLink(url: URL(string: "daydo://calendar/2026-11-15")!) == .calendar(day("2026-11-15")))
+        #expect(WidgetDeepLink(url: URL(string: "daydo://calendar")!) == .calendar(nil))
+        #expect(WidgetDeepLink(url: URL(string: "daydo://calendar/2026-11-15/week")!) == nil)
+        #expect(WidgetDeepLink(url: URL(string: "daydo://calendar/2026-11-15/day/x")!) == nil)
 
         // Invite links must not parse as widget links, and widget links must not parse as invites.
         #expect(WidgetDeepLink(url: URL(string: "daydo://invite/abc123")!) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.today.url) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.task("t-123").url) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.calendar(day("2026-11-15")).url) == nil)
+        #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.dayView(day("2026-11-15")).url) == nil)
         #expect(SyncEngine.parseInviteCode(from: URL(string: "daydo://invite/abc123")!) == "abc123")
     }
 

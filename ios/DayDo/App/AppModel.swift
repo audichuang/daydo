@@ -170,6 +170,8 @@ final class AppModel {
     var pendingDetailTaskId: String?
     var pendingWidgetDeepLink: WidgetDeepLink?
     var calendarNavigationDay: LocalDay?
+    /// Set with every `calendarNavigationDay`: the "+N" deep link opens that day in the day view.
+    var calendarNavigationOpensDayView = false
     var calendarNavigationTrigger = 0
 
     enum CalendarCommandAction: Equatable {
@@ -1233,6 +1235,7 @@ final class AppModel {
         pendingDetailTaskId = nil
         pendingWidgetDeepLink = nil
         calendarNavigationDay = nil
+        calendarNavigationOpensDayView = false
         composing = nil
         editingProjectId = nil
         sharingProjectId = nil
@@ -1291,17 +1294,24 @@ final class AppModel {
         case .task(let id):
             openDetailFromNotification(id)
         case .calendar(let day):
-            drawerOpen = false
-            // iPad: drop an inspector left over from an earlier calendar visit so it can't cover the
-            // requested day; one open on screen right now may hold an unconfirmed draft and stays.
-            if !isMac && tab != .calendar {
-                calendarInspectorTaskId = nil
-            }
-            tab = .calendar
-            if let day {
-                calendarNavigationDay = day
-                calendarNavigationTrigger += 1
-            }
+            showCalendarFromWidget(day: day, dayView: false)
+        case .dayView(let day):
+            showCalendarFromWidget(day: day, dayView: true)
+        }
+    }
+
+    private func showCalendarFromWidget(day: LocalDay?, dayView: Bool) {
+        drawerOpen = false
+        // iPad: drop an inspector left over from an earlier calendar visit so it can't cover the
+        // requested day; one open on screen right now may hold an unconfirmed draft and stays.
+        if !isMac && tab != .calendar {
+            calendarInspectorTaskId = nil
+        }
+        tab = .calendar
+        if let day {
+            calendarNavigationDay = day
+            calendarNavigationOpensDayView = dayView
+            calendarNavigationTrigger += 1
         }
     }
 

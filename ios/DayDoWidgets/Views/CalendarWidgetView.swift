@@ -294,7 +294,7 @@ private struct WidgetCalendarWeekView: View {
 
                                 if let headerBadge {
                                     Spacer(minLength: 0)
-                                    Link(destination: WidgetDeepLink.calendar(day).url) {
+                                    Link(destination: WidgetDeepLink.dayView(day).url) {
                                         Text("+\(headerBadge.count)")
                                             .font(.system(size: metrics.overflowFontSize, weight: .semibold))
                                             .monospacedDigit()
@@ -350,7 +350,7 @@ private struct WidgetCalendarWeekView: View {
                         let inMonth = day.month == month.month
                         let badgeY = metrics.dayHeaderHeight + CGFloat(lane) * metrics.laneStep
 
-                        Link(destination: WidgetDeepLink.calendar(day).url) {
+                        Link(destination: WidgetDeepLink.dayView(day).url) {
                             Text("+\(badge.count)")
                                 .font(.system(size: metrics.overflowFontSize, weight: .semibold))
                                 .monospacedDigit()

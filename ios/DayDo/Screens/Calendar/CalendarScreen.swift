@@ -283,16 +283,18 @@ struct CalendarScreen: View {
 
     private func applyPendingCalendarDay() {
         guard let day = model.calendarNavigationDay else { return }
+        let next = viewport.landing(on: day, dayView: model.calendarNavigationOpensDayView, overview: Self.overviewMode)
         model.calendarNavigationDay = nil
+        model.calendarNavigationOpensDayView = false
         memberFilter = nil
         projectFilter = nil
-        selected = day
-        month = day.firstOfMonth
+        selected = next.selected
+        month = next.shownMonth
         // Direct jump without animation or haptic on deep-link navigation.
         shiftDir = 0
         pageSequence += 1
-        if mode == .year {
-            modeRaw = Self.overviewMode.rawValue
+        if next.mode != mode {
+            modeRaw = next.mode.rawValue
         }
     }
 

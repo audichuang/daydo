@@ -1691,10 +1691,11 @@ private let guards: [Guard] = [
         )
         let widgetDayDeepLinkSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
-            anchor: "private func applyWidgetDeepLink(",
+            anchor: "private func showCalendarFromWidget(",
             requiredTokens: [
                 "if !isMac && tab != .calendar",
                 "calendarInspectorTaskId = nil",
+                "calendarNavigationOpensDayView = dayView",
             ],
             forbiddenTokens: []
         )
@@ -1857,15 +1858,18 @@ private let guards: [Guard] = [
         #expect(!violations(in: "private var inspectorMetrics: PadInlineDetailLayout.Metrics { PadInlineDetailLayout.Metrics(canShowSideBySide: true, presentation: .sideBySide, detailWidth: 380, reservedTrailingWidth: 381) }", spec: inspectorMetricsSpec).isEmpty)
 
         let goodWidgetDeepLink = """
-        private func applyWidgetDeepLink(_ link: WidgetDeepLink) {
+        private func showCalendarFromWidget(day: LocalDay?, dayView: Bool) {
             if !isMac && tab != .calendar { calendarInspectorTaskId = nil }
+            calendarNavigationOpensDayView = dayView
         }
         """
         #expect(violations(in: goodWidgetDeepLink, spec: widgetDayDeepLinkSpec).isEmpty)
         // clearing unconditionally would drop the draft of an inspector the user is editing now
-        #expect(!violations(in: "private func applyWidgetDeepLink(_ link: WidgetDeepLink) { if !isMac { calendarInspectorTaskId = nil } }", spec: widgetDayDeepLinkSpec).isEmpty)
+        #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "if !isMac && tab != .calendar", with: "if !isMac"), spec: widgetDayDeepLinkSpec).isEmpty)
         // 5e: only drops clearing calendarInspectorTaskId on iPad widget day deep link
-        #expect(!violations(in: "private func applyWidgetDeepLink(_ link: WidgetDeepLink) { tab = .calendar }", spec: widgetDayDeepLinkSpec).isEmpty)
+        #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "if !isMac && tab != .calendar { calendarInspectorTaskId = nil }", with: "tab = .calendar"), spec: widgetDayDeepLinkSpec).isEmpty)
+        // a plain date link must reset the day-view intent, or a stale "+N" would leak into it
+        #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "calendarNavigationOpensDayView = dayView", with: "if dayView { calendarNavigationOpensDayView = true }"), spec: widgetDayDeepLinkSpec).isEmpty)
 
         let goodOpenCalModel = """
         func openCalendarTask(_ id: String) {
@@ -2048,6 +2052,16 @@ private let guards: [Guard] = [
             requiredTokens: ["viewport.switchingMode(to: targetMode)"],
             forbiddenTokens: []
         )
+        // Widget "+N" deep link must reach the day view: the pending day lands through Viewport.landing with the intent flag.
+        let deepLinkLandingSpec = ModeSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private func applyPendingCalendarDay(",
+            requiredTokens: [
+                "viewport.landing(on: day, dayView: model.calendarNavigationOpensDayView",
+                "modeRaw = next.mode.rawValue",
+            ],
+            forbiddenTokens: []
+        )
         let timeGridCacheCallSpec = ModeSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
             anchor: "@ViewBuilder var content: some View",
@@ -2213,6 +2227,10 @@ private let guards: [Guard] = [
         #expect(violations(in: goodModeSwitch, spec: modeSwitchSpec).isEmpty)
         #expect(!violations(in: "private func setMode(_ targetMode: CalMode) { modeRaw = targetMode.rawValue }", spec: modeSwitchSpec).isEmpty)
 
+        let goodDeepLinkLanding = "private func applyPendingCalendarDay() { let next = viewport.landing(on: day, dayView: model.calendarNavigationOpensDayView, overview: Self.overviewMode); if next.mode != mode { modeRaw = next.mode.rawValue } }"
+        #expect(violations(in: goodDeepLinkLanding, spec: deepLinkLandingSpec).isEmpty)
+        #expect(!violations(in: goodDeepLinkLanding.replacingOccurrences(of: "dayView: model.calendarNavigationOpensDayView", with: "dayView: false"), spec: deepLinkLandingSpec).isEmpty)
+
         let goodTimeGridCacheCall = """
         @ViewBuilder var content: some View {
             switch mode {
@@ -2343,6 +2361,7 @@ private let guards: [Guard] = [
             padListSpec,
             padAgendaSpec,
             modeSwitchSpec,
+            deepLinkLandingSpec,
             timeGridCacheCallSpec,
             agendaPadRowSpec,
             agendaTextSpec,
@@ -2445,6 +2464,7 @@ private let guards: [Guard] = [
             requiredTokens: [
                 "week.overflowBadges",
                 "WidgetDeepLink.calendar(day).url",
+                "WidgetDeepLink.dayView(day).url",
                 "WidgetPalette.eventBarFill(",
                 "WidgetPalette.eventBarText(",
                 "WidgetPalette.eventBarStripe(",
@@ -2463,27 +2483,55 @@ private let guards: [Guard] = [
                 "data.daysWithEvents",
                 "data.todayEvents",
                 "WidgetPalette.eventBarStripe(",
+                "WidgetPalette.eventBarText(hex, completed: done)",
                 "WidgetDeepLink.calendar(day).url",
+                "WidgetDeepLink.dayView(data.today).url",
                 "WidgetDeepLink.task(event.task.id).url",
             ],
             forbiddenTokens: [
                 "WidgetPalette.listColor(",
                 "WidgetPalette.tintedListText(",
+                // < 4.5:1 on the widget background; completed rows use the contrast-checked event-bar role
+                "WidgetPalette.doneText",
             ]
         )
         let monthAgendaRegistrationSpec = WidgetSpec(
             file: "ios/DayDoWidgets/DayDoWidgetsBundle.swift",
             anchor: "struct DayDoMonthAgendaWidget: Widget",
             requiredTokens: [
+                "let kind = \"DayDoMonthAgendaWidget\"",
                 "CalendarProvider()",
                 ".configurationDisplayName(\"月曆＋今天\")",
                 ".supportedFamilies([.systemMedium])",
             ],
             forbiddenTokens: [
+                "\"DayDoCalendarWidget\"",
                 ".systemSmall",
                 ".systemLarge",
                 ".systemExtraLarge",
             ]
+        )
+        // D2 = a: existing widgets keep their kind (a changed kind drops widgets already on the
+        // home screen) and the new widget stays registered in the bundle.
+        let existingKindSpecs = ["DayDoTodayWidget", "DayDoNextWidget", "DayDoCalendarWidget", "DayDoWeekWidget"].map { kind in
+            WidgetSpec(
+                file: "ios/DayDoWidgets/DayDoWidgetsBundle.swift",
+                anchor: "struct \(kind): Widget",
+                requiredTokens: ["let kind = \"\(kind)\""],
+                forbiddenTokens: []
+            )
+        }
+        let widgetBundleSpec = WidgetSpec(
+            file: "ios/DayDoWidgets/DayDoWidgetsBundle.swift",
+            anchor: "struct DayDoWidgetsBundle: WidgetBundle",
+            requiredTokens: [
+                "DayDoTodayWidget()",
+                "DayDoNextWidget()",
+                "DayDoCalendarWidget()",
+                "DayDoMonthAgendaWidget()",
+                "DayDoWeekWidget()",
+            ],
+            forbiddenTokens: []
         )
 
         // Independent single-mutation negative examples: each starts from a valid baseline
@@ -2504,6 +2552,7 @@ private let guards: [Guard] = [
         private struct WidgetCalendarWeekView: View {
             var body: some View {
                 _ = WidgetDeepLink.calendar(day).url
+                _ = WidgetDeepLink.dayView(day).url
                 _ = WidgetPalette.eventBarFill(hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
                 _ = WidgetPalette.eventBarStripe(hex, completed: done)
@@ -2517,6 +2566,8 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarText(hex, completed: done)", with: "WidgetPalette.tintedListText(hex)"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.calendar(day).url", with: "WidgetDeepLink.calendar(nil).url"), spec: monthWeekSpec).isEmpty)
+        // "+N" back on the plain date link keeps month view, where the hidden items still don't show
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: monthWeekSpec).isEmpty)
 
         let goodMonthAgenda = """
         struct MonthAgendaWidgetView: View {
@@ -2525,7 +2576,9 @@ private let guards: [Guard] = [
                 _ = data.daysWithEvents
                 _ = data.todayEvents
                 _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = WidgetPalette.eventBarText(hex, completed: done)
                 _ = WidgetDeepLink.calendar(day).url
+                _ = WidgetDeepLink.dayView(data.today).url
                 _ = WidgetDeepLink.task(event.task.id).url
             }
         }
@@ -2534,11 +2587,14 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "data.todayEvents", with: "[]"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.task(event.task.id).url", with: "WidgetDeepLink.today.url"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.dayView(data.today).url", with: "WidgetDeepLink.calendar(data.today).url"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetPalette.eventBarText(hex, completed: done)", with: "done ? WidgetPalette.doneText : WidgetPalette.text"), spec: monthAgendaViewSpec).isEmpty)
 
         let goodRegistration = """
         struct DayDoMonthAgendaWidget: Widget {
             var body: some WidgetConfiguration {
-                StaticConfiguration(kind: "DayDoMonthAgendaWidget", provider: CalendarProvider()) { _ in EmptyView() }
+                let kind = "DayDoMonthAgendaWidget"
+                StaticConfiguration(kind: kind, provider: CalendarProvider()) { _ in EmptyView() }
                     .configurationDisplayName("月曆＋今天")
                     .supportedFamilies([.systemMedium])
             }
@@ -2548,13 +2604,40 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodRegistration.replacingOccurrences(of: "[.systemMedium]", with: "[.systemMedium, .systemLarge]"), spec: monthAgendaRegistrationSpec).isEmpty)
         #expect(!violations(in: goodRegistration.replacingOccurrences(of: "CalendarProvider()", with: "TodayProvider()"), spec: monthAgendaRegistrationSpec).isEmpty)
         #expect(!violations(in: goodRegistration.replacingOccurrences(of: "\"月曆＋今天\"", with: "\"日曆\""), spec: monthAgendaRegistrationSpec).isEmpty)
+        // D2: reusing the calendar widget's kind would replace the 日曆 widget already on the home screen
+        #expect(!violations(in: goodRegistration.replacingOccurrences(of: "let kind = \"DayDoMonthAgendaWidget\"", with: "let kind = \"DayDoCalendarWidget\""), spec: monthAgendaRegistrationSpec).isEmpty)
+
+        let goodWeekKind = """
+        struct DayDoWeekWidget: Widget {
+            let kind = "DayDoWeekWidget"
+            var body: some WidgetConfiguration { EmptyConfiguration() }
+        }
+        """
+        let weekKindSpec = try #require(existingKindSpecs.first { $0.anchor == "struct DayDoWeekWidget: Widget" })
+        #expect(violations(in: goodWeekKind, spec: weekKindSpec).isEmpty)
+        #expect(!violations(in: goodWeekKind.replacingOccurrences(of: "let kind = \"DayDoWeekWidget\"", with: "let kind = \"DayDoWeekWidgetV2\""), spec: weekKindSpec).isEmpty)
+
+        let goodBundle = """
+        struct DayDoWidgetsBundle: WidgetBundle {
+            var body: some Widget {
+                DayDoTodayWidget()
+                DayDoNextWidget()
+                DayDoCalendarWidget()
+                DayDoMonthAgendaWidget()
+                DayDoWeekWidget()
+            }
+        }
+        """
+        #expect(violations(in: goodBundle, spec: widgetBundleSpec).isEmpty)
+        #expect(!violations(in: goodBundle.replacingOccurrences(of: "DayDoMonthAgendaWidget()\n", with: ""), spec: widgetBundleSpec).isEmpty)
 
         let specs = [
             monthGridSpec,
             monthWeekSpec,
             monthAgendaViewSpec,
             monthAgendaRegistrationSpec,
-        ]
+            widgetBundleSpec,
+        ] + existingKindSpecs
         var offenses: [String] = []
         for spec in specs {
             let source = try codeLines(spec.file)

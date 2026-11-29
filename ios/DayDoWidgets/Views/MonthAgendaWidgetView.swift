@@ -209,7 +209,7 @@ struct MonthAgendaWidgetView: View {
                         if isLast && extra > 0 {
                             HStack(spacing: 4) {
                                 agendaRow(event, metrics: metrics)
-                                Link(destination: WidgetDeepLink.calendar(data.today).url) {
+                                Link(destination: WidgetDeepLink.dayView(data.today).url) {
                                     Text("+\(extra)")
                                         .font(.system(size: metrics.overflowFontSize, weight: .semibold))
                                         .monospacedDigit()
@@ -244,14 +244,14 @@ struct MonthAgendaWidgetView: View {
                 Text(event.timeText ?? "全天")
                     .font(.system(size: metrics.timeFontSize, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(done ? WidgetPalette.doneText : WidgetPalette.textSecondary)
+                    .foregroundStyle(done ? WidgetPalette.eventBarSecondaryText(hex, completed: true) : WidgetPalette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
                     .layoutPriority(1)
 
                 Text(event.task.title)
                     .font(.system(size: metrics.titleFontSize, weight: .medium))
-                    .foregroundStyle(done ? WidgetPalette.doneText : WidgetPalette.text)
+                    .foregroundStyle(WidgetPalette.eventBarText(hex, completed: done))
                     .strikethrough(done)
                     .lineLimit(1)
 
