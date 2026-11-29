@@ -201,14 +201,16 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(modeButton.waitForExistence(timeout: 3))
         shot("ipad-portrait-calendar-week")
 
-        // 月 fills the screen like TickTick: the full-height grid labels columns 週一…, the phone month does not.
+        // 月 fills the screen like TickTick: centered single-char weekdays (日 一 二 …) and visible 今天 button.
         modeButton.tap()
         XCTAssertTrue(app.buttons["月"].waitForExistence(timeout: 3))
         app.buttons["月"].tap()
-        XCTAssertTrue(app.staticTexts["週一"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["週一"].exists, "iPad month must use single-char weekday headers, not Mac 週一")
+        XCTAssertTrue(app.buttons["calendarToday"].exists, "iPad calendar header must show a visible 今天 button")
         shot("ipad-portrait-calendar-month")
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.staticTexts["週一"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3))
         shot("ipad-landscape-calendar-month")
         XCUIDevice.shared.orientation = .portrait
 
@@ -826,6 +828,111 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(persistedTitle.contains("[關前]"), "Expected closing with × to auto-save title edit, got: \(persistedTitle)")
         XCTAssertTrue(persistedContent.contains("[草稿描述]"), "Expected saved description to keep initial draft, got: \(persistedContent)")
         XCTAssertTrue(persistedContent.contains("[描述2]"), "Expected closing with × to auto-save description edit, got: \(persistedContent)")
+    }
+
+    @MainActor
+    func testIPadMonthCalendarLayoutSelectionInspectorAndDenseOverflow() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        XCTAssertTrue(app.buttons["完成：去全聯買菜"].waitForExistence(timeout: 5), app.debugDescription)
+
+        // Add 4 extra tasks on today (already has 6 demo tasks) so today is guaranteed
+        // to show many bars + "+N" regardless of 5-week vs 6-week month or screen height.
+        app.typeKey("n", modifierFlags: .command)
+        let composer = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 3), app.debugDescription)
+        for idx in 1...4 {
+            composer.tap()
+            composer.typeText("月曆密集測試 \(idx)")
+            app.buttons["新增"].tap()
+        }
+        app.typeKey(.escape, modifierFlags: [])
+        _ = composer.waitForNonExistence(timeout: 2)
+        if composer.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).tap()
+            XCTAssertTrue(composer.waitForNonExistence(timeout: 3))
+        }
+
+        // Switch to Calendar -> 月 mode.
+        app.buttons["rail.calendar"].tap()
+        let modeButton = app.buttons["calendarMode"]
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 3), app.debugDescription)
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["月"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["月"].tap()
+
+        // Verify iPad month header & single-char centered weekday headers.
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["週一"].exists, "iPad month must not use Mac weekday labels")
+        let todayBtn = app.buttons["calendarToday"]
+        XCTAssertTrue(todayBtn.exists, "iPad calendar header must show a visible 今天 button")
+        XCTAssertTrue(app.buttons["calendarFilterToggle"].exists)
+        XCTAssertTrue(app.buttons["calendarTitle"].exists)
+
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        let year = comps.year!
+        let month = comps.month!
+        let todayDay = comps.day!
+        let todayStr = String(format: "%04d-%02d-%02d", year, month, todayDay)
+        let otherDay = todayDay == 15 ? 14 : 15
+        let otherDayStr = String(format: "%04d-%02d-%02d", year, month, otherDay)
+
+        // Dense day shows many bars plus inline "+N" overflow pill.
+        let overflowBtn = app.buttons["monthOverflow.\(todayStr)"]
+        XCTAssertTrue(overflowBtn.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(overflowBtn.label.contains("還有"), "Overflow pill should announce hidden count: \(overflowBtn.label)")
+        shot("ipad-landscape-calendar-month-dense")
+
+        // Tapping another day selects it in place and stays in Month view.
+        let otherCell = app.buttons["monthDay.\(otherDayStr)"]
+        XCTAssertTrue(otherCell.waitForExistence(timeout: 3), app.debugDescription)
+        otherCell.tap()
+        XCTAssertTrue(app.staticTexts["一"].exists, "Tapping a day cell must stay in Month view")
+        XCTAssertTrue(modeButton.label.contains("月"), "Expected Month mode after tapping day, got: \(modeButton.label)")
+        XCTAssertTrue(otherCell.isSelected, "Tapped day cell should become selected")
+        shot("ipad-landscape-calendar-month-selected")
+
+        // Tapping 今天 moves selection back to today while staying in Month view.
+        todayBtn.tap()
+        let todayCell = app.buttons["monthDay.\(todayStr)"]
+        XCTAssertTrue(todayCell.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(todayCell.isSelected, "Tapping 今天 should re-select today")
+        XCTAssertTrue(modeButton.label.contains("月"))
+
+        // Tapping an event bar opens it in the right-side inline inspector while Month stays visible.
+        // 花蓮小旅行 is multi-day so LanePacker always places it in lane 0 regardless of single-day density.
+        let eventBar = app.buttons.matching(NSPredicate(format: "label CONTAINS '花蓮小旅行'")).firstMatch
+        XCTAssertTrue(eventBar.waitForExistence(timeout: 3), app.debugDescription)
+        eventBar.tap()
+        let titleField = app.descendants(matching: .any)["taskTitleField"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Calendar event on iPad regular must open inline inspector, not form sheet")
+        let closeBtn = app.buttons["taskDetailClose"]
+        XCTAssertTrue(closeBtn.exists, "Inline calendar inspector must expose a visible close button")
+        let windowWidth = app.windows.firstMatch.frame.width
+        XCTAssertGreaterThan(titleField.frame.minX, windowWidth * 0.4, "Inspector should open on the right side")
+        XCTAssertTrue(app.staticTexts["一"].exists, "Month grid must remain visible beside the inspector")
+        shot("ipad-landscape-calendar-month-inspector")
+
+        closeBtn.tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing inspector should dismiss detail pane")
+        XCTAssertTrue(app.staticTexts["一"].exists)
+
+        // Tapping "+N" opens Day view with a clear way back to Month view.
+        XCTAssertTrue(overflowBtn.waitForExistence(timeout: 3), app.debugDescription)
+        overflowBtn.tap()
+        let backToMonth = app.buttons["calendarBackToMonth"]
+        XCTAssertTrue(backToMonth.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(modeButton.label.contains("日"), "Tapping +N should open Day view, got: \(modeButton.label)")
+        backToMonth.tap()
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(modeButton.label.contains("月"), "Back button should return to Month view")
+
+        // Portrait dense month check.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-portrait-calendar-month-dense")
     }
 
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {

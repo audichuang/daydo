@@ -39,11 +39,14 @@ struct CalendarScreen: View {
     @AppStorage("macCalendarSidebar") private var showMacSidebar = true
     /// Shared with the tasks tab's detail pane so both open at the width the user chose.
     @AppStorage("macDetailWidth") private var macDetailWidth: Double = 420
-    @State private var macWidth: CGFloat = 1400
-    /// In a narrow window the sidebar steps aside while the detail pane is open, so the
+    @State private var canvasWidth: CGFloat = 1400
+    @State private var showPadFilterPopover = false
+    /// When iPad enters Day view from Month "+N", remember `.month` so the header offers a back button.
+    @State private var returnModeFromDay: CalMode?
+    /// In a narrow Mac window the sidebar steps aside while the detail pane is open, so the
     /// grid keeps a readable width.
     private var macSidebarVisible: Bool {
-        showMacSidebar && (macWidth >= 1100 || model.calendarInspectorTaskId == nil)
+        showMacSidebar && (canvasWidth >= 1100 || model.inlineCalendarTaskId == nil)
     }
 
     private var tasks: [TodoTask] { query.value }
@@ -74,8 +77,24 @@ struct CalendarScreen: View {
         model.filterMembers.count > 1 && effectiveMemberFilter == nil
     }
 
+    private var inspectorMetrics: CalendarInspectorLayout.Metrics {
+        guard isRegular, model.inlineCalendarTaskId != nil else {
+            return CalendarInspectorLayout.Metrics(presentation: .none, inspectorWidth: 0, reservedTrailingWidth: 0)
+        }
+        if Platform.isMac {
+            let width = min(CGFloat(macDetailWidth), max(300, canvasWidth * 0.34))
+            return CalendarInspectorLayout.Metrics(
+                presentation: .sideBySide,
+                inspectorWidth: width,
+                reservedTrailingWidth: width + CalendarInspectorLayout.dividerWidth
+            )
+        }
+        return CalendarInspectorLayout.resolve(availableWidth: canvasWidth, hasSelection: true)
+    }
+
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        let inspector = inspectorMetrics
+        ZStack(alignment: .trailing) {
             if isRegular {
                 Palette.background.ignoresSafeArea()
             }
@@ -102,53 +121,76 @@ struct CalendarScreen: View {
                     )
                     Rectangle().fill(Palette.separator).frame(width: 1).ignoresSafeArea()
                 }
-                VStack(spacing: 0) {
-                    if Platform.isMac {
-                        macHeader
-                    } else if !isRegular {
-                        header
+                ZStack(alignment: .bottomTrailing) {
+                    VStack(spacing: 0) {
+                        if Platform.isMac {
+                            macHeader
+                        } else if isRegular {
+                            padHeader
+                        } else {
+                            header
+                        }
+                        // The Mac sidebar already shows the chosen list; no duplicate chip.
+                        if model.filterMembers.count > 1 || (projectFilter != nil && !(Platform.isMac && macSidebarVisible)) {
+                            filters.padding(.horizontal, 16).padding(.top, isRegular && !Platform.isMac ? 4 : 0).padding(.bottom, 6)
+                        }
+                        content
                     }
-                    // The Mac sidebar already shows the chosen list; no duplicate chip.
-                    if model.filterMembers.count > 1 || (projectFilter != nil && !(Platform.isMac && macSidebarVisible)) {
-                        filters.padding(.horizontal, 16).padding(.top, isRegular && !Platform.isMac ? 8 : 0).padding(.bottom, 6)
+                    if !Platform.isMac && !model.isViewer(projectId: projectFilter) {
+                        if isRegular {
+                            VStack {
+                                Spacer(minLength: 0)
+                                HStack {
+                                    Spacer(minLength: 0)
+                                    ComposeFAB { compose(day: sel, minute: nil) }
+                                }
+                            }
+                            .ignoresSafeArea(.keyboard)
+                        } else {
+                            ComposeFAB { compose(day: sel, minute: nil) }
+                        }
                     }
-                    content
                 }
-                if Platform.isMac, let id = model.calendarInspectorTaskId {
-                    // Desktop calendar: clicking an event edits it in a side pane, not a
-                    // view-only card that then opens a sheet.
-                    Rectangle().fill(Palette.separator).frame(width: 1).ignoresSafeArea()
-                    TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {
+            }
+            .padding(.trailing, inspector.reservedTrailingWidth)
+            .allowsHitTesting(inspector.presentation != .fullWidth)
+            .accessibilityHidden(inspector.presentation == .fullWidth)
+
+            if isRegular, let id = model.inlineCalendarTaskId {
+                // Regular-width calendar (Mac and iPad): clicking an event edits it in a right-side
+                // inline pane so the calendar stays visible, using AppModel's single-editor guard.
+                TaskDetailContent(
+                    taskId: id,
+                    isInline: true,
+                    showCloseButton: true,
+                    showBackButton: inspector.presentation == .fullWidth
+                ) {
+                    withAnimation(Motion.layout(reduceMotion)) {
                         model.calendarInspectorTaskId = nil
                     }
-                    .id(id)
-                    .frame(width: min(CGFloat(macDetailWidth), max(300, macWidth * 0.34)))
                 }
-            }
-            if !Platform.isMac && !model.isViewer(projectId: projectFilter) {
-                ComposeFAB { compose(day: sel, minute: nil) }
+                .id(id)
+                .frame(width: inspector.inspectorWidth)
+                .frame(maxHeight: .infinity)
+                .padding(.leading, inspector.presentation == .sideBySide ? CalendarInspectorLayout.dividerWidth : 0)
+                .overlay(alignment: .leading) {
+                    if inspector.presentation == .sideBySide {
+                        Rectangle()
+                            .fill(Palette.separator)
+                            .frame(width: CalendarInspectorLayout.dividerWidth)
+                            .ignoresSafeArea()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
         .sensoryFeedback(.selection, trigger: dateSelectionHaptic)
         .sensoryFeedback(.selection, trigger: modeRaw)
         .sensoryFeedback(.impact(weight: .light), trigger: pageShiftHaptic)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(Platform.isMac ? .hidden : .automatic, for: .navigationBar)
-        .toolbar {
-            if isRegular && !Platform.isMac {
-                ToolbarItem(placement: .topBarLeading) {
-                    modeMenuButton(useGlass: false)
-                }
-                ToolbarItem(placement: .principal) {
-                    titleButton
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    trailingActions
-                }
-            }
-        }
+        .toolbar(isRegular ? .hidden : .automatic, for: .navigationBar)
         .task(id: activeReload) {
             await load(for: activeReload)
         }
@@ -201,6 +243,7 @@ struct CalendarScreen: View {
         if month != nil { month = nil }
         if memberFilter != nil { memberFilter = nil }
         if projectFilter != nil { projectFilter = nil }
+        if returnModeFromDay != nil { returnModeFromDay = nil }
         if shiftDir != 0 { shiftDir = 0 }
         switch mode {
         case .list:
@@ -293,9 +336,236 @@ struct CalendarScreen: View {
         .padding(.bottom, 8)
     }
 
+    /// iPad regular width top bar: filter toggle + month title left; visible 今天 button,
+    /// mode picker, and more menu right in one 50pt bar.
+    private var padHeader: some View {
+        let hasFilter = projectFilter != nil || effectiveMemberFilter != nil
+        return HStack(spacing: 8) {
+            if mode == .day && returnModeFromDay == .month {
+                Button {
+                    withAnimation(Motion.toggle(reduceMotion)) {
+                        returnModeFromDay = nil
+                        modeRaw = CalMode.month.rawValue
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("月")
+                            .txt(16, .medium)
+                    }
+                    .foregroundStyle(accent.text)
+                    .padding(.horizontal, 10)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("返回月檢視")
+                .accessibilityIdentifier("calendarBackToMonth")
+            }
+
+            Button { showPadFilterPopover.toggle() } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(hasFilter ? accent.text : Palette.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .hoverEffect(.highlight)
+            .accessibilityLabel("日曆篩選")
+            .accessibilityIdentifier("calendarFilterToggle")
+            .popover(isPresented: $showPadFilterPopover, arrowEdge: .top) {
+                padFilterPopover
+            }
+
+            Button { goToday() } label: {
+                Text(title)
+                    .txt(20, .semibold)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .hoverEffect(.highlight)
+            .accessibilityLabel(title + "，點兩下回到今天")
+            .accessibilityIdentifier("calendarTitle")
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Button { goToday() } label: {
+                    Text("今天")
+                        .txt(16, .medium)
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Capsule().fill(Palette.control))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("回到今天")
+                .accessibilityIdentifier("calendarToday")
+
+                padModeMenuButton
+
+                trailingActions
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .frame(minHeight: 50)
+    }
+
+    private var padFilterPopover: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("清單篩選")
+                    .txt(13, .semibold)
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+
+                padFilterRow(
+                    title: "全部清單",
+                    isSelected: projectFilter == nil,
+                    leading: {
+                        Image(systemName: "tray.full")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(width: 18)
+                    }
+                ) {
+                    projectFilter = nil
+                    showPadFilterPopover = false
+                }
+
+                ForEach(model.projects) { p in
+                    padFilterRow(
+                        title: p.name,
+                        isSelected: projectFilter == p.id,
+                        leading: {
+                            ListDot(color: p.color, size: 10).frame(width: 18)
+                        }
+                    ) {
+                        projectFilter = p.id
+                        showPadFilterPopover = false
+                    }
+                }
+
+                if model.filterMembers.count > 1 {
+                    Rectangle()
+                        .fill(Palette.separatorSoft)
+                        .frame(height: 1)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+
+                    Text("成員篩選")
+                        .txt(13, .semibold)
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 4)
+
+                    padFilterRow(
+                        title: "全部成員",
+                        isSelected: effectiveMemberFilter == nil,
+                        leading: {
+                            Image(systemName: "person.2")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(width: 18)
+                        }
+                    ) {
+                        memberFilter = nil
+                        showPadFilterPopover = false
+                    }
+
+                    ForEach(model.filterMembers) { member in
+                        padFilterRow(
+                            title: member.isMe ? "\(member.name)（你）" : member.name,
+                            isSelected: effectiveMemberFilter == member.id,
+                            leading: {
+                                OwnerAvatarBadge(member: member, size: 18)
+                            }
+                        ) {
+                            memberFilter = member.id
+                            showPadFilterPopover = false
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
+        }
+        .frame(width: 260)
+        .frame(maxHeight: 420)
+        .background(Palette.card)
+    }
+
+    private func padFilterRow<Leading: View>(
+        title: String,
+        isSelected: Bool,
+        @ViewBuilder leading: () -> Leading,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                leading()
+                Text(title)
+                    .txt(15, isSelected ? .semibold : .regular)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent.text)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? accent.soft : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var padModeMenuButton: some View {
+        let label = HStack(spacing: 6) {
+            Image(systemName: mode.icon).font(.system(size: 17, weight: .medium))
+            Text(mode.label).txt(15, .medium)
+        }
+        .foregroundStyle(Palette.text)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .contentShape(Rectangle())
+        if isActive {
+            Menu {
+                modeMenuItems(showShortcuts: false)
+            } label: {
+                label
+            }
+            .hoverEffect(.highlight)
+            .accessibilityLabel("切換檢視：目前\(mode.label)")
+            .accessibilityIdentifier("calendarMode")
+        } else {
+            label.accessibilityHidden(true)
+        }
+    }
+
     var header: some View {
         HStack {
-            modeMenuButton(useGlass: true)
+            modeMenuButton
             Spacer()
             titleButton
             Spacer()
@@ -324,22 +594,12 @@ struct CalendarScreen: View {
     }
 
     @ViewBuilder
-    private func modeMenuButton(useGlass: Bool) -> some View {
-        let iconLabel = Group {
-            if useGlass {
-                Image(systemName: mode.icon).font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.text)
-                    .frame(width: 44, height: 44)
-                    .glassEffect(.regular.interactive(), in: .circle)
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: mode.icon).font(.system(size: 16, weight: .medium))
-                    Text(mode.label).txt(14, .semibold)
-                }
-                .foregroundStyle(Palette.text)
-                .padding(.horizontal, 10)
-                .frame(height: 36)
-            }
-        }
+    private var modeMenuButton: some View {
+        let iconLabel = Image(systemName: mode.icon)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(Palette.text)
+            .frame(width: 44, height: 44)
+            .glassEffect(.regular.interactive(), in: .circle)
         if isActive {
             Menu {
                 modeMenuItems(showShortcuts: false)
@@ -521,6 +781,22 @@ struct CalendarScreen: View {
         }
     }
 
+    private func openDayFromMonth(_ d: LocalDay) {
+        returnModeFromDay = .month
+        openDayView(d)
+    }
+
+    private func selectMonthDay(_ d: LocalDay) {
+        let monthChanged = d.month != shownMonth.month
+        let dir = monthChanged ? (d > shownMonth ? 1 : -1) : 0
+        shiftPage(direction: dir, bumpPage: monthChanged) {
+            selected = d
+            if monthChanged {
+                month = d.firstOfMonth
+            }
+        }
+    }
+
     func goToday() {
         shiftPage(direction: 0) {
             selected = model.today
@@ -548,11 +824,7 @@ struct CalendarScreen: View {
     }
 
     private func openCalendarTask(_ id: String) {
-        if Platform.isMac {
-            model.calendarInspectorTaskId = id
-        } else {
-            model.openTask(id)
-        }
+        model.openTask(id)
     }
 
     private func moveTask(_ task: TodoTask, to draft: DateDraft) {
@@ -679,9 +951,10 @@ struct CalendarScreen: View {
             case .month:
                 // iPad and Mac (always regular) fill the screen with a TickTick-style grid; the phone keeps the scrolling month.
                 if isRegular {
+                    let monthStyle: MonthGridStyle = Platform.isMac ? .mac : .pad
                     GeometryReader { geo in
                         ZStack {
-                            fullHeightEventMonth(availableHeight: geo.size.height)
+                            fullHeightEventMonth(availableHeight: geo.size.height, style: monthStyle)
                                 .id("month-\(pageSequence)")
                                 .transition(pageTransition)
                         }
@@ -689,8 +962,8 @@ struct CalendarScreen: View {
                         .modifier(HorizontalDragOffsetModifier(drag: drag, reduceMotion: reduceMotion))
                         .clipped()
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    .padding(.horizontal, monthStyle == .pad ? 4 : 12)
+                    .padding(.bottom, monthStyle == .pad ? 4 : 10)
                     .gesture(horizontalOnlySwipe)
                 } else {
                     ScrollView {
@@ -777,6 +1050,9 @@ struct CalendarScreen: View {
             drag.horizontalOffset = 0
             drag.collapseY = 0
             shiftDir = 0
+            if mode != .day {
+                returnModeFromDay = nil
+            }
             pageSequence += 1
         }
         .onDisappear {
@@ -894,8 +1170,6 @@ struct CalendarScreen: View {
 
     // MARK: 月 — event bars
 
-    private static let macMonthWeekdayHeaderHeight: CGFloat = 26
-
     var eventMonth: some View {
         let weeks = cache.monthWeeks(
             tasksVersion: tasksVersion,
@@ -923,11 +1197,13 @@ struct CalendarScreen: View {
         }
     }
 
-    private func fullHeightEventMonth(availableHeight: CGFloat) -> some View {
+    private func fullHeightEventMonth(availableHeight: CGFloat, style: MonthGridStyle) -> some View {
         let weekCount = max(1, cache.gridDays(for: shownMonth).count / 7)
-        let gridHeight = max(0, availableHeight - Self.macMonthWeekdayHeaderHeight)
+        let weekdayHeaderHeight = CalendarMonthMetrics.weekdayHeaderHeight(for: style)
+        let gridHeight = max(0, availableHeight - weekdayHeaderHeight)
         let cellHeight = gridHeight / CGFloat(weekCount)
-        let maxLanes = CalendarMonthMetrics.macMonthMaxLanes(forCellHeight: cellHeight)
+        let maxLanes = CalendarMonthMetrics.maxLanes(forCellHeight: cellHeight, style: style)
+        let canCreate = !model.isViewer(projectId: projectFilter)
         let weeks = cache.monthWeeks(
             tasksVersion: tasksVersion,
             projectFilter: projectFilter,
@@ -938,35 +1214,55 @@ struct CalendarScreen: View {
         )
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(LocalDay.weekdaySymbols, id: \.self) {
-                    Text("週\($0)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Palette.textTertiary)
-                        .padding(.leading, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(LocalDay.weekdaySymbols, id: \.self) { sym in
+                    if style == .pad {
+                        Text(sym)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text("週\(sym)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                            .padding(.leading, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
-            .frame(height: Self.macMonthWeekdayHeaderHeight)
+            .frame(height: weekdayHeaderHeight)
 
             VStack(spacing: 0) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, w in
-                    WeekRow(week: w, month: shownMonth, today: model.today, reduceMotion: reduceMotion, fillHeight: true) { d in
-                        shiftPage(direction: 0) {
-                            selected = d
-                            month = d.firstOfMonth
-                            modeRaw = CalMode.day.rawValue
+                    WeekRow(
+                        week: w,
+                        month: shownMonth,
+                        today: model.today,
+                        selected: style == .pad ? sel : nil,
+                        reduceMotion: reduceMotion,
+                        style: style,
+                        canCreate: canCreate,
+                        pick: { d in
+                            if style == .pad {
+                                selectMonthDay(d)
+                            } else {
+                                openDayView(d)
+                            }
+                        },
+                        openDay: { d in openDayFromMonth(d) },
+                        open: { id in openCalendarTask(id) },
+                        task: { id in tasks.first { $0.id == id } },
+                        create: { d in
+                            if canCreate { compose(day: d, minute: nil) }
                         }
-                    } open: { id in
-                        openCalendarTask(id)
-                    } task: { id in tasks.first { $0.id == id } } create: { d in
-                        if !model.isViewer(projectId: projectFilter) { compose(day: d, minute: nil) }
-                    }
+                    )
                     .equatable()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
-                Rectangle().strokeBorder(Palette.separator, lineWidth: 1)
+                if style == .mac {
+                    Rectangle().strokeBorder(Palette.separator, lineWidth: 1)
+                }
             }
         }
     }

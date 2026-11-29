@@ -2,34 +2,116 @@ import Observation
 import SwiftUI
 import DayDoCore
 
+enum MonthGridStyle: Equatable {
+    case phone
+    case pad
+    case mac
+
+    var fillsHeight: Bool { self != .phone }
+
+    var laneHeight: CGFloat {
+        switch self {
+        case .phone: 17
+        case .pad: CalendarMonthMetrics.padMonthLaneHeight
+        case .mac: CalendarMonthMetrics.macMonthLaneHeight
+        }
+    }
+
+    var barHeight: CGFloat {
+        switch self {
+        case .phone: 15
+        case .pad: CalendarMonthMetrics.padMonthBarHeight
+        case .mac: CalendarMonthMetrics.macMonthBarHeight
+        }
+    }
+
+    var topInset: CGFloat {
+        switch self {
+        case .phone: 36
+        case .pad: CalendarMonthMetrics.padMonthTopInset
+        case .mac: CalendarMonthMetrics.macMonthTopInset
+        }
+    }
+
+    var barFontSize: CGFloat {
+        switch self {
+        case .phone: 11
+        case .pad: CalendarMonthMetrics.padBarFontSize
+        case .mac: CalendarMonthMetrics.macBarFontSize
+        }
+    }
+
+    var stripeWidth: CGFloat {
+        switch self {
+        case .phone: 2
+        case .pad: CalendarMonthMetrics.padBarStripeWidth
+        case .mac: CalendarMonthMetrics.macBarStripeWidth
+        }
+    }
+}
+
 struct WeekRowBar: Equatable {
     var taskId: String
     var title: String
     var colorHex: String?
     var isCompleted: Bool
+    /// Phone month prefix ("[10:00] ").
     var timedPrefix: String
-    var startTimeText: String?
+    /// Regular (iPad/Mac) leading time prefix ("10:00 ") for single-day timed events.
+    var leadingTimePrefix: String
     var startColumn: Int
     var endColumn: Int
     var lane: Int
     var continues: Bool
+    var hasTrailingOverflowBadge: Bool
 }
 
 struct WeekRowModel: Equatable {
     var days: [LocalDay]
     var bars: [WeekRowBar]
     var overflow: [Int: Int]
+    var overflowBadges: [MonthLayout.OverflowBadge]
     var rowHeight: CGFloat
 }
 
 enum CalendarMonthMetrics {
-    static let macMonthLaneHeight: CGFloat = 18
-    static let macMonthTopInset: CGFloat = 34
-    static let macMonthOverflowReserve: CGFloat = 18
+    static let padWeekdayHeaderHeight: CGFloat = 24
+    static let padMonthLaneHeight: CGFloat = 17
+    static let padMonthBarHeight: CGFloat = 15.5
+    static let padMonthTopInset: CGFloat = 34
+    static let padMonthBottomInset: CGFloat = 1
+    static let padDateCircleSize: CGFloat = 30
+    static let padDateFontSize: CGFloat = 16
+    static let padBarFontSize: CGFloat = 12.5
+    static let padBarStripeWidth: CGFloat = 2.5
 
-    static func macMonthMaxLanes(forCellHeight cellHeight: CGFloat) -> Int {
-        let available = cellHeight - macMonthTopInset - macMonthOverflowReserve
-        return max(0, Int(floor(available / macMonthLaneHeight)))
+    static let macWeekdayHeaderHeight: CGFloat = 26
+    static let macMonthLaneHeight: CGFloat = 18
+    static let macMonthBarHeight: CGFloat = 16
+    static let macMonthTopInset: CGFloat = 34
+    static let macMonthBottomInset: CGFloat = 2
+    static let macBarFontSize: CGFloat = 12
+    static let macBarStripeWidth: CGFloat = 2
+
+    static func weekdayHeaderHeight(for style: MonthGridStyle) -> CGFloat {
+        switch style {
+        case .pad: padWeekdayHeaderHeight
+        case .mac: macWeekdayHeaderHeight
+        case .phone: 20
+        }
+    }
+
+    static func maxLanes(forCellHeight cellHeight: CGFloat, style: MonthGridStyle) -> Int {
+        switch style {
+        case .pad:
+            let available = cellHeight - padMonthTopInset - padMonthBottomInset
+            return max(0, Int(floor(available / padMonthLaneHeight)))
+        case .mac:
+            let available = cellHeight - macMonthTopInset - macMonthBottomInset
+            return max(0, Int(floor(available / macMonthLaneHeight)))
+        case .phone:
+            return 5
+        }
     }
 }
 
@@ -156,24 +238,34 @@ final class CalendarDerivedCache {
         let layout = MonthLayout(days: days, tasks: items, maxLanes: clampedLanes)
         let weeks = layout.weeks.map { week -> WeekRowModel in
             let bars = week.bars.map { bar in
-                WeekRowBar(
+                let startTimeText = bar.task.schedule?.startMinute.map { DateText.hm($0) }
+                let isSingleDay = !(bar.task.schedule?.isMultiDay ?? false)
+                let leadingPrefix = (isSingleDay && !bar.continues) ? (startTimeText.map { "\($0) " } ?? "") : ""
+                return WeekRowBar(
                     taskId: bar.task.id,
                     title: bar.task.title,
                     colorHex: map[bar.task.projectId],
                     isCompleted: bar.task.isCompleted,
-                    timedPrefix: bar.task.schedule?.startMinute.map { "[\(DateText.hm($0))] " } ?? "",
-                    startTimeText: bar.task.schedule?.startMinute.map { DateText.hm($0) },
+                    timedPrefix: startTimeText.map { "[\($0)] " } ?? "",
+                    leadingTimePrefix: leadingPrefix,
                     startColumn: bar.startColumn,
                     endColumn: bar.endColumn,
                     lane: bar.lane,
-                    continues: bar.continues
+                    continues: bar.continues,
+                    hasTrailingOverflowBadge: week.hasTrailingOverflowBadge(for: bar)
                 )
             }
             let usedLanes = (bars.map(\.lane).max() ?? -1) + 1
             let visibleLanes = max(1, usedLanes)
             let bottomPad: CGFloat = week.overflow.isEmpty ? 8 : 18
             let rowHeight = 36 + Self.laneHeight * CGFloat(visibleLanes) + bottomPad
-            return WeekRowModel(days: week.days, bars: bars, overflow: week.overflow, rowHeight: rowHeight)
+            return WeekRowModel(
+                days: week.days,
+                bars: bars,
+                overflow: week.overflow,
+                overflowBadges: week.overflowBadges,
+                rowHeight: rowHeight
+            )
         }
         monthWeeksKey = (tasksVersion, projectFilter, first, cVer, clampedLanes)
         cachedMonthWeeks = weeks
@@ -218,24 +310,82 @@ struct WeekRow: View, Equatable {
     var week: WeekRowModel
     var month: LocalDay
     var today: LocalDay
+    var selected: LocalDay? = nil
     var reduceMotion: Bool
-    var fillHeight: Bool = false
+    var style: MonthGridStyle = .phone
+    var canCreate: Bool = true
     var pick: (LocalDay) -> Void
+    /// iPad: tapping "+N" or choosing "查看當日行程" opens the day view.
+    var openDay: (LocalDay) -> Void = { _ in }
     var open: (String) -> Void
     /// Looks up a bar's task for the Mac right-click menu (bars only carry the id).
     var task: (String) -> TodoTask? = { _ in nil }
-    /// Mac: double-clicking a day cell adds a task on that day.
+    /// Mac double-click / iPad double-tap or long-press adds a task on that day.
     var create: (LocalDay) -> Void = { _ in }
 
-    private var laneH: CGFloat {
-        fillHeight ? CalendarMonthMetrics.macMonthLaneHeight : 17
+    private var laneH: CGFloat { style.laneHeight }
+    private var topInset: CGFloat { style.topInset }
+
+    /// iPad regular month cell: centered date number, today = accent outline circle,
+    /// selected = filled accent circle; single tap selects in place, double-tap or
+    /// long-press creates a task.
+    @ViewBuilder
+    private func padDayCell(
+        _ d: LocalDay,
+        column i: Int,
+        isToday: Bool,
+        isSelected: Bool,
+        inMonth: Bool,
+        width colW: CGFloat,
+        height: CGFloat
+    ) -> some View {
+        let numberColor: Color = {
+            if isSelected { return accent.onAccent }
+            if isToday { return accent.text }
+            return inMonth ? Palette.textDay : Palette.textDisabled
+        }()
+        let circleSize = CalendarMonthMetrics.padDateCircleSize
+        Button { pick(d) } label: {
+            VStack(spacing: 0) {
+                Text("\(d.day)")
+                    .font(.system(size: CalendarMonthMetrics.padDateFontSize, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(numberColor)
+                    .frame(width: circleSize, height: circleSize)
+                    .background {
+                        if isSelected {
+                            Circle().fill(accent.color)
+                        } else if isToday {
+                            Circle().strokeBorder(accent.color, lineWidth: 1.5)
+                        }
+                    }
+                    .padding(.top, 2)
+                Spacer(minLength: 0)
+            }
+            .frame(width: colW, height: height, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                if canCreate { create(d) }
+            }
+        )
+        .contextMenu {
+            if canCreate {
+                Button("新增任務", systemImage: "plus") { create(d) }
+            }
+            Button("查看當日行程", systemImage: "calendar.day.timeline.left") { openDay(d) }
+        }
+        .accessibilityIdentifier("monthDay.\(d.description)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction(named: "新增任務") {
+            if canCreate { create(d) }
+        }
+        .accessibilityAction(named: "查看當日行程") { openDay(d) }
     }
 
-    private var topInset: CGFloat {
-        fillHeight ? CalendarMonthMetrics.macMonthTopInset : 36
-    }
-
-    /// Mac month cell: clicking the date number (or "+N") opens the day, double-clicking the
+    /// Mac month cell: clicking the date number opens the day, double-clicking the
     /// cell adds a task on it; the cell itself is not a press-to-shrink touch button.
     @ViewBuilder
     private func macDayCell(_ d: LocalDay, column i: Int, isToday: Bool, inMonth: Bool, width colW: CGFloat, height: CGFloat) -> some View {
@@ -269,20 +419,6 @@ struct WeekRow: View, Equatable {
             .padding(.top, 5)
             .padding(.leading, 6)
             Spacer(minLength: 0)
-            if let n = week.overflow[i] {
-                Button { pick(d) } label: {
-                    Text("+\(n)")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Palette.textSecondary)
-                        .opacity(inMonth ? 1 : 0.6)
-                        .padding(.horizontal, 4)
-                }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 2)
-                .padding(.bottom, 2)
-            }
         }
         .frame(width: colW, height: height, alignment: .topLeading)
         .contentShape(Rectangle())
@@ -291,54 +427,68 @@ struct WeekRow: View, Equatable {
         .accessibilityAction(named: "新增任務") { create(d) }
     }
 
+    @ViewBuilder
+    private func phoneDayCell(_ d: LocalDay, column i: Int, isToday: Bool, width colW: CGFloat, height: CGFloat) -> some View {
+        Button { pick(d) } label: {
+            VStack(spacing: 0) {
+                Text("\(d.day)")
+                    .font(.system(size: 14, weight: isToday ? .bold : .semibold))
+                    .foregroundStyle(isToday ? accent.onAccent : Palette.textDay)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(isToday ? accent.color : .clear))
+                    .padding(.top, 4)
+                Spacer(minLength: 0)
+                if let n = week.overflow[i] {
+                    Text("+\(n)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 4).padding(.bottom, 2)
+                }
+            }
+            .frame(width: colW, height: height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press(scale: 0.94, opacity: 0.88))
+    }
+
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.week == rhs.week
             && lhs.month == rhs.month
             && lhs.today == rhs.today
+            && lhs.selected == rhs.selected
             && lhs.reduceMotion == rhs.reduceMotion
-            && lhs.fillHeight == rhs.fillHeight
+            && lhs.style == rhs.style
+            && lhs.canCreate == rhs.canCreate
     }
 
     var body: some View {
+        let fillsHeight = style.fillsHeight
+        let barHeight = style.barHeight
+        let barFontSize = style.barFontSize
+        let stripeWidth = style.stripeWidth
         GeometryReader { geo in
             let colW = geo.size.width / 7
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     ForEach(Array(week.days.enumerated()), id: \.offset) { i, d in
                         let isToday = d == today
+                        let isSelected = d == selected
                         let inMonth = d.month == month.month
                         let overflowValue = week.overflow[i].map { n in
                             let hasBar = week.bars.contains { $0.startColumn <= i && i <= $0.endColumn }
                             return hasBar ? "還有 \(n) 項任務，點按切換至單日檢視" : "\(n) 項任務，點按切換至單日檢視"
                         } ?? ""
                         Group {
-                            if fillHeight {
+                            switch style {
+                            case .mac:
                                 macDayCell(d, column: i, isToday: isToday, inMonth: inMonth, width: colW, height: geo.size.height)
-                            } else {
-                                Button { pick(d) } label: {
-                                VStack(spacing: 0) {
-                                    Text("\(d.day)")
-                                        .font(.system(size: 14, weight: isToday ? .bold : .semibold))
-                                        .foregroundStyle(isToday ? accent.onAccent : Palette.textDay)
-                                        .frame(width: 28, height: 28)
-                                        .background(Circle().fill(isToday ? accent.color : .clear))
-                                        .padding(.top, 4)
-                                    Spacer(minLength: 0)
-                                    if let n = week.overflow[i] {
-                                        Text("+\(n)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textSecondary)
-                                            .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 4).padding(.bottom, 2)
-                                    }
-                                }
-                                .frame(width: colW, height: geo.size.height)
-                                .contentShape(Rectangle())
-                            
-                                }
-                                .buttonStyle(.press(scale: 0.94, opacity: 0.88))
+                            case .pad:
+                                padDayCell(d, column: i, isToday: isToday, isSelected: isSelected, inMonth: inMonth, width: colW, height: geo.size.height)
+                            case .phone:
+                                phoneDayCell(d, column: i, isToday: isToday, width: colW, height: geo.size.height)
                             }
                         }
-                        .opacity(fillHeight ? 1 : (inMonth ? 1 : 0.4))
+                        .opacity(fillsHeight ? 1 : (inMonth ? 1 : 0.4))
                         .overlay(alignment: .leading) {
-                            if fillHeight && i > 0 {
+                            if style == .mac && i > 0 {
                                 Rectangle().fill(Palette.separator).frame(width: 1)
                             }
                         }
@@ -349,32 +499,24 @@ struct WeekRow: View, Equatable {
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
                     let done = bar.isCompleted
                     let barWidth = max(0, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 3)
-                    let showTrailingTime = fillHeight
-                        && !bar.continues
-                        && bar.startTimeText != nil
-                        && barWidth >= (bar.startColumn == bar.endColumn ? 104 : 96)
-                    let showLeadingTimePrefix = bar.startColumn == bar.endColumn && !showTrailingTime
+                    let timePrefix = style == .phone
+                        ? (bar.startColumn == bar.endColumn ? bar.timedPrefix : "")
+                        : bar.leadingTimePrefix
+                    let trailingPad: CGFloat = (fillsHeight && bar.hasTrailingOverflowBadge) ? 30 : 3
                     Button(action: { open(bar.taskId) }) {
                         HStack(spacing: 0) {
-                            Rectangle().fill(Palette.eventBarStripe(bar.colorHex, completed: done)).frame(width: 2)
-                            Text((bar.continues ? "‹ " : "") + (showLeadingTimePrefix ? bar.timedPrefix : "") + bar.title)
-                                .font(.system(size: 11, weight: .medium))
+                            Rectangle().fill(Palette.eventBarStripe(bar.colorHex, completed: done)).frame(width: stripeWidth)
+                            Text((bar.continues ? "‹ " : "") + timePrefix + bar.title)
+                                .font(.system(size: barFontSize, weight: .medium))
+                                .monospacedDigit()
                                 .foregroundStyle(Palette.eventBarText(bar.colorHex, completed: done))
                                 .strikethrough(done)
                                 .lineLimit(1)
-                                .padding(.leading, 3)
-                                .padding(.trailing, showTrailingTime ? 4 : 3)
+                                .padding(.leading, fillsHeight ? 4 : 3)
+                                .padding(.trailing, trailingPad)
                             Spacer(minLength: 0)
-                            if showTrailingTime, let timeText = bar.startTimeText {
-                                Text(timeText)
-                                    .font(.system(size: 10, weight: .regular))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Palette.eventBarSecondaryText(bar.colorHex, completed: done))
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.trailing, 4)
-                            }
                         }
-                        .frame(width: barWidth, height: laneH - 2, alignment: .leading)
+                        .frame(width: barWidth, height: barHeight, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(bar.colorHex, completed: done)))
                         .clipShape(RoundedRectangle(cornerRadius: 3))
                     }
@@ -382,14 +524,55 @@ struct WeekRow: View, Equatable {
                     .macTaskContextMenu(task(bar.taskId))
                     .offset(x: colW * CGFloat(bar.startColumn) + 1.5, y: topInset + CGFloat(bar.lane) * laneH)
                 }
+                if fillsHeight {
+                    ForEach(week.overflowBadges, id: \.column) { badge in
+                        let d = week.days[badge.column]
+                        let inMonth = d.month == month.month
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Button {
+                                if style == .pad {
+                                    openDay(d)
+                                } else {
+                                    pick(d)
+                                }
+                            } label: {
+                                Text("+\(badge.count)")
+                                    .font(.system(size: style == .pad ? 11 : 10, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Palette.textSecondary)
+                                    .opacity(inMonth ? 1 : 0.6)
+                                    .padding(.horizontal, 5)
+                                    .frame(height: barHeight)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(Palette.control)
+                                    )
+                                    .contentShape(Rectangle().inset(by: -4))
+                            }
+                            .buttonStyle(.plain)
+                            .hoverEffect(.highlight)
+                            .help("開啟單日檢視")
+                            .accessibilityLabel("\(DateText.full(d)) 還有 \(badge.count) 項任務")
+                            .accessibilityIdentifier("monthOverflow.\(d.description)")
+                        }
+                        .frame(width: max(0, colW - 3), height: barHeight)
+                        .offset(
+                            x: colW * CGFloat(badge.column) + 1.5,
+                            y: topInset + CGFloat(badge.lane) * laneH
+                        )
+                    }
+                }
             }
             .clipped()
         }
-        .frame(height: fillHeight ? nil : week.rowHeight)
-        .frame(maxHeight: fillHeight ? .infinity : nil)
+        .frame(height: fillsHeight ? nil : week.rowHeight)
+        .frame(maxHeight: fillsHeight ? .infinity : nil)
         .clipped()
         .overlay(alignment: .top) {
-            if fillHeight {
+            if style == .pad {
+                Rectangle().fill(Palette.gridLine).frame(height: 1)
+            } else if style == .mac {
                 Rectangle().fill(Palette.separator).frame(height: 1)
             }
         }

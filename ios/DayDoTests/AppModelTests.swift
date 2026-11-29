@@ -271,24 +271,45 @@ final class AppModelTests: XCTestCase {
         model.openTask("task-1", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailFocusTrigger, 1)
 
-        // On non-Tasks tabs on iPad, PadTaskColumns is unmounted so opening a task (even one matching
-        // a leftover selectedTaskId) presents a single sheet without yanking the user back to Tasks.
+        // On regular-width Calendar on iPad, openTask routes to the right-side calendar inspector
+        // (reusing calendarInspectorTaskId) without yanking the user back to Tasks or opening a sheet.
         model.tab = .calendar
         model.openTask("task-1")
         XCTAssertEqual(model.tab, .calendar)
-        XCTAssertEqual(model.detailTaskId, "task-1")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-1")
+        XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
+        XCTAssertNil(model.detailTaskId)
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
+        // Single-editor guard: if a sheet is open for the same task, inlineCalendarTaskId suppresses the inline editor.
+        model.detailTaskId = "task-1"
+        XCTAssertNil(model.inlineCalendarTaskId)
         model.detailTaskId = nil
+        XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
+
         model.openTask("task-2")
         XCTAssertEqual(model.tab, .calendar)
-        XCTAssertEqual(model.detailTaskId, "task-2")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-2")
+        XCTAssertNil(model.detailTaskId)
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
-        // Leaving regular width clears stale selection; compact width opens a sheet.
+        // On Search on iPad, neither PadTaskColumns nor CalendarScreen is mounted, so opening a task
+        // presents a single sheet without yanking back to Tasks or Calendar.
+        model.tab = .search
+        model.openTask("task-2")
+        XCTAssertEqual(model.tab, .search)
+        XCTAssertEqual(model.detailTaskId, "task-2")
+
+        // Leaving regular width clears stale selections; on Calendar it hands off the active inspector to a sheet.
         model.detailTaskId = nil
+        model.tab = .calendar
         model.setInlineTaskDetailSupported(false)
         XCTAssertNil(model.selectedTaskId)
+        XCTAssertNil(model.calendarInspectorTaskId)
+        XCTAssertEqual(model.detailTaskId, "task-2")
+
+        // Compact width opens a sheet directly.
+        model.detailTaskId = nil
         model.tab = .tasks
         model.openTask("task-3", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailTaskId, "task-3")

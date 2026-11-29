@@ -104,6 +104,46 @@ import Testing
         #expect(empty.overflow.isEmpty)
     }
 
+    @Test func monthLayoutPlacesOverflowBadgesInlineOnLastVisibleLaneOrInPlace() {
+        // Week 3 (2026-11-15...2026-11-21):
+        // - multi-day span across cols 0...2
+        // - 5 single-day tasks on col 0 (total 6 on col 0)
+        // - 3 single-day tasks on col 2 (total 4 on col 2)
+        let span = makeTask("span", schedule: .allDay(day("2026-11-15"), through: day("2026-11-17")))
+        var tasks = [span]
+        for i in 0..<5 {
+            tasks.append(makeTask("c0-\(i)", schedule: .timed(day("2026-11-15"), start: 540 + i * 60, end: 570 + i * 60)))
+        }
+        for i in 0..<3 {
+            tasks.append(makeTask("c2-\(i)", schedule: .timed(day("2026-11-17"), start: 540 + i * 60, end: 570 + i * 60)))
+        }
+
+        // With maxLanes = 4: col 0 has 2 hidden (badge at lane 3), col 2 fits all 4 (no badge).
+        let layout4 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 4)
+        let week4 = layout4.weeks[2]
+        #expect(week4.overflow == [0: 2])
+        #expect(week4.overflowBadges == [
+            MonthLayout.OverflowBadge(column: 0, count: 2, lane: 3, sharesLaneWithBar: true),
+        ])
+        let lastLaneCol0Bar = week4.bars.first { $0.lane == 3 && $0.endColumn == 0 }
+        let lastLaneCol2Bar = week4.bars.first { $0.lane == 3 && $0.endColumn == 2 }
+        #expect(lastLaneCol0Bar != nil)
+        #expect(lastLaneCol2Bar != nil)
+        #expect(week4.hasTrailingOverflowBadge(for: lastLaneCol0Bar!) == true)
+        #expect(week4.hasTrailingOverflowBadge(for: lastLaneCol2Bar!) == false)
+
+        // With maxLanes = 0: no bars render; "+N" badges sit in place at lane 0 without sharing a bar.
+        let layout0 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 0)
+        let week0 = layout0.weeks[2]
+        #expect(week0.bars.isEmpty)
+        #expect(week0.overflow == [0: 6, 1: 1, 2: 4])
+        #expect(week0.overflowBadges == [
+            MonthLayout.OverflowBadge(column: 0, count: 6, lane: 0, sharesLaneWithBar: false),
+            MonthLayout.OverflowBadge(column: 1, count: 1, lane: 0, sharesLaneWithBar: false),
+            MonthLayout.OverflowBadge(column: 2, count: 4, lane: 0, sharesLaneWithBar: false),
+        ])
+    }
+
     // MARK: - dayDotColors
 
     @Test func dayDotColorsIncludesCompletedWithActiveFirstCapsAtThreeAndClipsToGrid() {

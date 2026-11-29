@@ -342,10 +342,21 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertEqual(model.detailTaskId, "task-A")
     }
 
-    func testMacMonthMaxLanesAllowsZeroAndMonthLayoutCountsAllInOverflow() {
-        XCTAssertEqual(CalendarMonthMetrics.macMonthMaxLanes(forCellHeight: 40), 0)
-        XCTAssertEqual(CalendarMonthMetrics.macMonthMaxLanes(forCellHeight: 69), 0)
-        XCTAssertEqual(CalendarMonthMetrics.macMonthMaxLanes(forCellHeight: 70), 1)
+    func testMonthMaxLanesAllowsZeroAndMonthLayoutCountsAllInOverflow() {
+        // iPad: topInset 34, bottomInset 1, laneHeight 17 (no empty overflow reserve row).
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 40, style: .pad), 0)
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 51, style: .pad), 0)
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 52, style: .pad), 1)
+        // iPad mini landscape: ~103pt (6 weeks) -> 4 lanes; ~124pt (5 weeks) -> 5 lanes.
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 103, style: .pad), 4)
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 124, style: .pad), 5)
+        // iPad Pro 11" landscape: ~142pt (5 weeks) -> 6 lanes.
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 142, style: .pad), 6)
+
+        // Mac: topInset 34, bottomInset 2, laneHeight 18.
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 40, style: .mac), 0)
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 53, style: .mac), 0)
+        XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 54, style: .mac), 1)
 
         let t1 = makeTask(id: "a", schedule: .allDay(today))
         let t2 = makeTask(id: "b", schedule: .allDay(today))
@@ -355,8 +366,24 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertTrue(weekWithToday?.bars.isEmpty == true)
         if let col = weekWithToday?.days.firstIndex(of: today) {
             XCTAssertEqual(weekWithToday?.overflow[col], 2)
+            XCTAssertEqual(
+                weekWithToday?.overflowBadges,
+                [MonthLayout.OverflowBadge(column: col, count: 2, lane: 0, sharesLaneWithBar: false)]
+            )
         } else {
             XCTFail("Expected today in month layout week")
         }
+
+        // CalendarInspectorLayout side-by-side vs narrow regular full-width fallback.
+        let landscape = CalendarInspectorLayout.resolve(availableWidth: 1081, hasSelection: true)
+        XCTAssertEqual(landscape.presentation, .sideBySide)
+        XCTAssertEqual(landscape.inspectorWidth, 380)
+        let portrait = CalendarInspectorLayout.resolve(availableWidth: 782, hasSelection: true)
+        XCTAssertEqual(portrait.presentation, .sideBySide)
+        XCTAssertGreaterThanOrEqual(portrait.inspectorWidth, 320)
+        XCTAssertLessThanOrEqual(portrait.inspectorWidth, 380)
+        let narrow = CalendarInspectorLayout.resolve(availableWidth: 626, hasSelection: true)
+        XCTAssertEqual(narrow.presentation, .fullWidth)
+        XCTAssertEqual(narrow.reservedTrailingWidth, 0)
     }
 }

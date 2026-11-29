@@ -132,4 +132,5 @@ ticktick/*.jpg（使用者 iPad mini 真機截圖）、daydo-now/、audit-agy.md
 |---|---|---|
 | T1 | 完成（TestFlight build 33）。偏離：審查 4 輪＋1 次限定複查；額外統一了「下一個行程」主事件、拖曳新增預覽、日期面板時間區塊的配色 | 211bd64..931eee7、b677e99 |
 | T2 | 完成（TestFlight 見 T3 commit）。偏離：審查 3 輪＋1 輪修正；詳情草稿跨編輯器交接、關閉後存檔失敗記入 spec/sync.md 已知限制 | 666706e..4e279f9 |
-| T3 | 進行中 | |
+| T3 | 完成（TestFlight build 35）。偏離：iPad 平面列文字另立 FlatTaskRowColors 以保證淺色底 ≥4.5:1；看板與搜尋維持原觸控列；審查 3 輪後使用者選擇修 2 項即合併，其餘維護性意見（對比護欄覆蓋 UI 路徑、逾期延後條件三份）留待 T7／T8 | b42e52b..d9f1045 |
+| T4 | 進行中 | |

@@ -1098,7 +1098,7 @@ private let guards: [Guard] = [
                 file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
                 anchor: "struct WeekRow: View, Equatable",
                 palette: "Palette",
-                requiredRoles: ["eventBarFill", "eventBarText", "eventBarSecondaryText", "eventBarStripe"],
+                requiredRoles: ["eventBarFill", "eventBarText", "eventBarStripe"],
                 forbidListColor: true,
                 forbidTextSecondary: false
             ),
@@ -1476,5 +1476,208 @@ private let guards: [Guard] = [
         let overdueChecks = taskRowCode.components(separatedBy: "TaskGrouping.isOverdue(").count - 1
         #expect(overdueChecks == 1, "TaskRow must classify overdue/today dates in one place, found \(overdueChecks)")
         #expect(!taskRowCode.contains("padDateColor"), "TaskRow must extend dateColor instead of keeping a parallel padDateColor")
+    }
+
+    /// Guards T4 regular-width month calendar rules:
+    /// - `WeekRow` splits fill-height from Mac cell style (`MonthGridStyle`), and iPad's
+    ///   `padDayCell` never calls `macDayCell` or checks `Platform.isMac`.
+    /// - Event bars put time before the title (`leadingTimePrefix`), with no trailing time column.
+    /// - Calendar event taps on regular width route through `AppModel.openTask` into the right-side
+    ///   inspector mounted via `model.inlineCalendarTaskId` (single-editor invariant).
+    @Test func regularMonthGridStyleBarsAndInspectorGuards() throws {
+        struct MonthSpec {
+            var file: String
+            var anchor: String
+            var requiredTokens: [String]
+            var forbiddenTokens: [String]
+        }
+
+        func extractBlock(startingAt anchor: String, in source: String) -> String? {
+            guard let anchorRange = source.range(of: anchor) else { return nil }
+            guard let openBrace = source[anchorRange.lowerBound...].firstIndex(of: "{") else { return nil }
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var idx = openBrace
+            while idx < source.endIndex {
+                let ch = source[idx]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            return String(source[anchorRange.lowerBound...idx])
+                        }
+                    }
+                }
+                idx = source.index(after: idx)
+            }
+            return nil
+        }
+
+        func violations(in source: String, spec: MonthSpec) -> [String] {
+            guard let block = extractBlock(startingAt: spec.anchor, in: source) else {
+                return ["missing anchor '\(spec.anchor)'"]
+            }
+            var issues: [String] = []
+            for token in spec.requiredTokens where !block.contains(token) {
+                issues.append("missing \(token)")
+            }
+            for token in spec.forbiddenTokens where block.contains(token) {
+                issues.append("uses \(token)")
+            }
+            return issues
+        }
+
+        let weekRowBodySpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
+            anchor: "var body: some View",
+            requiredTokens: [
+                "switch style",
+                "macDayCell(",
+                "padDayCell(",
+                "phoneDayCell(",
+                "bar.leadingTimePrefix",
+                "bar.timedPrefix",
+                "week.overflowBadges",
+            ],
+            forbiddenTokens: [
+                "if fillHeight",
+                "showTrailingTime",
+                "eventBarSecondaryText",
+                "startTimeText",
+            ]
+        )
+        let padDayCellSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
+            anchor: "private func padDayCell(",
+            requiredTokens: ["CalendarMonthMetrics.padDateFontSize", "CalendarMonthMetrics.padDateCircleSize"],
+            forbiddenTokens: ["macDayCell(", "Platform.isMac"]
+        )
+        let openCalendarTaskSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private func openCalendarTask(",
+            requiredTokens: ["model.openTask(id)"],
+            forbiddenTokens: ["Platform.isMac", "calendarInspectorTaskId ="]
+        )
+        let calendarBodyInspectorSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "var body: some View",
+            requiredTokens: ["if isRegular, let id = model.inlineCalendarTaskId", "padHeader"],
+            forbiddenTokens: [
+                "if Platform.isMac, let id = model.calendarInspectorTaskId",
+                "if isRegular, let id = model.calendarInspectorTaskId",
+                "ToolbarItem(placement: .topBarLeading)",
+            ]
+        )
+        let openTaskCalendarSpec = MonthSpec(
+            file: "ios/DayDo/App/AppModel.swift",
+            anchor: "func openTask(",
+            requiredTokens: ["supportsInlineTaskDetail && mountedTab == .calendar", "calendarInspectorTaskId = id"],
+            forbiddenTokens: ["isMac && mountedTab == .calendar"]
+        )
+        let inlineCalendarIdSpec = MonthSpec(
+            file: "ios/DayDo/App/AppModel.swift",
+            anchor: "var inlineCalendarTaskId: String?",
+            requiredTokens: ["guard let id = calendarInspectorTaskId, detailTaskId != id"],
+            forbiddenTokens: []
+        )
+
+        // Negative examples mirroring pre-T4 code must fail every guard.
+        let oldWeekRowWithFillHeightAndTrailingTime = """
+        var body: some View {
+            if fillHeight {
+                macDayCell(d, column: i, isToday: isToday, inMonth: inMonth, width: colW, height: geo.size.height)
+            }
+            let showTrailingTime = fillHeight && bar.startTimeText != nil
+            if showTrailingTime, let timeText = bar.startTimeText {
+                Text(timeText).foregroundStyle(Palette.eventBarSecondaryText(bar.colorHex, completed: done))
+            }
+        }
+        """
+        #expect(!violations(in: oldWeekRowWithFillHeightAndTrailingTime, spec: weekRowBodySpec).isEmpty, "guard misses WeekRow reusing macDayCell via fillHeight and trailing time column")
+
+        let padCellBorrowingMac = """
+        private func padDayCell(_ d: LocalDay) -> some View {
+            macDayCell(d, column: 0, isToday: false, inMonth: true, width: 100, height: 100)
+        }
+        """
+        #expect(!violations(in: padCellBorrowingMac, spec: padDayCellSpec).isEmpty, "guard misses padDayCell calling macDayCell")
+
+        let oldOpenCalendarTask = """
+        private func openCalendarTask(_ id: String) {
+            if Platform.isMac {
+                model.calendarInspectorTaskId = id
+            } else {
+                model.openTask(id)
+            }
+        }
+        """
+        #expect(!violations(in: oldOpenCalendarTask, spec: openCalendarTaskSpec).isEmpty, "guard misses Platform.isMac split in openCalendarTask")
+
+        let oldMacOnlyCalendarInspector = """
+        var body: some View {
+            if Platform.isMac, let id = model.calendarInspectorTaskId {
+                TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {}
+            }
+        }
+        """
+        #expect(!violations(in: oldMacOnlyCalendarInspector, spec: calendarBodyInspectorSpec).isEmpty, "guard misses Mac-only calendar inspector mount")
+
+        let unguardedCalendarInspectorMount = """
+        var body: some View {
+            padHeader
+            if isRegular, let id = model.calendarInspectorTaskId {
+                TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {}
+            }
+        }
+        """
+        #expect(!violations(in: unguardedCalendarInspectorMount, spec: calendarBodyInspectorSpec).isEmpty, "guard misses mounting calendar inspector directly from calendarInspectorTaskId instead of inlineCalendarTaskId")
+
+        let oldMacOnlyOpenTask = """
+        func openTask(_ id: String) {
+            if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
+                return
+            }
+            detailTaskId = id
+        }
+        """
+        #expect(!violations(in: oldMacOnlyOpenTask, spec: openTaskCalendarSpec).isEmpty, "guard misses AppModel.openTask gating calendar inspector on isMac")
+
+        let unguardedInlineCalendarId = """
+        var inlineCalendarTaskId: String? {
+            calendarInspectorTaskId
+        }
+        """
+        #expect(!violations(in: unguardedInlineCalendarId, spec: inlineCalendarIdSpec).isEmpty, "guard misses detailTaskId != id check in inlineCalendarTaskId")
+
+        let specs = [
+            weekRowBodySpec,
+            padDayCellSpec,
+            openCalendarTaskSpec,
+            calendarBodyInspectorSpec,
+            openTaskCalendarSpec,
+            inlineCalendarIdSpec,
+        ]
+        var offenses: [String] = []
+        for spec in specs {
+            let source = try codeLines(spec.file)
+            let issues = violations(in: source, spec: spec)
+            if !issues.isEmpty {
+                offenses.append("\(spec.file) [\(spec.anchor)]: \(issues.joined(separator: ", "))")
+            }
+        }
+        #expect(offenses.isEmpty, "Regular month calendar / inspector guards failed:\n\(offenses.joined(separator: "\n"))")
     }
 }

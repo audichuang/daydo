@@ -121,8 +121,21 @@ final class AppModel {
         return id
     }
     var selectedTaskRow: TaskRowSelection?
-    /// Mac calendar: task open in the calendar's side detail pane.
-    var calendarInspectorTaskId: String?
+    /// Regular-width calendar (Mac and iPad): task open in the calendar's side detail pane.
+    var calendarInspectorTaskId: String? {
+        didSet {
+            if oldValue != calendarInspectorTaskId {
+                inlineDetailSubpageTaskId = nil
+                inlineDetailFocusedTaskId = nil
+            }
+        }
+    }
+    /// Task the calendar side inspector may edit inline. Nil while the same task is open in the
+    /// root sheet, so no navigation path (widget, search, notification) can mount a second editor.
+    var inlineCalendarTaskId: String? {
+        guard let id = calendarInspectorTaskId, detailTaskId != id else { return nil }
+        return id
+    }
     var selectedTaskId: String? {
         didSet {
             if oldValue != selectedTaskId {
@@ -178,18 +191,25 @@ final class AppModel {
     /// on the Tasks tab (Mac and regular-width iPad). Updated solely by `RootView`.
     private(set) var supportsInlineTaskDetail: Bool
 
-    /// Updates whether the active window shell hosts the Tasks inline/overlay detail pane.
-    /// Leaving the regular shell (e.g. iPad resized down to compact Split View) clears
-    /// `selectedTaskId` so widening again can never spawn a second editor; if the user was
-    /// actively viewing a task on the Tasks tab, it hands off to the detail sheet.
+    /// Updates whether the active window shell hosts inline/overlay detail panes (Tasks and Calendar).
+    /// Leaving the regular shell (e.g. iPad resized down to compact Split View) clears inline
+    /// selections so widening again can never spawn a second editor; if the user was actively
+    /// viewing a task on the current tab, it hands off to the detail sheet.
     func setInlineTaskDetailSupported(_ supported: Bool) {
         let wasSupported = supportsInlineTaskDetail
         supportsInlineTaskDetail = supported
         guard wasSupported != supported else { return }
-        if !supported, let activeId = selectedTaskId {
+        if !supported {
+            let activeTasksId = selectedTaskId
+            let activeCalendarId = calendarInspectorTaskId
             selectedTaskId = nil
-            if tab == .tasks && !hasActiveRootSheet {
-                detailTaskId = activeId
+            calendarInspectorTaskId = nil
+            if !hasActiveRootSheet {
+                if tab == .tasks, let activeTasksId {
+                    detailTaskId = activeTasksId
+                } else if tab == .calendar, let activeCalendarId {
+                    detailTaskId = activeCalendarId
+                }
             }
         }
     }
@@ -197,8 +217,11 @@ final class AppModel {
     /// Opens a task's detail through a single presentation rule based only on editors
     /// that are actually mounted and visible for the current shell (never leftover ids
     /// from unmounted tabs):
-    /// - On Mac, if `id` is open in a currently mounted Calendar inspector (on `.calendar`
-    ///   or behind floating `.search`), return to `.calendar` without stacking a sheet.
+    /// - When the current shell supports inline detail (`supportsInlineTaskDetail`) and
+    ///   the Calendar workspace is mounted (`mountedWorkspaceTab == .calendar`):
+    ///   - On Mac floating `.search` over `.calendar`, return to `.calendar` only when `id`
+    ///     matches the live `calendarInspectorTaskId`; other results keep search's sheet.
+    ///   - On `.calendar`, open `id` in the right-side calendar inspector (`calendarInspectorTaskId`).
     /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`)
     ///   and the Tasks workspace is actually mounted (`mountedWorkspaceTab == .tasks`):
     ///   - On Mac floating `.search` over `.tasks`, only dismiss search back to `.tasks`
@@ -208,9 +231,22 @@ final class AppModel {
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
         guard !hasActiveRootSheet else { return }
         let mountedTab = mountedWorkspaceTab
-        if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
-            if tab == .search { tab = .calendar }
-            return
+        if supportsInlineTaskDetail && mountedTab == .calendar {
+            if tab == .search {
+                if calendarInspectorTaskId == id {
+                    tab = .calendar
+                    return
+                }
+            } else {
+                if calendarInspectorTaskId == id {
+                    if focusIfAlreadyInline {
+                        detailFocusTrigger += 1
+                    }
+                } else {
+                    calendarInspectorTaskId = id
+                }
+                return
+            }
         }
         if supportsInlineTaskDetail && mountedTab == .tasks {
             if tab == .search {
