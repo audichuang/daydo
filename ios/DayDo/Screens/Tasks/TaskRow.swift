@@ -59,7 +59,8 @@ struct TaskRow: View {
             Button {
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
-                HStack(alignment: .top, spacing: 12) {
+                // Title wins the width; date, countdown and list name truncate first (counts keep theirs).
+                TitleTrailingRowLayout(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.title)
                             .txt(15, isSelected ? .medium : .regular)
@@ -70,23 +71,22 @@ struct TaskRow: View {
                             Text(firstLine(task.content)).txt(13).foregroundStyle(Palette.textSecondary).lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 3) {
                         HStack(spacing: 8) {
                             if !task.items.isEmpty {
-                                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel())
+                                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel()).fixedSize()
                             }
                             if task.commentCount > 0 {
-                                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel())
+                                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel()).fixedSize()
                             }
                             if !task.attachments.isEmpty {
-                                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel())
+                                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel()).fixedSize()
                             }
                             if task.repeat != nil && !isDone {
                                 Image(systemName: "repeat").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
                             }
                             if let countdown = countdownText {
-                                Text(countdown).txt(11, .semibold).foregroundStyle(accent.text)
+                                Text(countdown).txt(11, .semibold).foregroundStyle(accent.text).lineLimit(1)
                                     .padding(.horizontal, 6).padding(.vertical, 1)
                                     .background(Capsule().fill(accent.soft))
                                     .accessibilityIdentifier("taskCountdownBadge")
@@ -102,7 +102,6 @@ struct TaskRow: View {
                             }
                         }
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .opacity(isDone ? 0.75 : 1)
                 .animation(Motion.check(reduceMotion), value: isDone)
