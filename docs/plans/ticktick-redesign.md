@@ -137,3 +137,4 @@ ticktick/*.jpg（使用者 iPad mini 真機截圖）、daydo-now/、audit-agy.md
 | T5 | 完成（TestFlight build 37）。偏離：最短視覺時長、跨午夜可見段排版、切換模式時對齊選取日與月份、時間軸日期鈕改走 openDayView，使用者決定三平台一起改；平面列日期角色與月曆日期圈狀態改為共用 | 2351858..f6994ae |
 | T6 | 完成（併入 main；TestFlight 與全套 UI 測試照使用者 11-29 決定，等 T8 後一起跑）。偏離：所有 Widget 的「+N」（含既有本週 Widget）改開該日日檢視；Widget 今天標記的字色規則移到 DayDoCore AccentColors.onAccentHex（藍主題改純黑字）；Codex 審 2 輪（加快流程） | 3d87ec5..（本 commit） |
 | T7 | 完成（併入 main；TestFlight 與全套 UI 測試等 T8 後一起）。偏離：Mac 任務列改用 TitleTrailingRowLayout 讓標題優先；日曆側欄篩選選取色也改 navSelection；Codex 審 1 輪（加快流程）。合併 e16a986 誤帶 ArchitectureTests 衝突標記，下一個 commit 修正 | 481ff7e..e16a986 |
+| T8 | 完成。偏離：手機月格事件條維持固定字級（跟字級縮放會被 15pt 條高裁切）；App onAccent 改用 AccentColors.onAccentHex（藍、紫主題各平台按鈕字改深色）；iPad 看板、搜尋、時間軸議程也照 2.1 改一般字重（Codex 視為回歸，依規格保留）；最終 iPhone 122／iPad 101 全過 | ca0f847.. |
