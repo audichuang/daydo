@@ -356,8 +356,8 @@ struct DrawerView: View {
     func row(icon: some View, title: String, count: Int?, current: Bool, indent: Bool, highlighted: Bool = false, trailing: AnyView? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Platform.isMac ? 8 : 12) {
-                icon.font(.system(size: Platform.isMac ? 14 : 16)).foregroundStyle(current ? accent.text : Palette.textSecondary).frame(width: Platform.isMac ? 18 : 22)
-                Text(title).txt(15, current ? .bold : .regular).foregroundStyle(current ? Palette.text : Palette.textBody).lineLimit(1)
+                icon.font(.system(size: 16)).foregroundStyle(current ? accent.text : Palette.textSecondary).frame(width: Platform.isMac ? 18 : 22)
+                Text(title).txt(15, current ? (Platform.isMac ? .semibold : .bold) : .regular).foregroundStyle(current ? Palette.text : Palette.textBody).lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailing { trailing }
                 if let count, count > 0 {
@@ -371,8 +371,8 @@ struct DrawerView: View {
             }
             .padding(.leading, indent ? (Platform.isMac ? 22 : 26) : (Platform.isMac ? 10 : 12))
             .padding(.trailing, Platform.isMac ? 10 : 12)
-            .frame(minHeight: Platform.isMac ? 32 : 46)
-            .background(RoundedRectangle(cornerRadius: Platform.isMac ? 8 : 12, style: .continuous).fill(current || highlighted ? accent.soft : .clear))
+            .frame(minHeight: Platform.isMac ? 36 : 46)
+            .background(RoundedRectangle(cornerRadius: Platform.isMac ? 8 : 12, style: .continuous).fill(current || highlighted ? (Platform.isMac ? Palette.navSelection : accent.soft) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.98, opacity: 0.92, highlight: Palette.pressHighlight))

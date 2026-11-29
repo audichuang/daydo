@@ -2419,6 +2419,135 @@ private let guards: [Guard] = [
         #expect(offenses.isEmpty, "Regular calendar list/modes/year guards failed:\n\(offenses.joined(separator: "\n"))")
     }
 
+    /// Guards T7 Mac density: Mac text renders at real size (the old global 0.86 factor made
+    /// task titles 12pt); the Mac task row uses real-size text and gives the title the width
+    /// before date / countdown / list name (fixedSize metadata hid titles at 130%); Mac
+    /// list-column and calendar-sidebar rows are 36pt with the neutral navSelection fill; the
+    /// Mac sidebar mini month reuses the iPhone CalendarDayCell (with event dots and the
+    /// `yearDay.` handles the verify skill drives) without changing the iPhone cell size.
+    @Test func macRealSizeTextAndDensityGuards() throws {
+        struct Rule {
+            var file: String
+            var anchor: String
+            var end: String?
+            var required: [String]
+            var forbidden: [String]
+            /// Single reverts that must each break the rule: (original, reverted).
+            var reverts: [(String, String)]
+        }
+        func slice(_ source: String, _ rule: Rule) -> String? {
+            guard let start = source.range(of: rule.anchor)?.lowerBound else { return nil }
+            let end = rule.end.flatMap { source[start...].range(of: $0)?.lowerBound } ?? source.endIndex
+            return String(source[start..<end])
+        }
+        func violations(_ source: String, _ rule: Rule) -> [String] {
+            guard let block = slice(source, rule) else { return ["missing anchor '\(rule.anchor)'"] }
+            return rule.required.filter { !block.contains($0) }.map { "missing \($0)" }
+                + rule.forbidden.filter { block.contains($0) }.map { "uses \($0)" }
+        }
+
+        let rules = [
+            Rule(
+                file: "ios/DayDo/App/DayDoApp.swift",
+                anchor: ".environment(\\.textScale",
+                end: "\n",
+                required: ["CGFloat(model.textScale))"],
+                forbidden: ["0.86", "Platform.isMac"],
+                reverts: [("CGFloat(model.textScale))", "CGFloat(model.textScale) * (Platform.isMac ? 0.86 : 1))")]
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+                anchor: "private var macBody: some View",
+                end: "private var padBody: some View",
+                required: [
+                    "TitleTrailingRowLayout(spacing: 12)",
+                    "systemImage: \"list.bullet\").labelStyle(MetaLabel()).fixedSize()",
+                    ".txt(15, isSelected ? .medium : .regular)",
+                    "Text(firstLine(task.content)).txt(13)",
+                    "Text(line).txt(13).monospacedDigit()",
+                    "Text(project.name).txt(12)",
+                    "isSelected ? Palette.navSelection : .clear",
+                ],
+                forbidden: [".fixedSize(horizontal: true", "isSelected ? accent.soft"],
+                reverts: [
+                    ("TitleTrailingRowLayout(spacing: 12)", "HStack(alignment: .top, spacing: 12)"),
+                    ("labelStyle(MetaLabel()).fixedSize()", "labelStyle(MetaLabel())"),
+                    (".txt(15, isSelected ? .medium : .regular)", ".txt(14, .medium)"),
+                    ("Text(firstLine(task.content)).txt(13)", "Text(firstLine(task.content)).txt(12)"),
+                    ("Text(line).txt(13).monospacedDigit()", "Text(line).txt(12, .medium)"),
+                    ("Text(line).txt(13).monospacedDigit()", "Text(line).txt(13)"),
+                    ("Text(project.name).txt(12)", "Text(project.name).txt(11)"),
+                ]
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Drawer/DrawerView.swift",
+                anchor: "func row(icon: some View",
+                end: "func folderRow(",
+                required: ["minHeight: Platform.isMac ? 36 : 46", "Platform.isMac ? Palette.navSelection : accent.soft"],
+                forbidden: [],
+                reverts: [
+                    ("minHeight: Platform.isMac ? 36 : 46", "minHeight: Platform.isMac ? 32 : 46"),
+                    ("Platform.isMac ? Palette.navSelection : accent.soft", "accent.soft"),
+                ]
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarMacSidebar.swift",
+                anchor: "struct CalendarMacSidebar: View",
+                end: nil,
+                required: [
+                    "CalendarDayCell(",
+                    "metrics: .macSidebar",
+                    "dotColors: dayDotColors[d]",
+                    ".accessibilityIdentifier(\"yearDay.",
+                    ".frame(height: 36)",
+                    "on ? Palette.navSelection : .clear",
+                ],
+                forbidden: ["YearMonthCell(", ".frame(height: 28)", "accent.soft"],
+                reverts: [
+                    ("CalendarDayCell(", "YearMonthCell("),
+                    ("dotColors: dayDotColors[d]", "dotColors: []"),
+                    (".accessibilityIdentifier(\"yearDay.", ".accessibilityLabel(\"day."),
+                    (".frame(height: 36)", ".frame(height: 28)"),
+                    ("on ? Palette.navSelection : .clear", "on ? accent.soft : .clear"),
+                ]
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+                anchor: "CalendarMacSidebar(",
+                end: "openMonth:",
+                required: ["selected: sel", "dayDotColors: cache.dayDotColors("],
+                forbidden: [],
+                reverts: [("dayDotColors: cache.dayDotColors(", "dayDotColors: [:], unused: cache.dayDotColors(")]
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarDateGrid.swift",
+                anchor: "struct CalendarDayCell: View, Equatable",
+                end: "var body: some View",
+                required: [
+                    "static let phone = Metrics(numberSize: 17, circleSize: 38, dotSpacing: 3, rowHeight: 50)",
+                    "var metrics: Metrics = .phone",
+                ],
+                forbidden: [],
+                reverts: [("numberSize: 17, circleSize: 38", "numberSize: 15, circleSize: 38")]
+            ),
+        ]
+
+        var offenses: [String] = []
+        for rule in rules {
+            let source = try codeLines(rule.file)
+            let issues = violations(source, rule)
+            if !issues.isEmpty { offenses.append("\(rule.file): \(issues.joined(separator: ", "))") }
+
+            // Each single revert, applied to the real source, must break the rule on its own.
+            for (original, reverted) in rule.reverts {
+                let mutated = source.replacingOccurrences(of: original, with: reverted)
+                #expect(mutated != source, "\(rule.file): revert '\(original)' did not apply; update this guard")
+                #expect(!violations(mutated, rule).isEmpty, "\(rule.file): guard misses revert '\(original)' -> '\(reverted)'")
+            }
+        }
+        #expect(offenses.isEmpty, "Mac real-size text / density guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
+
     /// Guards T6 home-screen calendar widgets: Large/XL month widget uses MonthLayout's
     /// inline overflow (never reserves a separate footer row or hides multi-day bars under +N)
     /// and WidgetPalette.eventBar roles; the medium 月曆＋今天 widget reuses WidgetCalendarData

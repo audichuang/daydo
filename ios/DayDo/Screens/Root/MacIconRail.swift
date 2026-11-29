@@ -105,7 +105,7 @@ struct MacIconRail: View {
         } label: {
             Image(systemName: on ? (selectedIcon ?? icon) : icon)
                 .font(.system(size: 19, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Palette.segmentSelectedText : (hovered ? Palette.textBody : Palette.textTertiary))
+                .foregroundStyle(on ? Palette.segmentSelectedText : (hovered ? Palette.textBody : Palette.textSecondary))
                 .frame(width: 40, height: 40)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -133,7 +133,7 @@ struct MacIconRail: View {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.system(size: 18, weight: .regular))
                 .symbolEffect(.rotate, isActive: syncing && !reduceMotion)
-                .foregroundStyle(hovered ? Palette.textBody : Palette.textTertiary)
+                .foregroundStyle(hovered ? Palette.textBody : Palette.textSecondary)
                 .opacity(syncing ? 0.55 : 1)
                 .frame(width: 40, height: 40)
                 .background(

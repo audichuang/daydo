@@ -59,50 +59,49 @@ struct TaskRow: View {
             Button {
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
-                HStack(alignment: .top, spacing: 12) {
+                // Title wins the width; date, countdown and list name truncate first (counts keep theirs).
+                TitleTrailingRowLayout(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.title)
-                            .txt(14, .medium)
+                            .txt(15, isSelected ? .medium : .regular)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
                             .lineLimit(1)
                         if !compact, !task.content.isEmpty {
-                            Text(firstLine(task.content)).txt(12).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                            Text(firstLine(task.content)).txt(13).foregroundStyle(Palette.textSecondary).lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 3) {
                         HStack(spacing: 8) {
                             if !task.items.isEmpty {
-                                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel())
+                                Label("\(task.completedItemCount)/\(task.items.count)", systemImage: "list.bullet").labelStyle(MetaLabel()).fixedSize()
                             }
                             if task.commentCount > 0 {
-                                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel())
+                                Label("\(task.commentCount)", systemImage: "bubble.left").labelStyle(MetaLabel()).fixedSize()
                             }
                             if !task.attachments.isEmpty {
-                                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel())
+                                Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel()).fixedSize()
                             }
                             if task.repeat != nil && !isDone {
                                 Image(systemName: "repeat").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
                             }
                             if let countdown = countdownText {
-                                Text(countdown).txt(11, .semibold).foregroundStyle(accent.text)
+                                Text(countdown).txt(11, .semibold).foregroundStyle(accent.text).lineLimit(1)
                                     .padding(.horizontal, 6).padding(.vertical, 1)
                                     .background(Capsule().fill(accent.soft))
                                     .accessibilityIdentifier("taskCountdownBadge")
                             }
                             if !line.isEmpty && !isDone {
-                                Text(line).txt(12, .medium).foregroundStyle(dateColor).lineLimit(1)
+                                Text(line).txt(13).monospacedDigit().foregroundStyle(dateColor).lineLimit(1)
                             }
                         }
                         if let project, !compact || line.isEmpty {
                             HStack(spacing: 4) {
                                 ListDot(color: project.color)
-                                Text(project.name).txt(11).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                                Text(project.name).txt(12).foregroundStyle(Palette.textTertiary).lineLimit(1)
                             }
                         }
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .opacity(isDone ? 0.75 : 1)
                 .animation(Motion.check(reduceMotion), value: isDone)
@@ -114,7 +113,7 @@ struct TaskRow: View {
             .buttonStyle(.press(scale: 1, opacity: 0.95, highlight: Palette.pressHighlightStrong))
         }
         .padding(.leading, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? accent.soft : .clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? Palette.navSelection : .clear))
         .hoverEffect(.highlight)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { menu }
