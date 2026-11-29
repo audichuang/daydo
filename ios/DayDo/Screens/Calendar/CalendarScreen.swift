@@ -109,77 +109,11 @@ struct CalendarScreen: View {
     }
 
     var body: some View {
-        let inspector = inspectorMetrics
-        ZStack(alignment: .trailing) {
+        Group {
             if isRegular {
-                Palette.background.ignoresSafeArea()
-            }
-            HStack(spacing: 0) {
-                if Platform.isMac && macSidebarVisible {
-                    CalendarMacSidebar(
-                        shownMonth: shownMonth,
-                        busyDays: busyDays,
-                        projectFilter: $projectFilter,
-                        openMonth: { m in
-                            shiftPage(direction: 0) {
-                                month = m
-                                selected = m
-                                if mode == .year { modeRaw = CalMode.month.rawValue }
-                            }
-                        },
-                        openDay: { d in
-                            shiftPage(direction: 0) {
-                                selected = d
-                                month = d.firstOfMonth
-                                if mode == .year { modeRaw = CalMode.day.rawValue }
-                            }
-                        }
-                    )
-                    Rectangle().fill(Palette.separator).frame(width: 1).ignoresSafeArea()
-                }
-                ZStack(alignment: .bottomTrailing) {
-                    VStack(spacing: 0) {
-                        if Platform.isMac {
-                            macHeader
-                        } else if isRegular {
-                            padHeader
-                        } else {
-                            header
-                        }
-                        // The Mac sidebar already shows the chosen list; no duplicate chip.
-                        if model.filterMembers.count > 1 || (projectFilter != nil && !(Platform.isMac && macSidebarVisible)) {
-                            filters.padding(.horizontal, 16).padding(.top, isRegular && !Platform.isMac ? 4 : 0).padding(.bottom, 6)
-                        }
-                        content
-                    }
-                    if !Platform.isMac && !model.isViewer(projectId: projectFilter) {
-                        if isRegular {
-                            VStack {
-                                Spacer(minLength: 0)
-                                HStack {
-                                    Spacer(minLength: 0)
-                                    ComposeFAB { compose(day: sel, minute: nil) }
-                                }
-                            }
-                            .ignoresSafeArea(.keyboard)
-                        } else {
-                            ComposeFAB { compose(day: sel, minute: nil) }
-                        }
-                    }
-                }
-            }
-            .padding(.trailing, inspector.reservedTrailingWidth)
-            .allowsHitTesting(inspector.presentation != .fullWidth)
-            .accessibilityHidden(inspector.presentation == .fullWidth)
-
-            if isRegular, let id = model.inlineCalendarTaskId {
-                // Regular-width calendar (Mac and iPad): clicking an event edits it in a right-side
-                // inline pane so the calendar stays visible, using AppModel's single-editor guard.
-                InlineDetailPane(taskId: id, presentation: inspector.presentation, width: inspector.detailWidth) {
-                    withAnimation(Motion.layout(reduceMotion)) {
-                        model.calendarInspectorTaskId = nil
-                    }
-                }
+                regularBody
+            } else {
+                compactBody
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
@@ -229,6 +163,92 @@ struct CalendarScreen: View {
         }
         .onChange(of: showCompleted) { _, newValue in
             model.syncCalendarShowCompletedToWidget(newValue)
+        }
+    }
+
+    private var regularBody: some View {
+        let inspector = inspectorMetrics
+        return ZStack(alignment: .trailing) {
+            Palette.background.ignoresSafeArea()
+            HStack(spacing: 0) {
+                if Platform.isMac && macSidebarVisible {
+                    CalendarMacSidebar(
+                        shownMonth: shownMonth,
+                        busyDays: busyDays,
+                        projectFilter: $projectFilter,
+                        openMonth: { m in
+                            shiftPage(direction: 0) {
+                                month = m
+                                selected = m
+                                if mode == .year { modeRaw = CalMode.month.rawValue }
+                            }
+                        },
+                        openDay: { d in
+                            shiftPage(direction: 0) {
+                                selected = d
+                                month = d.firstOfMonth
+                                if mode == .year { modeRaw = CalMode.day.rawValue }
+                            }
+                        }
+                    )
+                    Rectangle().fill(Palette.separator).frame(width: 1).ignoresSafeArea()
+                }
+                ZStack(alignment: .bottomTrailing) {
+                    VStack(spacing: 0) {
+                        if Platform.isMac {
+                            macHeader
+                        } else {
+                            padHeader
+                        }
+                        // The Mac sidebar already shows the chosen list; no duplicate chip.
+                        if model.filterMembers.count > 1 || (projectFilter != nil && !(Platform.isMac && macSidebarVisible)) {
+                            filters.padding(.horizontal, 16).padding(.top, !Platform.isMac ? 4 : 0).padding(.bottom, 6)
+                        }
+                        content
+                    }
+                    if !Platform.isMac && !model.isViewer(projectId: projectFilter) {
+                        VStack {
+                            Spacer(minLength: 0)
+                            HStack {
+                                Spacer(minLength: 0)
+                                ComposeFAB { compose(day: sel, minute: nil) }
+                            }
+                        }
+                        .ignoresSafeArea(.keyboard)
+                    }
+                }
+            }
+            .padding(.trailing, inspector.reservedTrailingWidth)
+            .allowsHitTesting(inspector.presentation != .fullWidth)
+            .accessibilityHidden(inspector.presentation == .fullWidth)
+
+            if isRegular, let id = model.inlineCalendarTaskId {
+                // Regular-width calendar (Mac and iPad): clicking an event edits it in a right-side
+                // inline pane so the calendar stays visible, using AppModel's single-editor guard.
+                InlineDetailPane(taskId: id, presentation: inspector.presentation, width: inspector.detailWidth) {
+                    withAnimation(Motion.layout(reduceMotion)) {
+                        model.calendarInspectorTaskId = nil
+                    }
+                }
+            }
+        }
+    }
+
+    // Compact (iPhone / narrow split): keep the flat view tree free of regular-width
+    // inspector wrappers and `.accessibilityHidden(false)` so CompactTabContent's
+    // resident-tab accessibility hiding is never overridden while inactive.
+    private var compactBody: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                header
+                if model.filterMembers.count > 1 || projectFilter != nil {
+                    filters.padding(.horizontal, 16).padding(.bottom, 6)
+                }
+                content
+            }
+            if !model.isViewer(projectId: projectFilter) {
+                ComposeFAB { compose(day: sel, minute: nil) }
+            }
         }
     }
 

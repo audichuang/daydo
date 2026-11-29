@@ -1591,9 +1591,26 @@ private let guards: [Guard] = [
             requiredTokens: ["model.openCalendarTask(id)"],
             forbiddenTokens: ["Platform.isMac", "calendarInspectorTaskId ="]
         )
-        let calendarBodyInspectorSpec = MonthSpec(
+        let calendarBodyDispatchSpec = MonthSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
             anchor: "var body: some View",
+            requiredTokens: [
+                "if isRegular",
+                "regularBody",
+                "compactBody",
+            ],
+            forbiddenTokens: [
+                ".accessibilityHidden(",
+                ".allowsHitTesting(",
+                "inspectorMetrics",
+                "inspector.presentation",
+                "InlineDetailPane(",
+                "ToolbarItem(placement: .topBarLeading)",
+            ]
+        )
+        let calendarBodyInspectorSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private var regularBody: some View",
             requiredTokens: [
                 "if isRegular, let id = model.inlineCalendarTaskId",
                 "InlineDetailPane(",
@@ -1605,6 +1622,22 @@ private let guards: [Guard] = [
                 "if Platform.isMac, let id = model.inlineCalendarTaskId",
                 "TaskDetailContent(",
                 "ToolbarItem(placement: .topBarLeading)",
+            ]
+        )
+        let calendarCompactBodySpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private var compactBody: some View",
+            requiredTokens: [
+                "header",
+                "ComposeFAB",
+            ],
+            forbiddenTokens: [
+                ".accessibilityHidden(",
+                ".allowsHitTesting(",
+                "inspectorMetrics",
+                "inspector.presentation",
+                "InlineDetailPane(",
+                "Platform.isMac",
             ]
         )
         let openTaskCalendarSpec = MonthSpec(
@@ -1723,8 +1756,21 @@ private let guards: [Guard] = [
         // 3b: only assigns calendarInspectorTaskId directly
         #expect(!violations(in: "private func openCalendarTask(_ id: String) { model.calendarInspectorTaskId = id }", spec: openCalendarTaskSpec).isEmpty)
 
-        let goodCalBody = """
+        let goodCalDispatch = """
         var body: some View {
+            Group {
+                if isRegular { regularBody } else { compactBody }
+            }
+        }
+        """
+        #expect(violations(in: goodCalDispatch, spec: calendarBodyDispatchSpec).isEmpty)
+        // 4-dispatch-a: only drops compactBody split (merges compact back into shared inspector body)
+        #expect(!violations(in: "var body: some View { Group { if isRegular { regularBody } else { regularBody } } }", spec: calendarBodyDispatchSpec).isEmpty)
+        // 4-dispatch-b: only attaches inspector .accessibilityHidden(...) to the shared outer Group
+        #expect(!violations(in: goodCalDispatch.replacingOccurrences(of: "Group {", with: "Group {\n.accessibilityHidden(false)"), spec: calendarBodyDispatchSpec).isEmpty)
+
+        let goodCalBody = """
+        private var regularBody: some View {
             padHeader
             if isRegular, let id = model.inlineCalendarTaskId {
                 InlineDetailPane(taskId: id, presentation: .sideBySide, width: 380) {}
@@ -1740,6 +1786,20 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodCalBody.replacingOccurrences(of: "InlineDetailPane(", with: "TaskDetailContent("), spec: calendarBodyInspectorSpec).isEmpty)
         // 4d: only re-adds old iPad navigationBar toolbar
         #expect(!violations(in: goodCalBody.replacingOccurrences(of: "padHeader", with: "padHeader\nToolbarItem(placement: .topBarLeading) {}"), spec: calendarBodyInspectorSpec).isEmpty)
+
+        let goodCompactBody = """
+        private var compactBody: some View {
+            ZStack(alignment: .bottomTrailing) {
+                VStack(spacing: 0) { header; content }
+                ComposeFAB {}
+            }
+        }
+        """
+        #expect(violations(in: goodCompactBody, spec: calendarCompactBodySpec).isEmpty)
+        // 4e: only adds .accessibilityHidden(false) to compactBody (overrides CompactTabContent hiding)
+        #expect(!violations(in: goodCompactBody.replacingOccurrences(of: "ComposeFAB {}", with: "ComposeFAB {}.accessibilityHidden(false)"), spec: calendarCompactBodySpec).isEmpty)
+        // 4f: only adds inspector .allowsHitTesting to compactBody
+        #expect(!violations(in: goodCompactBody.replacingOccurrences(of: "ComposeFAB {}", with: "ComposeFAB {}.allowsHitTesting(true)"), spec: calendarCompactBodySpec).isEmpty)
 
         let goodOpenTask = """
         func openTask(_ id: String) {
@@ -1823,7 +1883,9 @@ private let guards: [Guard] = [
             weekRowBodySpec,
             padDayCellSpec,
             openCalendarTaskSpec,
+            calendarBodyDispatchSpec,
             calendarBodyInspectorSpec,
+            calendarCompactBodySpec,
             openTaskCalendarSpec,
             fullHeightEventMonthSpec,
             inspectorMetricsSpec,
