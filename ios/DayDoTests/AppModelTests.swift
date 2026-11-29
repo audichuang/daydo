@@ -271,15 +271,28 @@ final class AppModelTests: XCTestCase {
         model.openTask("task-1", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailFocusTrigger, 1)
 
-        // On regular-width Calendar on iPad, openTask routes to the right-side calendar inspector
-        // (reusing calendarInspectorTaskId) without yanking the user back to Tasks or opening a sheet.
+        // On regular-width Calendar on iPad, direct calendar event taps (openCalendarTask) open the
+        // right-side inspector, while external openTask requests follow the same rule as Mac:
+        // short-circuit only if already open in the inspector, otherwise open a sheet without replacing it.
         model.tab = .calendar
-        model.openTask("task-1")
+        model.openCalendarTask("task-1")
         XCTAssertEqual(model.tab, .calendar)
         XCTAssertEqual(model.calendarInspectorTaskId, "task-1")
         XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
         XCTAssertNil(model.detailTaskId)
         XCTAssertEqual(model.selectedTaskId, "task-1")
+
+        // External open for the same task already in the calendar inspector does not stack a sheet.
+        model.openTask("task-1")
+        XCTAssertNil(model.detailTaskId)
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-1")
+
+        // External open for a *different* task opens a sheet and leaves the inspector untouched.
+        model.openTask("task-2")
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.detailTaskId, "task-2")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-1")
+        XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
 
         // Single-editor guard: if a sheet is open for the same task, inlineCalendarTaskId suppresses the inline editor.
         model.detailTaskId = "task-1"
@@ -287,7 +300,8 @@ final class AppModelTests: XCTestCase {
         model.detailTaskId = nil
         XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
 
-        model.openTask("task-2")
+        // Tapping another event directly in Calendar switches the inspector.
+        model.openCalendarTask("task-2")
         XCTAssertEqual(model.tab, .calendar)
         XCTAssertEqual(model.calendarInspectorTaskId, "task-2")
         XCTAssertNil(model.detailTaskId)
@@ -671,6 +685,24 @@ final class AppModelTests: XCTestCase {
 
         model.handleWidgetDeepLink(.task("widget-task-1"))
         XCTAssertEqual(model.detailTaskId, "widget-task-1")
+
+        // Widget calendar-day deep link clears a stale iPad inspector so a full-width overlay
+        // cannot hide the requested date, while Mac keeps its inspector behavior unchanged.
+        model.detailTaskId = nil
+        model.calendarInspectorTaskId = "stale-inspector-task"
+        let nextDay = LocalDay(year: 2026, month: 11, day: 25)
+        model.handleWidgetDeepLink(.calendar(nextDay))
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.calendarNavigationDay, nextDay)
+        XCTAssertNil(model.calendarInspectorTaskId)
+
+        let (macModel, _) = try await makeModel(isMac: true)
+        await macModel.launch()
+        macModel.calendarInspectorTaskId = "mac-inspector-task"
+        macModel.handleWidgetDeepLink(.calendar(nextDay))
+        XCTAssertEqual(macModel.tab, .calendar)
+        XCTAssertEqual(macModel.calendarNavigationDay, nextDay)
+        XCTAssertEqual(macModel.calendarInspectorTaskId, "mac-inspector-task")
     }
 
     func testScenePhaseChangeBackgroundTaskAndExpirationLifecycle() async throws {

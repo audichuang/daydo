@@ -84,6 +84,17 @@ enum CalendarMonthMetrics {
     static let padBarFontSize: CGFloat = 12.5
     static let padBarStripeWidth: CGFloat = 2.5
 
+    /// Compact date-header layout used only when `maxLanes == 0` (very short cells)
+    /// so a 2-digit day and a 2-digit "+N" badge sit side-by-side with disjoint hit areas
+    /// even in narrow (~50pt) columns.
+    static let compactHeaderHorizontalPadding: CGFloat = 1
+    static let compactHeaderSpacing: CGFloat = 1
+    static let compactDateCircleSize: CGFloat = 20
+    static let compactDateFontSize: CGFloat = 11
+    static let compactBadgeFontSize: CGFloat = 9.5
+    static let compactBadgeHorizontalPadding: CGFloat = 2
+    static let compactBadgeHeight: CGFloat = 17
+
     static let macWeekdayHeaderHeight: CGFloat = 26
     static let macMonthLaneHeight: CGFloat = 18
     static let macMonthBarHeight: CGFloat = 16
@@ -240,8 +251,9 @@ final class CalendarDerivedCache {
         let weeks = layout.weeks.map { week -> WeekRowModel in
             let bars = week.bars.map { bar in
                 let startTimeText = bar.task.schedule?.startMinute.map { DateText.hm($0) }
-                let isSingleDay = !(bar.task.schedule?.isMultiDay ?? false)
-                let leadingPrefix = (isSingleDay && !bar.continues) ? (startTimeText.map { "\($0) " } ?? "") : ""
+                // Show start-time prefix for timed events (single- or multi-day) in the week
+                // they start, never on continuation weeks.
+                let leadingPrefix = !bar.continues ? (startTimeText.map { "\($0) " } ?? "") : ""
                 return WeekRowBar(
                     taskId: bar.task.id,
                     title: bar.task.title,
@@ -344,28 +356,94 @@ struct WeekRow: View, Equatable {
             if isToday { return accent.text }
             return inMonth ? Palette.textDay : Palette.textDisabled
         }()
-        let circleSize = CalendarMonthMetrics.padDateCircleSize
-        Button { pick(d) } label: {
-            VStack(spacing: 0) {
-                Text("\(d.day)")
-                    .font(.system(size: CalendarMonthMetrics.padDateFontSize, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(numberColor)
-                    .frame(width: circleSize, height: circleSize)
-                    .background {
-                        if isSelected {
-                            Circle().fill(accent.color)
-                        } else if isToday {
-                            Circle().strokeBorder(accent.color, lineWidth: 1.5)
+        let headerBadge = week.overflowBadges.first { $0.column == i && $0.lane == nil }
+        Group {
+            if let headerBadge {
+                // maxLanes == 0 (very short cell): lay out date and "+N" side-by-side in one HStack
+                // so they never overlap visually or in hit testing, even in ~50pt columns.
+                VStack(spacing: 0) {
+                    HStack(spacing: CalendarMonthMetrics.compactHeaderSpacing) {
+                        Button { pick(d) } label: {
+                            Text("\(d.day)")
+                                .font(.system(size: CalendarMonthMetrics.compactDateFontSize, weight: .semibold))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .foregroundStyle(numberColor)
+                                .frame(
+                                    width: CalendarMonthMetrics.compactDateCircleSize,
+                                    height: CalendarMonthMetrics.compactDateCircleSize
+                                )
+                                .background {
+                                    if isSelected {
+                                        Circle().fill(accent.color)
+                                    } else if isToday {
+                                        Circle().strokeBorder(accent.color, lineWidth: 1.5)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("monthDay.\(d.description)")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityHint("點按選取日期，點兩下新增任務，長按可開啟單日檢視")
+
+                        Button { openDay(d) } label: {
+                            Text("+\(headerBadge.count)")
+                                .font(.system(size: CalendarMonthMetrics.compactBadgeFontSize, weight: .semibold))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .foregroundStyle(Palette.textSecondary)
+                                .opacity(inMonth ? 1 : 0.6)
+                                .padding(.horizontal, CalendarMonthMetrics.compactBadgeHorizontalPadding)
+                                .frame(height: CalendarMonthMetrics.compactBadgeHeight)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .fill(Palette.control)
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("\(DateText.full(d)) 還有 \(headerBadge.count) 項任務")
+                        .accessibilityIdentifier("monthOverflow.\(d.description)")
                     }
+                    .padding(.horizontal, CalendarMonthMetrics.compactHeaderHorizontalPadding)
                     .padding(.top, 2)
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: colW, height: height, alignment: .top)
+                .contentShape(Rectangle())
+                .onTapGesture { pick(d) }
+                .accessibilityElement(children: .contain)
+            } else {
+                let circleSize = CalendarMonthMetrics.padDateCircleSize
+                Button { pick(d) } label: {
+                    VStack(spacing: 0) {
+                        Text("\(d.day)")
+                            .font(.system(size: CalendarMonthMetrics.padDateFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(numberColor)
+                            .frame(width: circleSize, height: circleSize)
+                            .background {
+                                if isSelected {
+                                    Circle().fill(accent.color)
+                                } else if isToday {
+                                    Circle().strokeBorder(accent.color, lineWidth: 1.5)
+                                }
+                            }
+                            .padding(.top, 2)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: colW, height: height, alignment: .top)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("monthDay.\(d.description)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityHint("點按選取日期，點兩下新增任務，長按可開啟單日檢視")
             }
-            .frame(width: colW, height: height, alignment: .top)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .simultaneousGesture(
             TapGesture(count: 2).onEnded {
                 if canCreate { create(d) }
@@ -377,9 +455,6 @@ struct WeekRow: View, Equatable {
             }
             Button("查看當日行程", systemImage: "calendar.day.timeline.left") { openDay(d) }
         }
-        .accessibilityIdentifier("monthDay.\(d.description)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityHint("點按選取日期，點兩下新增任務，長按可開啟單日檢視")
         .accessibilityAction(named: "新增任務") {
             if canCreate { create(d) }
         }
@@ -390,35 +465,65 @@ struct WeekRow: View, Equatable {
     /// cell adds a task on it; the cell itself is not a press-to-shrink touch button.
     @ViewBuilder
     private func macDayCell(_ d: LocalDay, column i: Int, isToday: Bool, inMonth: Bool, width colW: CGFloat, height: CGFloat) -> some View {
+        let headerBadge = week.overflowBadges.first { $0.column == i && $0.lane == nil }
         VStack(alignment: .leading, spacing: 0) {
-            Button { pick(d) } label: {
-                if isToday {
-                    if d.day == 1 {
-                        Text("\(d.month)月1日")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(accent.onAccent)
-                            .padding(.horizontal, 6)
-                            .frame(height: 22)
-                            .background(Capsule().fill(accent.color))
+            HStack(spacing: CalendarMonthMetrics.compactHeaderSpacing) {
+                Button { pick(d) } label: {
+                    if isToday {
+                        if d.day == 1 && headerBadge == nil {
+                            Text("\(d.month)月1日")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(accent.onAccent)
+                                .padding(.horizontal, 6)
+                                .frame(height: 22)
+                                .background(Capsule().fill(accent.color))
+                        } else {
+                            Text("\(d.day)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(accent.onAccent)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(accent.color))
+                        }
                     } else {
-                        Text("\(d.day)")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(accent.onAccent)
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill(accent.color))
+                        Text((d.day == 1 && headerBadge == nil) ? "\(d.month)月1日" : "\(d.day)")
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1)
+                            .foregroundStyle(inMonth ? Palette.textDay : Palette.textDisabled)
+                            .frame(minWidth: 22, minHeight: 22, alignment: .leading)
                     }
-                } else {
-                    Text(d.day == 1 ? "\(d.month)月1日" : "\(d.day)")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(inMonth ? Palette.textDay : Palette.textDisabled)
-                        .frame(minWidth: 22, minHeight: 22, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .help("開啟單日檢視")
+
+                if let headerBadge {
+                    Spacer(minLength: 0)
+                    Button { pick(d) } label: {
+                        Text("+\(headerBadge.count)")
+                            .font(.system(size: CalendarMonthMetrics.compactBadgeFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .foregroundStyle(Palette.textSecondary)
+                            .opacity(inMonth ? 1 : 0.6)
+                            .padding(.horizontal, CalendarMonthMetrics.compactBadgeHorizontalPadding)
+                            .frame(height: CalendarMonthMetrics.compactBadgeHeight)
+                            .background(
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(Palette.control)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help("開啟單日檢視")
+                    .accessibilityLabel("\(DateText.full(d)) 還有 \(headerBadge.count) 項任務")
+                    .accessibilityIdentifier("monthOverflow.\(d.description)")
                 }
             }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .help("開啟單日檢視")
             .padding(.top, 5)
-            .padding(.leading, 6)
+            .padding(.leading, headerBadge == nil ? 6 : 2)
+            .padding(.trailing, headerBadge == nil ? 0 : 2)
             Spacer(minLength: 0)
         }
         .frame(width: colW, height: height, alignment: .topLeading)
@@ -536,45 +641,43 @@ struct WeekRow: View, Equatable {
                 }
                 if fillsHeight {
                     ForEach(week.overflowBadges, id: \.column) { badge in
-                        let d = week.days[badge.column]
-                        let inMonth = d.month == month.month
-                        // When maxLanes == 0 (badge.lane == nil), place "+N" in the date header row
-                        // so very short cells never clip it below the date circle.
-                        let badgeY: CGFloat = badge.lane.map { topInset + CGFloat($0) * laneH }
-                            ?? (style == .pad ? 9 : 8)
-                        HStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            Button {
-                                if style == .pad {
-                                    openDay(d)
-                                } else {
-                                    pick(d)
+                        if let lane = badge.lane {
+                            let d = week.days[badge.column]
+                            let inMonth = d.month == month.month
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                Button {
+                                    if style == .pad {
+                                        openDay(d)
+                                    } else {
+                                        pick(d)
+                                    }
+                                } label: {
+                                    Text("+\(badge.count)")
+                                        .font(.system(size: style == .pad ? 11 : 10, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Palette.textSecondary)
+                                        .opacity(inMonth ? 1 : 0.6)
+                                        .padding(.horizontal, 5)
+                                        .frame(height: barHeight)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                .fill(Palette.control)
+                                        )
+                                        .contentShape(Rectangle().inset(by: -4))
                                 }
-                            } label: {
-                                Text("+\(badge.count)")
-                                    .font(.system(size: style == .pad ? 11 : 10, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Palette.textSecondary)
-                                    .opacity(inMonth ? 1 : 0.6)
-                                    .padding(.horizontal, 5)
-                                    .frame(height: barHeight)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                            .fill(Palette.control)
-                                    )
-                                    .contentShape(Rectangle().inset(by: -4))
+                                .buttonStyle(.plain)
+                                .hoverEffect(.highlight)
+                                .help("開啟單日檢視")
+                                .accessibilityLabel("\(DateText.full(d)) 還有 \(badge.count) 項任務")
+                                .accessibilityIdentifier("monthOverflow.\(d.description)")
                             }
-                            .buttonStyle(.plain)
-                            .hoverEffect(.highlight)
-                            .help("開啟單日檢視")
-                            .accessibilityLabel("\(DateText.full(d)) 還有 \(badge.count) 項任務")
-                            .accessibilityIdentifier("monthOverflow.\(d.description)")
+                            .frame(width: max(0, colW - 3), height: barHeight)
+                            .offset(
+                                x: colW * CGFloat(badge.column) + 1.5,
+                                y: topInset + CGFloat(lane) * laneH
+                            )
                         }
-                        .frame(width: max(0, colW - 3), height: barHeight)
-                        .offset(
-                            x: colW * CGFloat(badge.column) + 1.5,
-                            y: badgeY
-                        )
                     }
                 }
             }

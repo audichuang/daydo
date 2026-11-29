@@ -1611,11 +1611,36 @@ private let guards: [Guard] = [
             file: "ios/DayDo/App/AppModel.swift",
             anchor: "func openTask(",
             requiredTokens: [
-                "if isMac && mountedTab == .calendar && calendarInspectorTaskId == id",
+                "if supportsInlineTaskDetail && mountedTab == .calendar && calendarInspectorTaskId == id",
+            ],
+            forbiddenTokens: [
                 "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar",
                 "calendarInspectorTaskId = id",
+            ]
+        )
+        let fullHeightEventMonthSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private func fullHeightEventMonth(",
+            requiredTokens: [
+                "inlineOverflow: true",
+                "CalendarMonthMetrics.maxLanes(",
             ],
-            forbiddenTokens: ["if supportsInlineTaskDetail && mountedTab == .calendar"]
+            forbiddenTokens: ["inlineOverflow: false"]
+        )
+        let inspectorMetricsSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+            anchor: "private var inspectorMetrics: PadInlineDetailLayout.Metrics",
+            requiredTokens: ["PadInlineDetailLayout.resolve("],
+            forbiddenTokens: ["CalendarInspectorLayout"]
+        )
+        let widgetDayDeepLinkSpec = MonthSpec(
+            file: "ios/DayDo/App/AppModel.swift",
+            anchor: "private func applyWidgetDeepLink(",
+            requiredTokens: [
+                "if !isMac",
+                "calendarInspectorTaskId = nil",
+            ],
+            forbiddenTokens: []
         )
         let openCalendarTaskModelSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
@@ -1718,21 +1743,44 @@ private let guards: [Guard] = [
 
         let goodOpenTask = """
         func openTask(_ id: String) {
-            if isMac && mountedTab == .calendar && calendarInspectorTaskId == id { return }
-            if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }
+            if supportsInlineTaskDetail && mountedTab == .calendar && calendarInspectorTaskId == id { return }
             detailTaskId = id
         }
         """
         #expect(violations(in: goodOpenTask, spec: openTaskCalendarSpec).isEmpty)
-        // 5a: only merges Mac into iPad's unconditional calendar inspector replacement
-        #expect(!violations(in: """
-        func openTask(_ id: String) {
-            if supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }
-            detailTaskId = id
+        // 5a: only drops the calendarInspectorTaskId == id short-circuit (would stack a duplicate sheet)
+        #expect(!violations(in: "func openTask(_ id: String) { detailTaskId = id }", spec: openTaskCalendarSpec).isEmpty)
+        // 5b: only replaces calendarInspectorTaskId unconditionally on iPad (would clobber an active draft)
+        #expect(!violations(in: goodOpenTask.replacingOccurrences(of: "detailTaskId = id", with: "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }\ndetailTaskId = id"), spec: openTaskCalendarSpec).isEmpty)
+
+        let goodFullHeightMonth = """
+        private func fullHeightEventMonth(availableHeight: CGFloat, style: MonthGridStyle) -> some View {
+            let maxLanes = CalendarMonthMetrics.maxLanes(forCellHeight: 100, style: style)
+            let weeks = cache.monthWeeks(maxLanes: maxLanes, inlineOverflow: true)
+            EmptyView()
         }
-        """, spec: openTaskCalendarSpec).isEmpty)
-        // 5b: only drops iPad regular calendar routing
-        #expect(!violations(in: goodOpenTask.replacingOccurrences(of: "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }", with: ""), spec: openTaskCalendarSpec).isEmpty)
+        """
+        #expect(violations(in: goodFullHeightMonth, spec: fullHeightEventMonthSpec).isEmpty)
+        // 5c: only drops inlineOverflow: true from CalendarScreen.fullHeightEventMonth
+        #expect(!violations(in: goodFullHeightMonth.replacingOccurrences(of: ", inlineOverflow: true", with: ""), spec: fullHeightEventMonthSpec).isEmpty)
+
+        let goodInspectorMetrics = """
+        private var inspectorMetrics: PadInlineDetailLayout.Metrics {
+            return PadInlineDetailLayout.resolve(availableWidth: canvasWidth, preferredDetailWidth: 380, hasSelection: true)
+        }
+        """
+        #expect(violations(in: goodInspectorMetrics, spec: inspectorMetricsSpec).isEmpty)
+        // 5d: only bypasses PadInlineDetailLayout.resolve in CalendarScreen.inspectorMetrics
+        #expect(!violations(in: "private var inspectorMetrics: PadInlineDetailLayout.Metrics { PadInlineDetailLayout.Metrics(canShowSideBySide: true, presentation: .sideBySide, detailWidth: 380, reservedTrailingWidth: 381) }", spec: inspectorMetricsSpec).isEmpty)
+
+        let goodWidgetDeepLink = """
+        private func applyWidgetDeepLink(_ link: WidgetDeepLink) {
+            if !isMac { calendarInspectorTaskId = nil }
+        }
+        """
+        #expect(violations(in: goodWidgetDeepLink, spec: widgetDayDeepLinkSpec).isEmpty)
+        // 5e: only drops clearing calendarInspectorTaskId on iPad widget day deep link
+        #expect(!violations(in: "private func applyWidgetDeepLink(_ link: WidgetDeepLink) { tab = .calendar }", spec: widgetDayDeepLinkSpec).isEmpty)
 
         let goodOpenCalModel = """
         func openCalendarTask(_ id: String) {
@@ -1775,6 +1823,9 @@ private let guards: [Guard] = [
             openCalendarTaskSpec,
             calendarBodyInspectorSpec,
             openTaskCalendarSpec,
+            fullHeightEventMonthSpec,
+            inspectorMetricsSpec,
+            widgetDayDeepLinkSpec,
             openCalendarTaskModelSpec,
             inlineCalendarIdSpec,
             macTaskColumnsSpec,

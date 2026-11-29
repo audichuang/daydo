@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 import DayDoCore
 @testable import DayDo
@@ -342,6 +343,7 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertEqual(model.detailTaskId, "task-A")
     }
 
+    @MainActor
     func testMonthMaxLanesAllowsZeroAndMonthLayoutCountsAllInOverflow() {
         // iPad: topInset 34, bottomInset 1, laneHeight 17 (no empty overflow reserve row).
         XCTAssertEqual(CalendarMonthMetrics.maxLanes(forCellHeight: 40, style: .pad), 0)
@@ -384,5 +386,46 @@ final class KanbanDropTests: XCTestCase {
         let narrow = PadInlineDetailLayout.resolve(availableWidth: 626, preferredDetailWidth: 380, hasSelection: true)
         XCTAssertEqual(narrow.presentation, .fullWidth)
         XCTAssertEqual(narrow.reservedTrailingWidth, 0)
+
+        // maxLanes == 0 compact header row fits a 2-digit day and 2-digit "+99" badge side-by-side
+        // within a 50pt narrow column with zero overlap.
+        let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: CalendarMonthMetrics.compactBadgeFontSize, weight: .semibold)
+        let twoDigitBadgeWidth = ceil(("+99" as NSString).size(withAttributes: [.font: badgeFont]).width)
+            + CalendarMonthMetrics.compactBadgeHorizontalPadding * 2
+        let requiredWidth = CalendarMonthMetrics.compactHeaderHorizontalPadding * 2
+            + CalendarMonthMetrics.compactDateCircleSize
+            + CalendarMonthMetrics.compactHeaderSpacing
+            + twoDigitBadgeWidth
+        XCTAssertLessThanOrEqual(requiredWidth, 50, "Expected 2-digit day + '+99' badge (\(requiredWidth)pt) to fit inside 50pt column")
+
+        // Multi-day timed events keep their start-time prefix in the week where they start,
+        // and omit it on continuation weeks.
+        let fri = LocalDay(year: 2026, month: 11, day: 13) // Friday (week 2)
+        let sun = LocalDay(year: 2026, month: 11, day: 15) // Sunday (week 3 continuation)
+        let overnight = makeTask(
+            id: "multi-timed",
+            schedule: Schedule(
+                startDay: fri,
+                startMinute: 18 * 60,
+                endDay: sun,
+                endMinute: 9 * 60,
+                timeZone: TimeZone.current.identifier
+            )
+        )
+        let cache = CalendarDerivedCache()
+        let weeks = cache.monthWeeks(
+            tasksVersion: 1,
+            projectFilter: nil,
+            month: LocalDay(year: 2026, month: 11, day: 1),
+            projects: [],
+            tasks: [overnight],
+            maxLanes: 4,
+            inlineOverflow: true
+        )
+        let startBar = weeks[1].bars.first { $0.taskId == "multi-timed" }
+        let contBar = weeks[2].bars.first { $0.taskId == "multi-timed" }
+        XCTAssertEqual(startBar?.leadingTimePrefix, "18:00 ")
+        XCTAssertEqual(contBar?.continues, true)
+        XCTAssertEqual(contBar?.leadingTimePrefix, "")
     }
 }

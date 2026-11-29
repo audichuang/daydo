@@ -217,10 +217,11 @@ final class AppModel {
     /// Opens a task's detail through a single presentation rule based only on editors
     /// that are actually mounted and visible for the current shell (never leftover ids
     /// from unmounted tabs):
-    /// - On Mac, if `id` is already open in a currently mounted Calendar inspector (on `.calendar`
-    ///   or behind floating `.search`), return to `.calendar` without stacking a sheet; other
-    ///   external opens (notifications, deep links, floating search) fall through to a sheet.
-    /// - On regular-width iPad when `.calendar` is mounted, route `id` into `calendarInspectorTaskId`.
+    /// - When the current shell supports inline detail (`supportsInlineTaskDetail`) and
+    ///   `.calendar` is mounted (including behind Mac floating `.search`), only short-circuit
+    ///   when `id` is already open in `calendarInspectorTaskId` (returning to `.calendar`
+    ///   without stacking a sheet). Other external opens (notifications, widget deep links,
+    ///   floating search) fall through to a sheet so an active calendar editor draft is preserved.
     /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`)
     ///   and the Tasks workspace is actually mounted (`mountedWorkspaceTab == .tasks`):
     ///   - On Mac floating `.search` over `.tasks`, only dismiss search back to `.tasks`
@@ -230,18 +231,8 @@ final class AppModel {
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
         guard !hasActiveRootSheet else { return }
         let mountedTab = mountedWorkspaceTab
-        if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
+        if supportsInlineTaskDetail && mountedTab == .calendar && calendarInspectorTaskId == id {
             if tab == .search { tab = .calendar }
-            return
-        }
-        if !isMac && supportsInlineTaskDetail && mountedTab == .calendar {
-            if calendarInspectorTaskId == id {
-                if focusIfAlreadyInline {
-                    detailFocusTrigger += 1
-                }
-            } else {
-                calendarInspectorTaskId = id
-            }
             return
         }
         if supportsInlineTaskDetail && mountedTab == .tasks {
@@ -1303,6 +1294,9 @@ final class AppModel {
             drawerOpen = false
             tab = .calendar
             if let day {
+                if !isMac {
+                    calendarInspectorTaskId = nil
+                }
                 calendarNavigationDay = day
                 calendarNavigationTrigger += 1
             }
