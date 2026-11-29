@@ -70,6 +70,34 @@ public extension SRGBColor {
 
 /// Shared contrast-checked color roles for flat iPad task rows.
 public enum FlatTaskRowColors {
+    public enum DateRole: Equatable, Sendable {
+        case done
+        case overdue
+        case today
+        case secondary
+    }
+
+    /// Single flat-row date-role rule shared by `TaskRow` and `AgendaRow`.
+    /// Colors by `displayDay` when provided so a multi-day task shown under a future day
+    /// (e.g. a 明天 section or a future agenda day) reads as `.secondary`, not `.today`.
+    public static func dateRole(
+        for task: TodoTask,
+        isDone: Bool,
+        today: LocalDay,
+        displayDay: LocalDay? = nil,
+        forceOverdue: Bool = false
+    ) -> DateRole {
+        if isDone { return .done }
+        guard let schedule = task.schedule else { return .secondary }
+        if forceOverdue || TaskGrouping.isOverdue(task, today: today) {
+            return .overdue
+        }
+        if schedule.occurs(on: today) && (displayDay ?? today) == today {
+            return .today
+        }
+        return .secondary
+    }
+
     public static let darkCanvas = SRGBColor(hex: "#0E0F10")
     public static let lightCanvas = SRGBColor(hex: "#F2F3F5")
     public static let selectedOverlayAlpha: Double = 0.18

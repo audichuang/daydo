@@ -153,7 +153,7 @@ final class CalendarDerivedCache {
     private var busyKey: (Int, String?, Int)?
     private var cachedBusyDays: Set<LocalDay> = []
 
-    private var timeGridKey: (Int, String?, UUID?, [LocalDay])?
+    private var timeGridKey: (Int, String?, UUID?, [LocalDay], Int)?
     private var cachedTimeGrid: CalendarProjection.TimeGridData?
 
     func gridDays(for month: LocalDay) -> [LocalDay] {
@@ -300,17 +300,18 @@ final class CalendarDerivedCache {
         projectFilter: String?,
         pendingMove: PendingBlockMove?,
         days: [LocalDay],
-        tasks: [TodoTask]
+        tasks: [TodoTask],
+        minDuration: Int = TimeGridDrag.stepMinutes
     ) -> CalendarProjection.TimeGridData {
         let token = pendingMove?.token
         if let key = timeGridKey, let cached = cachedTimeGrid,
-           key.0 == tasksVersion, key.1 == projectFilter, key.2 == token, key.3 == days {
+           key.0 == tasksVersion, key.1 == projectFilter, key.2 == token, key.3 == days, key.4 == minDuration {
             return cached
         }
         let base = filteredTasks(tasksVersion: tasksVersion, projectFilter: projectFilter, tasks: tasks)
         let pending = pendingMove.map { CalendarProjection.ScheduleOverride(taskId: $0.taskId, schedule: $0.schedule) }
-        let data = CalendarProjection.timeGridData(tasks: base, days: days, pendingMove: pending)
-        timeGridKey = (tasksVersion, projectFilter, token, days)
+        let data = CalendarProjection.timeGridData(tasks: base, days: days, pendingMove: pending, minDuration: minDuration)
+        timeGridKey = (tasksVersion, projectFilter, token, days, minDuration)
         cachedTimeGrid = data
         return data
     }
@@ -351,11 +352,6 @@ struct WeekRow: View, Equatable {
         width colW: CGFloat,
         height: CGFloat
     ) -> some View {
-        let numberColor: Color = {
-            if isSelected { return accent.onAccent }
-            if isToday { return accent.text }
-            return inMonth ? Palette.textDay : Palette.textDisabled
-        }()
         let headerBadge = week.overflowBadges.first { $0.column == i && $0.lane == nil }
         Group {
             if let headerBadge {
@@ -364,24 +360,16 @@ struct WeekRow: View, Equatable {
                 VStack(spacing: 0) {
                     HStack(spacing: CalendarMonthMetrics.compactHeaderSpacing) {
                         Button { pick(d) } label: {
-                            Text("\(d.day)")
-                                .font(.system(size: CalendarMonthMetrics.compactDateFontSize, weight: .semibold))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .foregroundStyle(numberColor)
-                                .frame(
-                                    width: CalendarMonthMetrics.compactDateCircleSize,
-                                    height: CalendarMonthMetrics.compactDateCircleSize
-                                )
-                                .background {
-                                    if isSelected {
-                                        Circle().fill(accent.color)
-                                    } else if isToday {
-                                        Circle().strokeBorder(accent.color, lineWidth: 1.5)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                            PadDayMarker(
+                                day: d.day,
+                                isSelected: isSelected,
+                                isToday: isToday,
+                                inMonth: inMonth,
+                                fontSize: CalendarMonthMetrics.compactDateFontSize,
+                                circleSize: CalendarMonthMetrics.compactDateCircleSize
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("monthDay.\(d.description)")
@@ -417,22 +405,17 @@ struct WeekRow: View, Equatable {
                 .onTapGesture { pick(d) }
                 .accessibilityElement(children: .contain)
             } else {
-                let circleSize = CalendarMonthMetrics.padDateCircleSize
                 Button { pick(d) } label: {
                     VStack(spacing: 0) {
-                        Text("\(d.day)")
-                            .font(.system(size: CalendarMonthMetrics.padDateFontSize, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(numberColor)
-                            .frame(width: circleSize, height: circleSize)
-                            .background {
-                                if isSelected {
-                                    Circle().fill(accent.color)
-                                } else if isToday {
-                                    Circle().strokeBorder(accent.color, lineWidth: 1.5)
-                                }
-                            }
-                            .padding(.top, 2)
+                        PadDayMarker(
+                            day: d.day,
+                            isSelected: isSelected,
+                            isToday: isToday,
+                            inMonth: inMonth,
+                            fontSize: CalendarMonthMetrics.padDateFontSize,
+                            circleSize: CalendarMonthMetrics.padDateCircleSize
+                        )
+                        .padding(.top, 2)
                         Spacer(minLength: 0)
                     }
                     .frame(width: colW, height: height, alignment: .top)
@@ -691,6 +674,48 @@ struct WeekRow: View, Equatable {
                 Rectangle().fill(Palette.gridLine).frame(height: 1)
             } else if style == .mac {
                 Rectangle().fill(Palette.separator).frame(height: 1)
+            }
+        }
+    }
+}
+
+/// Shared iPad regular date circle used by Month (`WeekRow.padDayCell`) and List
+/// mini-month (`CalendarDayCell`): selected wins with a filled accent circle, today
+/// draws an accent outline circle, and out-of-month dates dim to `Palette.textDisabled`.
+struct PadDayMarker: View {
+    @Environment(\.accent) private var accent
+    var day: Int
+    var isSelected: Bool
+    var isToday: Bool
+    var inMonth: Bool = true
+    var fontSize: CGFloat = CalendarMonthMetrics.padDateFontSize
+    var fontWeight: Font.Weight = .semibold
+    var circleSize: CGFloat = CalendarMonthMetrics.padDateCircleSize
+    var scalesWithTextSize: Bool = false
+
+    private var numberColor: Color {
+        if isSelected { return accent.onAccent }
+        if isToday { return accent.text }
+        return inMonth ? Palette.textDay : Palette.textDisabled
+    }
+
+    var body: some View {
+        Group {
+            if scalesWithTextSize {
+                Text("\(day)").txt(fontSize, fontWeight)
+            } else {
+                Text("\(day)").font(.system(size: fontSize, weight: fontWeight))
+            }
+        }
+        .monospacedDigit()
+        .foregroundStyle(numberColor)
+        .lineLimit(1)
+        .frame(width: circleSize, height: circleSize)
+        .background {
+            if isSelected {
+                Circle().fill(accent.color)
+            } else if isToday {
+                Circle().strokeBorder(accent.color, lineWidth: 1.5)
             }
         }
     }

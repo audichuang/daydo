@@ -237,6 +237,63 @@ import Testing
         #expect(TimeGridDrag.hitTestBlock(x: 160, y: 800, days: [d0, d1], tasks: [a, b, c], gutter: 40, columnWidth: 100, hourHeight: 60) == nil)
     }
 
+    @Test func backToBack15MinuteEventsAt52ptDoNotOverlapInLayoutOrHitTest() {
+        let d0 = day("2026-11-18")
+        let hourHeight = 52.0
+        let firstSchedule = Schedule.timed(d0, start: 600, end: 615) // 10:00–10:15
+        let secondSchedule = Schedule.timed(d0, start: 615, end: 630) // 10:15–10:30
+        let thirdSchedule = Schedule.timed(d0, start: 630, end: 645) // 10:30–10:45
+        let first = timedTask("a", firstSchedule)
+        let second = timedTask("b", secondSchedule)
+        let third = timedTask("c", thirdSchedule)
+
+        let minDuration = TimeGridDrag.minVisualDuration(hourHeight: hourHeight)
+        #expect(minDuration == 24)
+
+        let blocks = DayLayout.blocks(for: [first, second, third], on: d0, minDuration: minDuration)
+        #expect(blocks.count == 3)
+        #expect(blocks.map(\.task.id) == ["a", "b", "c"])
+        // A (10:00–10:15) and B (10:15–10:30) would overlap by 5pt in one lane at 52pt/hr, so they
+        // split side-by-side; C (10:30–10:45) starts after A's visual footprint and reuses lane 0.
+        #expect(blocks.map(\.lane) == [0, 1, 0])
+        #expect(blocks.map(\.lanes) == [2, 2, 2])
+
+        // Stored event times stay untouched.
+        #expect(blocks[0].task.schedule == firstSchedule)
+        #expect(blocks[1].task.schedule == secondSchedule)
+        #expect(blocks[2].task.schedule == thirdSchedule)
+
+        // Same-lane blocks (A and C in lane 0) have non-overlapping rendered rectangles + gap.
+        let yA = Double(blocks[0].start) / 60.0 * hourHeight
+        let hA = TimeGridDrag.blockHeight(durationMinutes: blocks[0].end - blocks[0].start, hourHeight: hourHeight)
+        let yC = Double(blocks[2].start) / 60.0 * hourHeight
+        #expect(hA >= TimeGridDrag.minBlockHeight)
+        #expect(yA + hA + TimeGridDrag.blockVerticalGap <= yC)
+
+        // CalendarProjection.timeGridData agrees with DayLayout.blocks.
+        let gridData = CalendarProjection.timeGridData(tasks: [first, second, third], days: [d0], minDuration: minDuration)
+        #expect(gridData.blocksByDay == [blocks])
+
+        // Hit-testing at 52pt hits A in lane 0 and B in lane 1 even in the shared Y band (10:15–10:21).
+        let gutter = 52.0
+        let colW = 120.0
+        let lane0X = gutter + colW * 0.25
+        let lane1X = gutter + colW * 0.75
+        let sharedY = 615.0 / 60.0 * hourHeight + 3.0 // 536pt: inside both A [520..538.8] and B [533..551.8]
+
+        let hitA = TimeGridDrag.hitTestBlock(x: lane0X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        #expect(hitA?.block.task.id == "a")
+        #expect(hitA?.block.lane == 0)
+
+        let hitB = TimeGridDrag.hitTestBlock(x: lane1X, y: sharedY, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        #expect(hitB?.block.task.id == "b")
+        #expect(hitB?.block.lane == 1)
+
+        let hitC = TimeGridDrag.hitTestBlock(x: lane0X, y: yC + 6.0, days: [d0], tasks: [first, second, third], gutter: gutter, columnWidth: colW, hourHeight: hourHeight)
+        #expect(hitC?.block.task.id == "c")
+        #expect(hitC?.block.lane == 0)
+    }
+
     @Test func editorMoveCharacterization() {
         let step = 5
         let maxEnd = 1560

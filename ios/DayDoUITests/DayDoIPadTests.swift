@@ -999,9 +999,59 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(weekLayoutToggle.waitForExistence(timeout: 3), app.debugDescription)
         weekLayoutToggle.tap()
         XCTAssertTrue(app.otherElements["weekAgenda"].waitForExistence(timeout: 4), app.debugDescription)
+
+        // Fill Saturday's cell (bottom-right, directly above the iPad FAB) so it overflows
+        // and verify its bottom-most +N control stays visible, above the FAB, and tappable.
+        let now = Date()
+        let cal = Calendar.current
+        let daysUntilSat = 7 - cal.component(.weekday, from: now)
+        let satDate = cal.date(byAdding: .day, value: daysUntilSat, to: now)!
+        let satComps = cal.dateComponents([.year, .month, .day], from: satDate)
+        let satStr = String(format: "%04d-%02d-%02d", satComps.year!, satComps.month!, satComps.day!)
+        let satMiniBtn = app.buttons["weekAgendaMini-\(satStr)"]
+        XCTAssertTrue(satMiniBtn.waitForExistence(timeout: 3), app.debugDescription)
+        satMiniBtn.tap()
+
+        let fab = app.buttons["新增任務"]
+        XCTAssertTrue(fab.waitForExistence(timeout: 3), app.debugDescription)
+        fab.tap()
+        let composer = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 3), app.debugDescription)
+        for idx in 1...6 {
+            composer.tap()
+            composer.typeText("週六排程 \(idx)")
+            app.buttons["新增"].tap()
+        }
+        app.typeKey(.escape, modifierFlags: [])
+        _ = composer.waitForNonExistence(timeout: 2)
+        if composer.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).tap()
+            XCTAssertTrue(composer.waitForNonExistence(timeout: 3))
+        }
+
+        let satMore = app.buttons["weekAgendaMore-\(satStr)"]
+        XCTAssertTrue(satMore.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(satMore.isHittable, "Saturday's +N button must be hittable above the FAB")
+        XCTAssertLessThanOrEqual(
+            satMore.frame.maxY,
+            fab.frame.minY + 1,
+            "Saturday's bottom item/overflow (\(satMore.frame.maxY)) must not be covered by FAB (\(fab.frame.minY))"
+        )
         shot("ipad-landscape-calendar-week-agenda")
+
+        // Tapping Saturday's +N opens Day view, proving the FAB does not intercept it.
+        satMore.tap()
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(modeButton.label.contains("日"), "Tapping Saturday +N should open Day view, got: \(modeButton.label)")
+
+        // Return to Week and toggle back to time grid.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["週"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["週"].tap()
+        XCTAssertTrue(weekLayoutToggle.waitForExistence(timeout: 3), app.debugDescription)
         weekLayoutToggle.tap()
         XCTAssertTrue(hhmmGutter.waitForExistence(timeout: 4), app.debugDescription)
+        app.buttons["calendarToday"].tap()
 
         // 3-day.
         modeButton.tap()
@@ -1024,6 +1074,40 @@ final class DayDoIPadTests: XCTestCase {
         let janTitle = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 月'")).firstMatch
         XCTAssertTrue(janTitle.waitForExistence(timeout: 4), app.debugDescription)
         shot("ipad-landscape-calendar-year")
+
+        // Year -> swipe to next year -> switch to collapsed list mode: selected aligns with shownMonth.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["清單"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["清單"].tap()
+        XCTAssertTrue(collapseBtn.waitForExistence(timeout: 3), app.debugDescription)
+        collapseBtn.tap()
+        XCTAssertTrue(app.buttons["展開整個月份"].waitForExistence(timeout: 3), app.debugDescription)
+
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["年"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["年"].tap()
+        XCTAssertTrue(janTitle.waitForExistence(timeout: 4), app.debugDescription)
+
+        let nextYear = cal.component(.year, from: now) + 1
+        let startDrag = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        let endDrag = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        startDrag.press(forDuration: 0.05, thenDragTo: endDrag)
+        let titleBtn = app.buttons["calendarTitle"]
+        let nextYearPred = NSPredicate(format: "label CONTAINS %@", "\(nextYear) 年")
+        expectation(for: nextYearPred, evaluatedWith: titleBtn)
+        waitForExpectations(timeout: 4)
+
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["清單"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["清單"].tap()
+        XCTAssertTrue(app.buttons["展開整個月份"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(titleBtn.label.contains("\(nextYear) 年"), "List mode should stay on \(nextYear), got: \(titleBtn.label)")
+        let firstOfMonthPrefix = "\(comps.month!) 月 1 日"
+        let firstOfMonthCell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", firstOfMonthPrefix)).firstMatch
+        XCTAssertTrue(firstOfMonthCell.waitForExistence(timeout: 3), "Collapsed list week should contain aligned day 1 of shown month")
+        XCTAssertTrue(firstOfMonthCell.isSelected, "Aligned day 1 should be selected in collapsed list mode")
+        let alignedAgendaHeading = app.staticTexts["\(comps.month!)月1日"]
+        XCTAssertTrue(alignedAgendaHeading.waitForExistence(timeout: 3), "Agenda heading should match aligned day 1, not previous year's day")
     }
 
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {

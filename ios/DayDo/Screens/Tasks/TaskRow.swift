@@ -384,16 +384,23 @@ struct TaskRow: View {
     var dateColor: Color { resolvedDateColor(flat: false) }
 
     private func resolvedDateColor(flat: Bool) -> Color {
-        if flat && isDone { return Palette.flatRowDone }
-        guard let s = task.schedule else { return flat ? Palette.flatRowSecondary : Palette.textMuted }
+        if flat {
+            return Palette.flatRowDateColor(
+                for: task,
+                isDone: isDone,
+                today: model.today,
+                displayDay: sectionDay,
+                forceOverdue: sectionKind == .overdue,
+                accent: accent
+            )
+        }
+        guard let s = task.schedule else { return Palette.textMuted }
         if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) {
-            return flat ? Palette.flatRowOverdue : Palette.overdue
+            return Palette.overdue
         }
-        // Flat rows color by the section's day, so a multi-day task under 明天 reads as a future date.
-        if s.occurs(on: model.today) && (!flat || (sectionDay ?? model.today) == model.today) {
-            return flat ? Palette.flatRowAccentText(accent) : accent.text
+        if s.occurs(on: model.today) {
+            return accent.text
         }
-        if flat { return Palette.flatRowSecondary }
         return s.startDay > model.today ? accent.text.opacity(0.85) : Palette.textMuted
     }
 

@@ -136,9 +136,7 @@ struct CalendarScreen: View {
             case .today: goToday()
             case .setMode(let targetMode):
                 if mode != targetMode {
-                    withAnimation(Motion.toggle(reduceMotion)) {
-                        modeRaw = targetMode.rawValue
-                    }
+                    setMode(targetMode)
                 }
             }
         }
@@ -604,7 +602,7 @@ struct CalendarScreen: View {
         ForEach(CalMode.allCases.filter { !(Platform.isMac && $0 == .list) }) { m in
             let itemTitle = showShortcuts ? (m.macShortcutKey.map { "\(m.label)  \($0)" } ?? m.label) : m.label
             Button {
-                withAnimation(Motion.toggle(reduceMotion)) { modeRaw = m.rawValue }
+                setMode(m)
             } label: {
                 if m == mode { Label(itemTitle, systemImage: "checkmark") } else { Label(itemTitle, systemImage: m.icon) }
             }
@@ -822,6 +820,15 @@ struct CalendarScreen: View {
         }
     }
 
+    private func setMode(_ targetMode: CalMode) {
+        let next = viewport.switchingMode(to: targetMode)
+        withAnimation(Motion.toggle(reduceMotion)) {
+            if next.shownMonth != shownMonth { month = next.shownMonth }
+            if next.selected != sel { selected = next.selected }
+            modeRaw = next.mode.rawValue
+        }
+    }
+
     func applyShift(_ dir: Int) {
         let next = viewport.shifted(by: dir)
         month = next.shownMonth
@@ -976,12 +983,16 @@ struct CalendarScreen: View {
                 }
             case .week, .threeDay, .day:
                 let days = rangeDays
+                let timeGridMinDuration = TimeGridDrag.minVisualDuration(
+                    hourHeight: Double(TimeGrid.hourHeight(isRegular: isRegular))
+                )
                 let timeGrid = cache.timeGridData(
                     tasksVersion: tasksVersion,
                     projectFilter: projectFilter,
                     pendingMove: pendingMove,
                     days: days,
-                    tasks: tasks
+                    tasks: tasks,
+                    minDuration: timeGridMinDuration
                 )
                 ZStack {
                     if mode == .week && weekAgendaStyle {
@@ -1039,6 +1050,9 @@ struct CalendarScreen: View {
         }
         .onChange(of: modeRaw) { _, _ in
             // Non-animated cleanup when mode changes.
+            let aligned = viewport.switchingMode(to: mode)
+            if aligned.shownMonth != shownMonth { month = aligned.shownMonth }
+            if aligned.selected != sel { selected = aligned.selected }
             gridDragLock.isActive = false
             drag.horizontalOffset = 0
             drag.collapseY = 0

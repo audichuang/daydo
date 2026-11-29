@@ -6,6 +6,20 @@ public enum TimeGridDrag {
     public static let stepMinutes = 15
     public static let maxStartMinute = 24 * 60 - stepMinutes
     public static let minBlockHeight = 18.0
+    public static let blockVerticalGap = 2.0
+
+    /// Minimum visual duration (in minutes) occupied by a timed block at `hourHeight`
+    /// so blocks clamped to `minBlockHeight` plus `blockVerticalGap` do not visually
+    /// overlap or cover a following block in the same lane.
+    public static func minVisualDuration(hourHeight: Double) -> Int {
+        guard hourHeight > 0 else { return stepMinutes }
+        return max(stepMinutes, Int(ceil((minBlockHeight + blockVerticalGap) / hourHeight * 60.0)))
+    }
+
+    /// Rendered height in points for a timed block spanning `durationMinutes` at `hourHeight`.
+    public static func blockHeight(durationMinutes: Int, hourHeight: Double) -> Double {
+        max(Double(durationMinutes) / 60.0 * hourHeight - blockVerticalGap, minBlockHeight)
+    }
 
     public struct RangeResult: Equatable, Sendable {
         public var startMinute: Int
@@ -129,14 +143,14 @@ public enum TimeGridDrag {
               y >= 0, y <= hourHeight * 24 else { return nil }
         let col = columnIndex(x: x, gutter: gutter, columnWidth: columnWidth, columnCount: days.count)
         let day = days[col]
-        let blocks = DayLayout.blocks(for: tasks, on: day)
+        let blocks = DayLayout.blocks(for: tasks, on: day, minDuration: minVisualDuration(hourHeight: hourHeight))
         let colX = gutter + columnWidth * Double(col)
         for b in blocks.reversed() {
             let laneW = columnWidth / Double(b.lanes)
             let bx = colX + laneW * Double(b.lane) + 1
             let bw = laneW - 2
             let by = Double(b.start) / 60.0 * hourHeight
-            let bh = max(Double(b.end - b.start) / 60.0 * hourHeight - 2, minBlockHeight)
+            let bh = blockHeight(durationMinutes: b.end - b.start, hourHeight: hourHeight)
             if x >= bx, x <= bx + bw, y >= by, y <= by + bh {
                 return BlockHit(columnIndex: col, day: day, block: b)
             }

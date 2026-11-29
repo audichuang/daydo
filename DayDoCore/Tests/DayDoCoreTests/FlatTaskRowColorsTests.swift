@@ -52,4 +52,56 @@ import Testing
             }
         }
     }
+
+    @Test func dateRoleClassifiesDoneOverdueTodayAndMultiDayByDisplayDay() {
+        let today = LocalDay("2026-11-29")!
+        let yesterday = today.adding(days: -1)
+        let tomorrow = today.adding(days: 1)
+
+        func task(schedule: Schedule?, status: Int = 0) -> TodoTask {
+            TodoTask(
+                id: "t",
+                projectId: "p1",
+                title: "t",
+                content: "",
+                priority: .none,
+                status: status,
+                schedule: schedule,
+                start: nil,
+                due: nil,
+                allDay: schedule?.isAllDay ?? false,
+                timeZone: nil,
+                reminders: [],
+                repeat: nil,
+                tags: [],
+                items: [],
+                assigneeId: nil,
+                sortKey: "a",
+                completedAt: status == 2 ? 1000 : nil,
+                createdAt: 0,
+                updatedAt: 0,
+                deletedAt: nil,
+                attachments: [],
+                commentCount: 0,
+                sourceRaw: nil,
+                importNote: nil
+            )
+        }
+
+        let overdueTask = task(schedule: .allDay(yesterday))
+        let todayTask = task(schedule: .timed(today, start: 600, end: 660))
+        let multiDay = task(schedule: .allDay(today, through: tomorrow))
+        let futureTask = task(schedule: .allDay(tomorrow))
+        let undatedTask = task(schedule: nil)
+
+        #expect(FlatTaskRowColors.dateRole(for: overdueTask, isDone: true, today: today) == .done)
+        #expect(FlatTaskRowColors.dateRole(for: overdueTask, isDone: false, today: today) == .overdue)
+        #expect(FlatTaskRowColors.dateRole(for: todayTask, isDone: false, today: today, forceOverdue: true) == .overdue)
+        #expect(FlatTaskRowColors.dateRole(for: todayTask, isDone: false, today: today) == .today)
+        #expect(FlatTaskRowColors.dateRole(for: multiDay, isDone: false, today: today, displayDay: today) == .today)
+        // Multi-day task shown under 明天 (section or agenda day) reads as secondary, not today.
+        #expect(FlatTaskRowColors.dateRole(for: multiDay, isDone: false, today: today, displayDay: tomorrow) == .secondary)
+        #expect(FlatTaskRowColors.dateRole(for: futureTask, isDone: false, today: today, displayDay: tomorrow) == .secondary)
+        #expect(FlatTaskRowColors.dateRole(for: undatedTask, isDone: false, today: today) == .secondary)
+    }
 }

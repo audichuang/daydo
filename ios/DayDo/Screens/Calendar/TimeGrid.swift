@@ -61,7 +61,8 @@ struct TimeGrid: View {
         return ContinuousClock.now < until
     }
 
-    var hourH: CGFloat { isRegular ? 52 : 56 }
+    static func hourHeight(isRegular: Bool) -> CGFloat { isRegular ? 52 : 56 }
+    var hourH: CGFloat { Self.hourHeight(isRegular: isRegular) }
     var gutter: CGFloat { isRegular ? 52 : 40 }
 
     var body: some View {
@@ -377,7 +378,7 @@ struct TimeGrid: View {
     func block(_ b: DayLayout.Block, colW: CGFloat) -> some View {
         let colorHex = model.project(b.task.projectId)?.color
         let w = colW / CGFloat(b.lanes) - 2
-        let h = max(CGFloat(b.end - b.start) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
+        let h = CGFloat(TimeGridDrag.blockHeight(durationMinutes: b.end - b.start, hourHeight: Double(hourH)))
         let done = b.task.isCompleted
         let owner = partnerOwner(for: b.task, show: showOwnerAvatars, members: model.members)
         return blockContent(task: b.task, schedule: b.task.schedule, colorHex: colorHex, owner: owner, width: w, height: h)
@@ -546,15 +547,16 @@ struct TimeGrid: View {
                 }()
                 let colorHex = model.project(task.projectId)?.color
                 let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
+                let minDuration = TimeGridDrag.minVisualDuration(hourHeight: Double(hourH))
                 let segments: [(Int, DayLayout.Block)] = days.enumerated().flatMap { colIdx, d in
-                    DayLayout.blocks(for: [previewTask], on: d).map { (colIdx, $0) }
+                    DayLayout.blocks(for: [previewTask], on: d, minDuration: minDuration).map { (colIdx, $0) }
                 }
                 let primarySegment = segments.first(where: { $0.0 == targetColIdx }) ?? segments.first
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(segments.enumerated()), id: \.offset) { _, entry in
                         let (colIdx, seg) = entry
                         let w = colW - 2
-                        let h = max(CGFloat(seg.end - seg.start) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
+                        let h = CGFloat(TimeGridDrag.blockHeight(durationMinutes: seg.end - seg.start, hourHeight: Double(hourH)))
                         let x = gutter + colW * CGFloat(colIdx) + 1
                         let y = CGFloat(seg.start) / 60 * hourH
                         blockContent(task: previewTask, schedule: previewSchedule, colorHex: colorHex, owner: owner, width: w, height: h)
@@ -568,7 +570,7 @@ struct TimeGrid: View {
                     }
                     if let (colIdx, seg) = primarySegment {
                         let w = colW - 2
-                        let h = max(CGFloat(seg.end - seg.start) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
+                        let h = CGFloat(TimeGridDrag.blockHeight(durationMinutes: seg.end - seg.start, hourHeight: Double(hourH)))
                         let x = gutter + colW * CGFloat(colIdx) + 1
                         let y = CGFloat(seg.start) / 60 * hourH
                         previewTimePill(DateText.range(previewSchedule), blockX: x, blockY: y, blockW: w, blockH: h, colW: colW)
@@ -582,7 +584,7 @@ struct TimeGrid: View {
             let x = gutter + colW * CGFloat(colIdx) + 1
             let y = CGFloat(range.startMinute) / 60 * hourH
             let w = colW - 2
-            let h = max(CGFloat(range.endMinute - range.startMinute) / 60 * hourH - 2, CGFloat(TimeGridDrag.minBlockHeight))
+            let h = CGFloat(TimeGridDrag.blockHeight(durationMinutes: range.endMinute - range.startMinute, hourHeight: Double(hourH)))
             let rangeSep = isRegular ? "-" : " – "
             let timeText = DateText.hm(range.startMinute) + rangeSep + (range.endMinute >= 1440 ? "隔日 " : "") + DateText.hm(range.endMinute)
             ZStack(alignment: .topLeading) {

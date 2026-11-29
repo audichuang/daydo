@@ -162,19 +162,13 @@ struct CalendarDayCell: View, Equatable {
         Button(action: onTap) {
             VStack(spacing: 3) {
                 if isRegular {
-                    let circleSize = CalendarMonthMetrics.padDateCircleSize
-                    Text("\(day.day)")
-                        .txt(16, isSelected || isToday ? .semibold : .medium)
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? accent.onAccent : (isToday ? accent.text : Palette.textDay))
-                        .frame(width: circleSize, height: circleSize)
-                        .background {
-                            if isSelected {
-                                Circle().fill(accent.color)
-                            } else if isToday {
-                                Circle().strokeBorder(accent.color, lineWidth: 1.5)
-                            }
-                        }
+                    PadDayMarker(
+                        day: day.day,
+                        isSelected: isSelected,
+                        isToday: isToday,
+                        fontWeight: isSelected || isToday ? .semibold : .medium,
+                        scalesWithTextSize: true
+                    )
                 } else {
                     Text("\(day.day)")
                         .txt(17, isSelected || isToday ? .bold : .medium)

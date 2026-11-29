@@ -450,4 +450,46 @@ import Testing
         #expect(dPrev.selected == day("2026-11-30"))
         #expect(dPrev.shownMonth == day("2026-11-01"))
     }
+
+    @Test func viewportSwitchingModeAlignsListSelectionAcrossMonthAndYear() {
+        for collapsed in [false, true] {
+            // Year view -> swipe to next year -> switch to list mode aligns selected to 2027-11-01.
+            let yearShifted = CalendarProjection.Viewport(
+                mode: .year,
+                selected: day("2026-11-29"),
+                shownMonth: day("2026-11-01"),
+                collapsed: collapsed
+            ).shifted(by: 1)
+            #expect(yearShifted.shownMonth == day("2027-11-01"))
+            #expect(yearShifted.selected == day("2026-11-29"))
+
+            let listFromNextYear = yearShifted.switchingMode(to: .list)
+            #expect(listFromNextYear.mode == .list)
+            #expect(listFromNextYear.collapsed == collapsed)
+            #expect(listFromNextYear.shownMonth == day("2027-11-01"))
+            #expect(listFromNextYear.selected == day("2027-11-01"))
+            #expect(MonthLayout.gridDays(for: listFromNextYear.shownMonth).contains(listFromNextYear.selected))
+
+            // Cross-month mismatch into list mode also aligns selected to shownMonth.firstOfMonth.
+            let crossMonth = CalendarProjection.Viewport(
+                mode: .month,
+                selected: day("2026-11-29"),
+                shownMonth: day("2026-12-15"),
+                collapsed: collapsed
+            ).switchingMode(to: .list)
+            #expect(crossMonth.shownMonth == day("2026-12-01"))
+            #expect(crossMonth.selected == day("2026-12-01"))
+            #expect(MonthLayout.gridDays(for: crossMonth.shownMonth).contains(crossMonth.selected))
+
+            // Same-month switch into list mode preserves the chosen day.
+            let sameMonth = CalendarProjection.Viewport(
+                mode: .year,
+                selected: day("2026-11-18"),
+                shownMonth: day("2026-11-01"),
+                collapsed: collapsed
+            ).switchingMode(to: .list)
+            #expect(sameMonth.shownMonth == day("2026-11-01"))
+            #expect(sameMonth.selected == day("2026-11-18"))
+        }
+    }
 }

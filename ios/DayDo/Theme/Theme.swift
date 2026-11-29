@@ -165,6 +165,28 @@ enum Palette {
         return dynamic(dark: style.darkAccentText, light: style.lightAccentText)
     }
 
+    static func flatRowDateColor(
+        for task: TodoTask,
+        isDone: Bool,
+        today: LocalDay,
+        displayDay: LocalDay? = nil,
+        forceOverdue: Bool = false,
+        accent: AccentTheme
+    ) -> Color {
+        switch FlatTaskRowColors.dateRole(
+            for: task,
+            isDone: isDone,
+            today: today,
+            displayDay: displayDay,
+            forceOverdue: forceOverdue
+        ) {
+        case .done: flatRowDone
+        case .overdue: flatRowOverdue
+        case .today: flatRowAccentText(accent)
+        case .secondary: flatRowSecondary
+        }
+    }
+
     static func avatarColor(_ hex: String?, fallback: String) -> Color {
         Color(hex: hex ?? fallback)
     }

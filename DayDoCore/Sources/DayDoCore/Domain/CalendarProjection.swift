@@ -90,6 +90,23 @@ public enum CalendarProjection {
             }
             return next
         }
+
+        /// Returns the viewport updated for switching to `targetMode`.
+        /// When entering `.list`, aligns `selected` and `shownMonth` so `selected` always
+        /// lies inside `shownMonth` (e.g. after swiping years in `.year` mode, including
+        /// when the mini-month is collapsed).
+        public func switchingMode(to targetMode: CalMode) -> Viewport {
+            var next = self
+            next.mode = targetMode
+            if targetMode == .list {
+                let monthFirst = shownMonth.firstOfMonth
+                next.shownMonth = monthFirst
+                if selected.year != monthFirst.year || selected.month != monthFirst.month {
+                    next.selected = monthFirst
+                }
+            }
+            return next
+        }
     }
 
     /// Optimistic schedule override applied to a single task before a drag-move reload settles.
@@ -188,7 +205,8 @@ public enum CalendarProjection {
     public static func timeGridData(
         tasks: [TodoTask],
         days: [LocalDay],
-        pendingMove: ScheduleOverride? = nil
+        pendingMove: ScheduleOverride? = nil,
+        minDuration: Int = TimeGridDrag.stepMinutes
     ) -> TimeGridData {
         let displayed: [TodoTask]
         if let pending = pendingMove {
@@ -227,7 +245,7 @@ public enum CalendarProjection {
             }
         }
 
-        let blocksByDay = days.map { DayLayout.blocks(for: displayed, on: $0) }
+        let blocksByDay = days.map { DayLayout.blocks(for: displayed, on: $0, minDuration: minDuration) }
         return TimeGridData(displayedTasks: displayed, allDayItems: allDay, blocksByDay: blocksByDay)
     }
 }

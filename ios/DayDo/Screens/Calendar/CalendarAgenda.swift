@@ -245,12 +245,13 @@ enum AgendaText {
     ) -> Color {
         let done = isDone ?? t.isCompleted
         if flat {
-            if done { return Palette.flatRowDone }
-            if TaskGrouping.isOverdue(t, today: today) { return Palette.flatRowOverdue }
-            if t.schedule?.occurs(on: today) == true && (day ?? today) == today {
-                return Palette.flatRowAccentText(accent)
-            }
-            return Palette.flatRowSecondary
+            return Palette.flatRowDateColor(
+                for: t,
+                isDone: done,
+                today: today,
+                displayDay: day,
+                accent: accent
+            )
         }
         if done { return Palette.done }
         return TaskGrouping.isOverdue(t, today: today) ? Palette.overdue : accent.text
