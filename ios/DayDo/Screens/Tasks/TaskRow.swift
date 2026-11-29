@@ -62,12 +62,12 @@ struct TaskRow: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.title)
-                            .txt(14, .medium)
+                            .txt(15, isSelected ? .medium : .regular)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
                             .lineLimit(1)
                         if !compact, !task.content.isEmpty {
-                            Text(firstLine(task.content)).txt(12).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                            Text(firstLine(task.content)).txt(13).foregroundStyle(Palette.textSecondary).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,13 +92,13 @@ struct TaskRow: View {
                                     .accessibilityIdentifier("taskCountdownBadge")
                             }
                             if !line.isEmpty && !isDone {
-                                Text(line).txt(12, .medium).foregroundStyle(dateColor).lineLimit(1)
+                                Text(line).txt(13).monospacedDigit().foregroundStyle(dateColor).lineLimit(1)
                             }
                         }
                         if let project, !compact || line.isEmpty {
                             HStack(spacing: 4) {
                                 ListDot(color: project.color)
-                                Text(project.name).txt(11).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                                Text(project.name).txt(12).foregroundStyle(Palette.textTertiary).lineLimit(1)
                             }
                         }
                     }
@@ -114,7 +114,7 @@ struct TaskRow: View {
             .buttonStyle(.press(scale: 1, opacity: 0.95, highlight: Palette.pressHighlightStrong))
         }
         .padding(.leading, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? accent.soft : .clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? Palette.navSelection : .clear))
         .hoverEffect(.highlight)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { menu }

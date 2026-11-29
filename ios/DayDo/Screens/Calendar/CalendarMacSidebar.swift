@@ -8,27 +8,18 @@ struct CalendarMacSidebar: View {
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var shownMonth: LocalDay
-    var busyDays: Set<LocalDay>
+    var selected: LocalDay
+    var dayDotColors: [LocalDay: [String]]
     @Binding var projectFilter: String?
     var openMonth: (LocalDay) -> Void
     var openDay: (LocalDay) -> Void
 
+    private static let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+
     var body: some View {
-        let mask: UInt32 = busyDays.reduce(0) { m, d in
-            d.year == shownMonth.year && d.month == shownMonth.month ? m | (1 << UInt32(d.day)) : m
-        }
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                YearMonthCell(
-                    year: shownMonth.year,
-                    month: shownMonth.month,
-                    today: model.today,
-                    busyMask: mask,
-                    isRegular: true,
-                    reduceMotion: reduceMotion,
-                    openMonth: openMonth,
-                    openDay: openDay
-                )
+                miniMonth
                 VStack(alignment: .leading, spacing: 1) {
                     Text("清單").txt(12, .semibold).foregroundStyle(Palette.textTertiary)
                         .padding(.leading, 8).padding(.bottom, 4)
@@ -44,6 +35,49 @@ struct CalendarMacSidebar: View {
         }
         .scrollIndicators(.hidden)
         .frame(width: 236)
+    }
+
+    /// Same day cell as the iPhone date grid (selected = accent fill, today = todayFill, dots
+    /// under busy days) at sidebar size; out-of-month days stay blank.
+    private var miniMonth: some View {
+        let first = shownMonth.firstOfMonth
+        let isCurrentMonth = first.month == model.today.month && first.year == model.today.year
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { openMonth(first) } label: {
+                Text("\(first.month)月").txt(16, .bold).foregroundStyle(isCurrentMonth ? accent.text : Palette.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.press)
+            .hoverEffect(.highlight)
+            .accessibilityLabel(Text(verbatim: "\(first.year) 年 \(first.month) 月"))
+
+            HStack(spacing: 0) {
+                ForEach(LocalDay.weekdaySymbols, id: \.self) { w in
+                    Text(w).txt(11).foregroundStyle(Palette.textTertiary).frame(maxWidth: .infinity, minHeight: 16)
+                }
+            }
+            .accessibilityHidden(true)
+
+            LazyVGrid(columns: Self.columns, spacing: 0) {
+                ForEach(MonthLayout.gridDays(for: first), id: \.self) { d in
+                    if d.month == first.month {
+                        CalendarDayCell(
+                            day: d,
+                            isSelected: d == selected,
+                            isToday: d == model.today,
+                            metrics: .macSidebar,
+                            dotColors: dayDotColors[d] ?? [],
+                            reduceMotion: reduceMotion,
+                            onTap: { openDay(d) }
+                        )
+                        .equatable()
+                        .accessibilityIdentifier("yearDay.\(d)")
+                    } else {
+                        Color.clear.frame(height: CalendarDayCell.Metrics.macSidebar.rowHeight)
+                    }
+                }
+            }
+        }
     }
 
     private func macFilterRow(id: String?, name: String, color: String?) -> some View {
@@ -64,8 +98,8 @@ struct CalendarMacSidebar: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? accent.soft : .clear))
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Palette.navSelection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

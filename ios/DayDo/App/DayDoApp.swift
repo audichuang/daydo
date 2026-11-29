@@ -109,7 +109,7 @@ struct DayDoApp: App {
             RootView()
                 .environment(model)
                 .environment(\.accent, model.accent)
-                .environment(\.textScale, CGFloat(model.textScale) * (Platform.isMac ? 0.86 : 1))
+                .environment(\.textScale, CGFloat(model.textScale))
                 .defaultAppStorage(appDefaults)
                 .tint(model.accent.color)
                 .task {

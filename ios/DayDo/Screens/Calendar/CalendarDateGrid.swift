@@ -140,11 +140,23 @@ struct CalendarDateGrid: View {
 }
 
 struct CalendarDayCell: View, Equatable {
+    /// Sizes of the non-regular (filled circle + dots) cell: the iPhone grid, or the Mac sidebar mini month.
+    struct Metrics: Equatable {
+        var numberSize: CGFloat
+        var circleSize: CGFloat
+        var dotSpacing: CGFloat
+        var rowHeight: CGFloat
+
+        static let phone = Metrics(numberSize: 17, circleSize: 38, dotSpacing: 3, rowHeight: 50)
+        static let macSidebar = Metrics(numberSize: 12, circleSize: 22, dotSpacing: 2, rowHeight: 28)
+    }
+
     @Environment(\.accent) private var accent
     var day: LocalDay
     var isSelected: Bool
     var isToday: Bool
     var isRegular: Bool = false
+    var metrics: Metrics = .phone
     var dotColors: [String]
     var reduceMotion: Bool
     var onTap: () -> Void
@@ -154,13 +166,14 @@ struct CalendarDayCell: View, Equatable {
             && lhs.isSelected == rhs.isSelected
             && lhs.isToday == rhs.isToday
             && lhs.isRegular == rhs.isRegular
+            && lhs.metrics == rhs.metrics
             && lhs.dotColors == rhs.dotColors
             && lhs.reduceMotion == rhs.reduceMotion
     }
 
     var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 3) {
+            VStack(spacing: metrics.dotSpacing) {
                 if isRegular {
                     PadDayMarker(
                         day: day.day,
@@ -171,9 +184,9 @@ struct CalendarDayCell: View, Equatable {
                     )
                 } else {
                     Text("\(day.day)")
-                        .txt(17, isSelected || isToday ? .bold : .medium)
+                        .txt(metrics.numberSize, isSelected || isToday ? .bold : .medium)
                         .foregroundStyle(isSelected ? accent.onAccent : (isToday ? Palette.todayText(accent: accent) : Palette.textDay))
-                        .frame(width: 38, height: 38)
+                        .frame(width: metrics.circleSize, height: metrics.circleSize)
                         .background(Circle().fill(isSelected ? accent.color : (isToday ? Palette.todayFill(accent: accent) : .clear)))
                 }
                 HStack(spacing: 3) {
@@ -181,7 +194,7 @@ struct CalendarDayCell: View, Equatable {
                 }
                 .frame(height: 4)
             }
-            .frame(maxWidth: .infinity, minHeight: isRegular ? 44 : 50)
+            .frame(maxWidth: .infinity, minHeight: isRegular ? 44 : metrics.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.92, opacity: 0.85))

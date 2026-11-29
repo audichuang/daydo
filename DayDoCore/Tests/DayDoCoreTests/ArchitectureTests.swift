@@ -2358,4 +2358,81 @@ private let guards: [Guard] = [
         }
         #expect(offenses.isEmpty, "Regular calendar list/modes/year guards failed:\n\(offenses.joined(separator: "\n"))")
     }
+
+    /// Guards T7 Mac density: Mac text renders at real size (the old global 0.86 factor made
+    /// task titles 12pt), the Mac task row title is 15pt, Mac list-column rows are 36pt with
+    /// the neutral navSelection fill, and the Mac sidebar mini month reuses the iPhone
+    /// CalendarDayCell instead of the year view's YearMonthCell.
+    @Test func macRealSizeTextAndDensityGuards() throws {
+        struct Rule {
+            var file: String
+            var anchor: String
+            var end: String?
+            var required: [String]
+            var forbidden: [String]
+        }
+        func slice(_ source: String, _ rule: Rule) -> String? {
+            guard let start = source.range(of: rule.anchor)?.lowerBound else { return nil }
+            let end = rule.end.flatMap { source[start...].range(of: $0)?.lowerBound } ?? source.endIndex
+            return String(source[start..<end])
+        }
+        func violations(_ source: String, _ rule: Rule) -> [String] {
+            guard let block = slice(source, rule) else { return ["missing anchor '\(rule.anchor)'"] }
+            return rule.required.filter { !block.contains($0) }.map { "missing \($0)" }
+                + rule.forbidden.filter { block.contains($0) }.map { "uses \($0)" }
+        }
+
+        let textScale = Rule(
+            file: "ios/DayDo/App/DayDoApp.swift",
+            anchor: ".environment(\\.textScale",
+            end: "\n",
+            required: ["CGFloat(model.textScale))"],
+            forbidden: ["0.86", "Platform.isMac"]
+        )
+        let macRow = Rule(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "private var macBody: some View",
+            end: "private var padBody: some View",
+            required: [".txt(15, isSelected ? .medium : .regular)", "isSelected ? Palette.navSelection : .clear"],
+            forbidden: ["isSelected ? accent.soft"]
+        )
+        let drawerRow = Rule(
+            file: "ios/DayDo/Screens/Drawer/DrawerView.swift",
+            anchor: "func row(icon: some View",
+            end: "func folderRow(",
+            required: ["minHeight: Platform.isMac ? 36 : 46", "Platform.isMac ? Palette.navSelection : accent.soft"],
+            forbidden: []
+        )
+        let sidebar = Rule(
+            file: "ios/DayDo/Screens/Calendar/CalendarMacSidebar.swift",
+            anchor: "struct CalendarMacSidebar: View",
+            end: nil,
+            required: ["CalendarDayCell(", "metrics: .macSidebar"],
+            forbidden: ["YearMonthCell("]
+        )
+
+        var offenses: [String] = []
+        for rule in [textScale, macRow, drawerRow, sidebar] {
+            let source = try codeLines(rule.file)
+            let issues = violations(source, rule)
+            if !issues.isEmpty { offenses.append("\(rule.file): \(issues.joined(separator: ", "))") }
+
+            // Single-mutation negative example per rule, taken from the real source.
+            let block = slice(source, rule) ?? ""
+            let mutated: String
+            switch rule.anchor {
+            case textScale.anchor:
+                mutated = block.replacingOccurrences(of: "CGFloat(model.textScale))", with: "CGFloat(model.textScale) * (Platform.isMac ? 0.86 : 1))")
+            case macRow.anchor:
+                mutated = block.replacingOccurrences(of: ".txt(15, isSelected ? .medium : .regular)", with: ".txt(14, .medium)")
+            case drawerRow.anchor:
+                mutated = block.replacingOccurrences(of: "minHeight: Platform.isMac ? 36 : 46", with: "minHeight: Platform.isMac ? 32 : 46")
+            default:
+                mutated = block.replacingOccurrences(of: "CalendarDayCell(", with: "YearMonthCell(")
+            }
+            #expect(mutated != block, "\(rule.file): negative example did not apply; update this guard")
+            #expect(!violations(mutated, rule).isEmpty, "\(rule.file): guard is hollow")
+        }
+        #expect(offenses.isEmpty, "Mac real-size text / density guards failed:\n\(offenses.joined(separator: "\n"))")
+    }
 }

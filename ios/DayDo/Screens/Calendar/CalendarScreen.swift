@@ -172,7 +172,14 @@ struct CalendarScreen: View {
                 if Platform.isMac && macSidebarVisible {
                     CalendarMacSidebar(
                         shownMonth: shownMonth,
-                        busyDays: busyDays,
+                        selected: sel,
+                        dayDotColors: cache.dayDotColors(
+                            tasksVersion: tasksVersion,
+                            projectFilter: projectFilter,
+                            month: shownMonth,
+                            projects: model.projects,
+                            tasks: tasks
+                        ),
                         projectFilter: $projectFilter,
                         openMonth: { m in
                             shiftPage(direction: 0) {
