@@ -232,19 +232,27 @@ public struct MonthLayout: Sendable {
                 return (t, s, a...b)
             }
             let ranges = spans.map(\.range)
-            let initial = LanePacker.pack(ranges, maxLanes: clampedMaxLanes)
-            // When inlineOverflow is enabled and any column in the week overflows, reserve the
-            // last visible lane exclusively for "+N" badges so no bar ever shares a lane with a
-            // badge (including multi-day bars passing through the badge column).
-            let packed: LanePacker.Result
-            if inlineOverflow && !initial.overflow.isEmpty && clampedMaxLanes > 0 {
-                packed = LanePacker.pack(ranges, maxLanes: clampedMaxLanes - 1)
-            } else {
-                packed = initial
+            let packed = LanePacker.pack(ranges, maxLanes: clampedMaxLanes)
+            var lanes = packed.lanes
+            var overflow = packed.overflow
+            // Inline "+N" takes the last lane only in the columns that overflow: a bar on that lane
+            // touching such a column is hidden too (counted on every day it spans), which can make
+            // more columns overflow, so repeat until stable. Other columns keep all their lanes.
+            if inlineOverflow && clampedMaxLanes > 0 {
+                let lastLane = clampedMaxLanes - 1
+                var changed = !overflow.isEmpty
+                while changed {
+                    changed = false
+                    for i in ranges.indices where lanes[i] == lastLane && ranges[i].contains(where: { overflow[$0] != nil }) {
+                        lanes[i] = nil
+                        for col in ranges[i] { overflow[col, default: 0] += 1 }
+                        changed = true
+                    }
+                }
             }
             var bars: [Bar] = []
             bars.reserveCapacity(spans.count)
-            for (span, lane) in zip(spans, packed.lanes) {
+            for (span, lane) in zip(spans, lanes) {
                 guard let lane else { continue }
                 bars.append(Bar(
                     task: span.task,
@@ -255,11 +263,11 @@ public struct MonthLayout: Sendable {
                 ))
             }
             let badgeLane: Int? = clampedMaxLanes > 0 ? clampedMaxLanes - 1 : nil
-            let badges: [OverflowBadge] = packed.overflow.keys.sorted().compactMap { col in
-                guard let count = packed.overflow[col], count > 0 else { return nil }
+            let badges: [OverflowBadge] = overflow.keys.sorted().compactMap { col in
+                guard let count = overflow[col], count > 0 else { return nil }
                 return OverflowBadge(column: col, count: count, lane: badgeLane)
             }
-            weeks.append(Week(days: wd, bars: bars, overflow: packed.overflow, overflowBadges: badges))
+            weeks.append(Week(days: wd, bars: bars, overflow: overflow, overflowBadges: badges))
         }
         self.weeks = weeks
     }

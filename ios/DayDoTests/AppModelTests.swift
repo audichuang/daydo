@@ -689,12 +689,18 @@ final class AppModelTests: XCTestCase {
         // Widget calendar-day deep link clears a stale iPad inspector so a full-width overlay
         // cannot hide the requested date, while Mac keeps its inspector behavior unchanged.
         model.detailTaskId = nil
+        model.tab = .tasks
         model.calendarInspectorTaskId = "stale-inspector-task"
         let nextDay = LocalDay(year: 2026, month: 11, day: 25)
         model.handleWidgetDeepLink(.calendar(nextDay))
         XCTAssertEqual(model.tab, .calendar)
         XCTAssertEqual(model.calendarNavigationDay, nextDay)
         XCTAssertNil(model.calendarInspectorTaskId)
+
+        // An inspector on screen right now may hold an unconfirmed draft: the deep link keeps it.
+        model.calendarInspectorTaskId = "editing-task"
+        model.handleWidgetDeepLink(.calendar(nextDay))
+        XCTAssertEqual(model.calendarInspectorTaskId, "editing-task")
 
         let (macModel, _) = try await makeModel(isMac: true)
         await macModel.launch()

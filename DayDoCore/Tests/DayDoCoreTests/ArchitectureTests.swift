@@ -1637,7 +1637,7 @@ private let guards: [Guard] = [
             file: "ios/DayDo/App/AppModel.swift",
             anchor: "private func applyWidgetDeepLink(",
             requiredTokens: [
-                "if !isMac",
+                "if !isMac && tab != .calendar",
                 "calendarInspectorTaskId = nil",
             ],
             forbiddenTokens: []
@@ -1775,10 +1775,12 @@ private let guards: [Guard] = [
 
         let goodWidgetDeepLink = """
         private func applyWidgetDeepLink(_ link: WidgetDeepLink) {
-            if !isMac { calendarInspectorTaskId = nil }
+            if !isMac && tab != .calendar { calendarInspectorTaskId = nil }
         }
         """
         #expect(violations(in: goodWidgetDeepLink, spec: widgetDayDeepLinkSpec).isEmpty)
+        // clearing unconditionally would drop the draft of an inspector the user is editing now
+        #expect(!violations(in: "private func applyWidgetDeepLink(_ link: WidgetDeepLink) { if !isMac { calendarInspectorTaskId = nil } }", spec: widgetDayDeepLinkSpec).isEmpty)
         // 5e: only drops clearing calendarInspectorTaskId on iPad widget day deep link
         #expect(!violations(in: "private func applyWidgetDeepLink(_ link: WidgetDeepLink) { tab = .calendar }", spec: widgetDayDeepLinkSpec).isEmpty)
 

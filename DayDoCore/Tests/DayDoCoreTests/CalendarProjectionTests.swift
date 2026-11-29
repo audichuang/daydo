@@ -118,17 +118,15 @@ import Testing
             tasks.append(makeTask("c2-\(i)", schedule: .timed(day("2026-11-17"), start: 540 + i * 60, end: 570 + i * 60)))
         }
 
-        // With maxLanes = 4 and inlineOverflow = true: col 0 overflows, so lane 3 is reserved
-        // exclusively for "+N" badges across the week. Bars only occupy lanes 0...2, and col 2's
-        // 4th item is accurately counted in overflow (+1) too.
+        // With maxLanes = 4 and inlineOverflow = true: only col 0 overflows, so only col 0 gives
+        // its last lane to "+N" (its lane-3 bar is hidden too: +3). Col 2 fits exactly and keeps
+        // all four bars, lane 3 included.
         let layout4 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 4, inlineOverflow: true)
         let week4 = layout4.weeks[2]
-        #expect(week4.bars.allSatisfy { $0.lane < 3 })
-        #expect(week4.overflow == [0: 3, 2: 1])
-        #expect(week4.overflowBadges == [
-            MonthLayout.OverflowBadge(column: 0, count: 3, lane: 3),
-            MonthLayout.OverflowBadge(column: 2, count: 1, lane: 3),
-        ])
+        #expect(week4.overflow == [0: 3])
+        #expect(week4.overflowBadges == [MonthLayout.OverflowBadge(column: 0, count: 3, lane: 3)])
+        #expect(week4.bars.filter { $0.lane == 3 }.map(\.startColumn) == [2])
+        #expect(!week4.bars.contains { $0.lane == 3 && $0.startColumn <= 0 && 0 <= $0.endColumn })
 
         // When no column in the week overflows (maxLanes = 6), all 6 lanes stay available for bars.
         let layout6 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 6, inlineOverflow: true)

@@ -1292,11 +1292,13 @@ final class AppModel {
             openDetailFromNotification(id)
         case .calendar(let day):
             drawerOpen = false
+            // iPad: drop an inspector left over from an earlier calendar visit so it can't cover the
+            // requested day; one open on screen right now may hold an unconfirmed draft and stays.
+            if !isMac && tab != .calendar {
+                calendarInspectorTaskId = nil
+            }
             tab = .calendar
             if let day {
-                if !isMac {
-                    calendarInspectorTaskId = nil
-                }
                 calendarNavigationDay = day
                 calendarNavigationTrigger += 1
             }
