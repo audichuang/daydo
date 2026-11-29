@@ -146,7 +146,7 @@ struct TimeGrid: View {
                             Button { tapDay(d) } label: {
                                 VStack(spacing: 2) {
                                     Text(LocalDay.weekdaySymbols[d.weekday]).font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
-                                    Text("\(d.day)").font(.system(size: 16, weight: .semibold))
+                                    Text("\(d.day)").font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(d == today ? accent.onAccent : Palette.text)
                                         .frame(width: 30, height: 30)
                                         .background(Circle().fill(d == today ? accent.color : .clear))
@@ -178,7 +178,7 @@ struct TimeGrid: View {
                         let visibleHeight = CGFloat(laneCount) * 21 + 6
                         HStack(alignment: .top, spacing: 0) {
                             Text("全天")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Palette.textFaint)
                                 .padding(.trailing, isRegular ? 8 : 0)
                                 .frame(width: gutter, alignment: isRegular ? .trailing : .center)
@@ -201,7 +201,7 @@ struct TimeGrid: View {
                     } else {
                         ZStack(alignment: .topLeading) {
                             Text("全天")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Palette.textFaint)
                                 .padding(.trailing, isRegular ? 8 : 0)
                                 .frame(width: gutter, alignment: isRegular ? .trailing : .center)
@@ -214,7 +214,7 @@ struct TimeGrid: View {
                                 let n = overflowByCol[col]!
                                 Button { tapDay(days[col]) } label: {
                                     Text("+\(n)")
-                                        .font(.system(size: 10, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(accent.text)
                                         .frame(width: colW - 3, height: 16, alignment: .leading)
                                         .padding(.leading, 4)
@@ -340,6 +340,8 @@ struct TimeGrid: View {
     /// (VoiceOver still reads the owner) rather than truncating titles such as
     /// 學校接小安／學校接小明 to the same prefix.
     static let ownerAvatarMinTitleWidth: CGFloat = 56
+    // Off-scale on purpose: iPad blocks wrap titles inside a fixed hour height, so the size is tuned to the grid, not the type scale.
+    static let touchBlockTitleSize: CGFloat = 12.5
     /// Width budget for the Mac single-line `[HH:MM] ` time prefix at 12pt medium.
 
     func allDayChip(_ t: TodoTask, width: CGFloat) -> some View {
@@ -367,8 +369,8 @@ struct TimeGrid: View {
                 }
             }
             .frame(width: width, height: 19)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(colorHex, completed: done)))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: done)))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(.press(scale: 0.96, opacity: 0.88))
         .macTaskContextMenu(t)
@@ -424,7 +426,7 @@ struct TimeGrid: View {
                     let showRange = h >= 36 && schedule?.startMinute != nil
                     // Title only: a "[HH:MM]" prefix crowded out titles of side-by-side blocks and showed the wrong day on cross-midnight continuations.
                     Text(task.title)
-                        .font(.system(size: Platform.isMac ? 12 : 12.5, weight: .medium))
+                        .font(.system(size: Platform.isMac ? 12 : Self.touchBlockTitleSize, weight: .medium))
                         .foregroundStyle(titleColor)
                         .strikethrough(done)
                         .lineLimit(Platform.isMac ? 1 : (h >= 60 ? 2 : 1))
@@ -439,7 +441,7 @@ struct TimeGrid: View {
                 } else {
                     Text(task.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(titleColor)
                         .strikethrough(done).lineLimit(h > 40 ? 3 : 1).multilineTextAlignment(.leading)
-                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 10)).foregroundStyle(timeColor).lineLimit(1) }
+                    if h > 34, let s = schedule { Text(DateText.range(s)).font(.system(size: 11)).foregroundStyle(timeColor).lineLimit(1) }
                 }
             }
             .padding(.horizontal, 4)
@@ -601,7 +603,7 @@ struct TimeGrid: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("新任務").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.eventBarText(accent.hex)).lineLimit(1)
                     if h > 34 {
-                        Text(timeText).font(.system(size: 10)).foregroundStyle(Palette.eventBarSecondaryText(accent.hex)).lineLimit(1)
+                        Text(timeText).font(.system(size: 11)).foregroundStyle(Palette.eventBarSecondaryText(accent.hex)).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 4)

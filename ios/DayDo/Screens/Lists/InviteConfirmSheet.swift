@@ -50,12 +50,12 @@ struct InviteConfirmSheet: View {
                                 .fill(accent.soft)
                                 .frame(width: 56, height: 56)
                             Image(systemName: "person.2.fill")
-                                .font(.system(size: 24, weight: .semibold))
+                                .font(.system(size: 30, weight: .semibold))
                                 .foregroundStyle(accent.text)
                         }
 
                         Text("\(info.inviterName) 邀請你加入「\(info.projectName)」")
-                            .txt(19, .bold)
+                            .txt(22, .bold)
                             .foregroundStyle(Palette.text)
                             .multilineTextAlignment(.center)
 
@@ -88,12 +88,12 @@ struct InviteConfirmSheet: View {
                                 ProgressView().tint(accent.onAccent)
                             }
                             Text(accepting ? "加入中…" : "加入清單")
-                                .txt(16, .bold)
+                                .txt(17, .bold)
                                 .foregroundStyle(accent.onAccent)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent.color))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(accent.color))
                     }
                     .buttonStyle(.plain)
                     .disabled(accepting)
@@ -116,7 +116,7 @@ struct InviteConfirmSheet: View {
                 Spacer()
                 VStack(spacing: 16) {
                     Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 32, weight: .medium))
+                        .font(.system(size: 30, weight: .medium))
                         .foregroundStyle(Palette.danger)
                     Text(prompt.error ?? "邀請連結無效或已過期")
                         .txt(15)

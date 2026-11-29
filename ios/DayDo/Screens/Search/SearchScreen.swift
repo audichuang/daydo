@@ -35,7 +35,7 @@ struct SearchScreen: View {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Palette.textSecondary)
                         TextField("搜尋任務、描述、標籤、子任務", text: $text)
-                            .txt(16).foregroundStyle(Palette.text)
+                            .txt(15).foregroundStyle(Palette.text)
                             .focused($focused)
                             .submitLabel(.search)
                             .autocorrectionDisabled()

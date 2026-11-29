@@ -64,7 +64,7 @@ struct DatePanel: View {
                         draft.reminders = []
                         draft.repeatRule = nil
                     }
-                    .txt(16)
+                    .txt(15)
                     .foregroundStyle(Palette.danger)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .buttonStyle(.plain)
@@ -127,7 +127,7 @@ struct DatePanel: View {
                 }
             }
             .padding(.horizontal, 16)
-            .card(18, color: Palette.raised)
+            .card(16, color: Palette.raised)
         }
     }
 
@@ -159,7 +159,7 @@ struct DatePanel: View {
 
     func rowLabel(_ icon: String, _ label: String, _ value: String, highlight: Bool, chevron: String = "chevron.up.chevron.down") -> some View {
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 19)).foregroundStyle(Palette.textBody).frame(width: 26)
+            Image(systemName: icon).font(.system(size: 17)).foregroundStyle(Palette.textBody).frame(width: 26)
             Text(label).txt(17).foregroundStyle(Palette.text)
             Spacer()
             Text(value).txt(15).foregroundStyle(highlight ? accent.text : Palette.textSecondary).lineLimit(1)
@@ -240,7 +240,7 @@ struct DatePanel: View {
         VStack(spacing: 14) {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    Image(systemName: "sun.max").font(.system(size: 19)).foregroundStyle(Palette.textBody).frame(width: 26)
+                    Image(systemName: "sun.max").font(.system(size: 17)).foregroundStyle(Palette.textBody).frame(width: 26)
                     Text("全天").txt(17).foregroundStyle(Palette.text)
                     Spacer()
                     Toggle("全天", isOn: Binding(get: { draft.allDay }, set: { on in
@@ -281,7 +281,7 @@ struct DatePanel: View {
                 }
             }
             .padding(.horizontal, 16)
-            .card(18, color: Palette.raised)
+            .card(16, color: Palette.raised)
 
             if !draft.allDay {
                 ScrollView(.horizontal) {
@@ -307,7 +307,7 @@ struct DatePanel: View {
                     Label("在時間軸上拖曳調整", systemImage: "rectangle.split.1x2")
                         .txt(15, .semibold).foregroundStyle(accent.text)
                         .frame(maxWidth: .infinity, minHeight: 48)
-                        .card(14, color: Palette.raised)
+                        .card(12, color: Palette.raised)
                 }
                 .buttonStyle(.press)
                 .accessibilityIdentifier("openTimeline")

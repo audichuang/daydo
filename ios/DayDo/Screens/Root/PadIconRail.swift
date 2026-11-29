@@ -70,7 +70,7 @@ struct PadIconRail: View {
                         .strokeBorder(selected ? accent.color : .clear, lineWidth: 2)
                 }
                 .frame(width: 44, height: 44)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)
@@ -93,14 +93,14 @@ struct PadIconRail: View {
             }
         } label: {
             Image(systemName: on ? (selectedIcon ?? icon) : icon)
-                .font(.system(size: 20, weight: on ? .semibold : .regular))
+                .font(.system(size: 22, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? accent.text : Palette.textSecondary)
                 .frame(width: 44, height: 44)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(on ? accent.soft : .clear)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)
@@ -115,12 +115,12 @@ struct PadIconRail: View {
             model.triggerSyncNow()
         } label: {
             Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: 22, weight: .regular))
                 .symbolEffect(.rotate, isActive: syncing && !reduceMotion)
                 .foregroundStyle(Palette.textSecondary)
                 .opacity(syncing ? 0.55 : 1)
                 .frame(width: 44, height: 44)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)

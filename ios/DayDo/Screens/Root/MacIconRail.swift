@@ -73,10 +73,10 @@ struct MacIconRail: View {
                 }
                 .frame(width: 40, height: 40)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(hovered ? Palette.pressHighlight : .clear)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)
@@ -104,14 +104,14 @@ struct MacIconRail: View {
             }
         } label: {
             Image(systemName: on ? (selectedIcon ?? icon) : icon)
-                .font(.system(size: 19, weight: on ? .semibold : .regular))
+                .font(.system(size: 17, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? Palette.segmentSelectedText : (hovered ? Palette.textBody : Palette.textSecondary))
                 .frame(width: 40, height: 40)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(on ? Palette.navSelection : (hovered ? Palette.pressHighlight : .clear))
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)
@@ -131,16 +131,16 @@ struct MacIconRail: View {
             model.triggerSyncNow()
         } label: {
             Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 17, weight: .regular))
                 .symbolEffect(.rotate, isActive: syncing && !reduceMotion)
                 .foregroundStyle(hovered ? Palette.textBody : Palette.textSecondary)
                 .opacity(syncing ? 0.55 : 1)
                 .frame(width: 40, height: 40)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(hovered ? Palette.pressHighlight : .clear)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, opacity: 0.9))
         .hoverEffect(.highlight)

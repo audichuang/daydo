@@ -133,7 +133,7 @@ struct ShareListSheet: View {
                                     let shareText = inviteShareText(for: invite.url)
                                     VStack(alignment: .leading, spacing: 10) {
                                         Text(invite.url)
-                                            .font(.system(size: 13, design: .monospaced))
+                                            .txt(13).monospaced()
                                             .foregroundStyle(Palette.textBody)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
@@ -198,7 +198,7 @@ struct ShareListSheet: View {
                                                 ProgressView().tint(accent.text)
                                             } else {
                                                 Image(systemName: "link.badge.plus")
-                                                    .font(.system(size: 16, weight: .semibold))
+                                                    .font(.system(size: 15, weight: .semibold))
                                             }
                                             Text(creatingInvite ? "正在建立邀請連結…" : "建立邀請連結")
                                                 .txt(15, .medium)
@@ -223,7 +223,7 @@ struct ShareListSheet: View {
                                         ProgressView().tint(Palette.danger)
                                     }
                                     Text(leaving ? "離開中…" : "離開清單")
-                                        .txt(16, .medium)
+                                        .txt(15, .medium)
                                         .foregroundStyle(Palette.danger)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -352,7 +352,7 @@ struct ShareListSheet: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).txt(12, .semibold).foregroundStyle(Palette.textTertiary).padding(.leading, 4)
+            SectionHeader(title: title)
             VStack(spacing: 0) { content() }
                 .padding(.horizontal, 14)
                 .card(16, color: Palette.raised)
@@ -419,7 +419,7 @@ private struct MemberDetailSheet: View {
                 Button("移除成員") {
                     removeMember()
                 }
-                .txt(16, .medium)
+                .txt(15, .medium)
                 .foregroundStyle(Palette.danger)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .card(16, color: Palette.raised)

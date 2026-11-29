@@ -80,7 +80,8 @@ enum CalendarMonthMetrics {
     static let padMonthTopInset: CGFloat = 34
     static let padMonthBottomInset: CGFloat = 1
     static let padDateCircleSize: CGFloat = 30
-    static let padDateFontSize: CGFloat = 16
+    static let padDateFontSize: CGFloat = 15
+    // Between scale steps 12 and 13 so a title fits the 15.5pt-tall iPad bar.
     static let padBarFontSize: CGFloat = 12.5
     static let padBarStripeWidth: CGFloat = 2.5
 
@@ -91,6 +92,7 @@ enum CalendarMonthMetrics {
     static let compactHeaderSpacing: CGFloat = 1
     static let compactDateCircleSize: CGFloat = 20
     static let compactDateFontSize: CGFloat = 11
+    // Below the 11pt floor so "+N" fits beside the date in ~50pt columns.
     static let compactBadgeFontSize: CGFloat = 9.5
     static let compactBadgeHorizontalPadding: CGFloat = 2
     static let compactBadgeHeight: CGFloat = 17
@@ -386,7 +388,7 @@ struct WeekRow: View, Equatable {
                                 .padding(.horizontal, CalendarMonthMetrics.compactBadgeHorizontalPadding)
                                 .frame(height: CalendarMonthMetrics.compactBadgeHeight)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
                                         .fill(Palette.control)
                                 )
                                 .contentShape(Rectangle())
@@ -491,7 +493,7 @@ struct WeekRow: View, Equatable {
                             .padding(.horizontal, CalendarMonthMetrics.compactBadgeHorizontalPadding)
                             .frame(height: CalendarMonthMetrics.compactBadgeHeight)
                             .background(
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .fill(Palette.control)
                             )
                             .contentShape(Rectangle())
@@ -528,7 +530,7 @@ struct WeekRow: View, Equatable {
                     .padding(.top, 4)
                 Spacer(minLength: 0)
                 if let n = week.overflow[i] {
-                    Text("+\(n)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textSecondary)
+                    Text("+\(n)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 4).padding(.bottom, 2)
                 }
             }
@@ -615,8 +617,8 @@ struct WeekRow: View, Equatable {
                             Spacer(minLength: 0)
                         }
                         .frame(width: barWidth, height: barHeight, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(bar.colorHex, completed: done)))
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(bar.colorHex, completed: done)))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.press(scale: 0.96, opacity: 0.88))
                     .macTaskContextMenu(task(bar.taskId))
@@ -637,14 +639,14 @@ struct WeekRow: View, Equatable {
                                     }
                                 } label: {
                                     Text("+\(badge.count)")
-                                        .font(.system(size: style == .pad ? 11 : 10, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(Palette.textSecondary)
                                         .opacity(inMonth ? 1 : 0.6)
                                         .padding(.horizontal, 5)
                                         .frame(height: barHeight)
                                         .background(
-                                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
                                                 .fill(Palette.control)
                                         )
                                         .contentShape(Rectangle().inset(by: -4))

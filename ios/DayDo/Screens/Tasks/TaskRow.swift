@@ -83,7 +83,7 @@ struct TaskRow: View {
                                 Label("\(task.attachments.count)", systemImage: "paperclip").labelStyle(MetaLabel()).fixedSize()
                             }
                             if task.repeat != nil && !isDone {
-                                Image(systemName: "repeat").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
+                                Image(systemName: "repeat").font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
                             }
                             if let countdown = countdownText {
                                 Text(countdown).txt(11, .semibold).foregroundStyle(accent.text).lineLimit(1)
@@ -144,7 +144,7 @@ struct TaskRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     TitleTrailingRowLayout(spacing: 8, maxTrailingRatio: 0.4) {
                         Text(task.title)
-                            .txt(16, isSelected ? .medium : .regular)
+                            .txt(17, isSelected ? .medium : .regular)
                             .foregroundStyle(isDone ? Palette.flatRowDone : Palette.text)
                             .strikethrough(isDone, color: Palette.flatRowDone)
                             .lineLimit(compact ? 1 : 2)

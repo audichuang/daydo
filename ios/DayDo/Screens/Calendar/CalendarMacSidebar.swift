@@ -44,7 +44,7 @@ struct CalendarMacSidebar: View {
         let isCurrentMonth = first.month == model.today.month && first.year == model.today.year
         return VStack(alignment: .leading, spacing: 4) {
             Button { openMonth(first) } label: {
-                Text("\(first.month)月").txt(16, .bold).foregroundStyle(isCurrentMonth ? accent.text : Palette.text)
+                Text("\(first.month)月").txt(17, .bold).foregroundStyle(isCurrentMonth ? accent.text : Palette.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.press)

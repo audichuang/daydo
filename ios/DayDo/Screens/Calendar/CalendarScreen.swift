@@ -318,7 +318,7 @@ struct CalendarScreen: View {
                 }
             }
             Text(title)
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .accessibilityIdentifier("calendarTitle")
@@ -377,7 +377,7 @@ struct CalendarScreen: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 15, weight: .semibold))
                         Text("月")
-                            .txt(16, .medium)
+                            .txt(15, .medium)
                     }
                     .foregroundStyle(accent.text)
                     .padding(.horizontal, 10)
@@ -392,7 +392,7 @@ struct CalendarScreen: View {
 
             Button { showPadFilterPopover.toggle() } label: {
                 Image(systemName: "sidebar.left")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(hasFilter ? accent.text : Palette.text)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -407,7 +407,7 @@ struct CalendarScreen: View {
 
             Button { goToday() } label: {
                 Text(title)
-                    .txt(20, .semibold)
+                    .txt(22, .semibold)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .padding(.horizontal, 4)
@@ -424,7 +424,7 @@ struct CalendarScreen: View {
             HStack(spacing: 6) {
                 Button { goToday() } label: {
                     Text("今天")
-                        .txt(16, .medium)
+                        .txt(15, .medium)
                         .foregroundStyle(Palette.text)
                         .padding(.horizontal, 14)
                         .frame(height: 44)
@@ -621,7 +621,7 @@ struct CalendarScreen: View {
     @ViewBuilder
     private var modeMenuButton: some View {
         let iconLabel = Image(systemName: mode.icon)
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: 17, weight: .medium))
             .foregroundStyle(Palette.text)
             .frame(width: 44, height: 44)
             .glassEffect(.regular.interactive(), in: .circle)
@@ -641,7 +641,7 @@ struct CalendarScreen: View {
 
     private var titleButton: some View {
         Button { goToday() } label: {
-            Text(title).txt(18, .bold).foregroundStyle(Palette.text)
+            Text(title).txt(17, .bold).foregroundStyle(Palette.text)
         }
         .buttonStyle(.press)
         .hoverEffect(.highlight)
@@ -689,7 +689,7 @@ struct CalendarScreen: View {
             }
             .accessibilityIdentifier("weekLayoutToggle")
         }
-        let ellipsisLabel = Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.text).frame(width: 44, height: 40)
+        let ellipsisLabel = Image(systemName: "ellipsis").font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text).frame(width: 44, height: 40)
         if isActive {
             Menu {
                 moreMenuContent
@@ -728,7 +728,7 @@ struct CalendarScreen: View {
             }
             if let p = model.project(projectFilter) {
                 Button { projectFilter = nil } label: {
-                    HStack(spacing: 4) { ListDot(color: p.color); Text(p.name).txt(13, .semibold); Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                    HStack(spacing: 4) { ListDot(color: p.color); Text(p.name).txt(13, .semibold); Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
                         .foregroundStyle(Palette.textNav).padding(.horizontal, 12).frame(height: 30)
                         .overlay(Capsule().strokeBorder(Palette.separator))
                 }
@@ -1176,7 +1176,7 @@ struct CalendarScreen: View {
         let items = dayItems
         return VStack(alignment: .leading, spacing: 0) {
             Text(dayTitle)
-                .txt(16, .bold)
+                .txt(17, .bold)
                 .foregroundStyle(Palette.text)
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
@@ -1205,7 +1205,7 @@ struct CalendarScreen: View {
     var cardAgenda: some View {
         let items = dayItems
         return VStack(alignment: .leading, spacing: 0) {
-            Text(dayTitle).txt(19, .bold).foregroundStyle(Palette.text).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
+            Text(dayTitle).txt(22, .bold).foregroundStyle(Palette.text).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
             Group {
                 if items.isEmpty { emptyDay }
                 ForEach(items) { t in
@@ -1218,8 +1218,8 @@ struct CalendarScreen: View {
             Spacer().frame(height: 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     var timelineAgenda: some View {

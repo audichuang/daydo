@@ -58,9 +58,9 @@ struct MacRootView: View {
                     .frame(width: 640)
                     .frame(maxHeight: 560)
                     .background(Palette.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.separator, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.separator, lineWidth: 1)
                     }
                     .shadow(color: Palette.navShadow, radius: 24, y: 8)
                     .padding(.top, 72)

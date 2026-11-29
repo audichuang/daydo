@@ -26,6 +26,8 @@ struct TimeBlockEditor: View {
     static let pxPerMinute: CGFloat = 1
     static let step = 5
     static let maxEnd = 26 * 60
+    // Big start–end readout: 30pt overflows "隔日 hh:mm" plus the duration on a phone-width row.
+    static let summaryTimeSize: CGFloat = 26
     let top: CGFloat = 10
 
     var day: LocalDay { draft.day ?? model.today }
@@ -80,7 +82,7 @@ struct TimeBlockEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(DateText.hm(s) + " – " + (e >= 1440 ? "隔日 " : "") + DateText.hm(e))
-                    .txt(26, .bold).foregroundStyle(accent.text)
+                    .txt(Self.summaryTimeSize, .bold).foregroundStyle(accent.text)
                     .contentTransition(reduceMotion ? .identity : .numericText())
                 Text("共 " + DateText.duration(e - s)).txt(14).foregroundStyle(Palette.textMuted)
             }
@@ -138,7 +140,7 @@ struct TimeBlockEditor: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 40)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.raised))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.raised))
     }
 
     var timeline: some View {
@@ -169,7 +171,7 @@ struct TimeBlockEditor: View {
                             let laneW = availW / CGFloat(max(2, o.lanes))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(o.task.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textNav).lineLimit(1)
-                                Text(DateText.range(o.task.schedule!)).font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
+                                Text(DateText.range(o.task.schedule!)).font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
                             }
                             .padding(.horizontal, 6).padding(.vertical, 4)
                             .frame(width: max(0, laneW - 4), height: max(CGFloat(o.end - o.start), 18), alignment: .topLeading)
@@ -193,8 +195,8 @@ struct TimeBlockEditor: View {
     func block(width: CGFloat) -> some View {
         let h = max(CGFloat(e - s), 20)
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10).fill(Palette.eventBarFill(accent.hex))
-            RoundedRectangle(cornerRadius: 10).strokeBorder(accent.color, lineWidth: 2)
+            RoundedRectangle(cornerRadius: 12).fill(Palette.eventBarFill(accent.hex))
+            RoundedRectangle(cornerRadius: 12).strokeBorder(accent.color, lineWidth: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.isEmpty ? "新任務" : title).font(.system(size: 13, weight: .bold)).lineLimit(1)
                     .foregroundStyle(Palette.eventBarText(accent.hex))

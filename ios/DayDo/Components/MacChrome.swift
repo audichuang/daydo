@@ -48,7 +48,7 @@ struct MacCalendarModeMenu<MenuContent: View>: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.text)
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Palette.textSecondary)
         }
         .padding(.horizontal, 10)

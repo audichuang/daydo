@@ -51,6 +51,9 @@ struct YearMonthCell: View, Equatable {
     var openMonth: (LocalDay) -> Void
     var openDay: (LocalDay) -> Void
 
+    // Fractional so 2-digit days fit the 13pt circles of the compact year grid.
+    private static let compactDayFontSize: CGFloat = 8.5
+
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.year == rhs.year
             && lhs.month == rhs.month
@@ -64,13 +67,13 @@ struct YearMonthCell: View, Equatable {
         let first = LocalDay(year: year, month: month, day: 1)
         let days = MonthLayout.gridDays(for: first)
         let weekCount = days.count / 7
-        let dayFontSize: CGFloat = isRegular ? 11 : 8.5
+        let dayFontSize: CGFloat = isRegular ? 11 : Self.compactDayFontSize
         let circleSize: CGFloat = isRegular ? 18 : 13
         let rowHeight: CGFloat = isRegular ? 20 : 14
 
         VStack(alignment: .leading, spacing: 4) {
             Button { openMonth(first) } label: {
-                Text("\(month)月").txt(isRegular ? 16 : 15, .bold).foregroundStyle(month == today.month && year == today.year ? accent.text : Palette.text)
+                Text("\(month)月").txt(isRegular ? 17 : 15, .bold).foregroundStyle(month == today.month && year == today.year ? accent.text : Palette.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.press)
@@ -81,7 +84,7 @@ struct YearMonthCell: View, Equatable {
                 if isRegular {
                     HStack(spacing: 0) {
                         ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { w in
-                            Text(w).font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
+                            Text(w).font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
                                 .frame(maxWidth: .infinity, minHeight: 16)
                         }
                     }

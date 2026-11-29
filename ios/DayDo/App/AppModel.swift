@@ -519,7 +519,12 @@ final class AppModel {
         }
     }
     var compact: Bool { didSet { defaults.set(compact, forKey: "compact") } }
-    var textScale: Double { didSet { defaults.set(textScale, forKey: "textScale") } }
+    /// nil follows the system text size (the default when the key was never written).
+    var textScale: Double? {
+        didSet {
+            if let textScale { defaults.set(textScale, forKey: "textScale") } else { defaults.removeObject(forKey: "textScale") }
+        }
+    }
     var openFolders: Set<String> { didSet { defaults.set(Array(openFolders), forKey: "openFolders") } }
     static let allMemberFilterKey = "allMemberFilter"
     private static let signedInProviderKey = "signedInProvider"
@@ -642,7 +647,7 @@ final class AppModel {
         let initialShowCompleted = defaults.object(forKey: "calendarShowCompleted") as? Bool ?? true
         sharedDefaults?.set(initialShowCompleted, forKey: "calendarShowCompleted")
         compact = defaults.bool(forKey: "compact")
-        textScale = defaults.object(forKey: "textScale") as? Double ?? 1
+        textScale = defaults.object(forKey: "textScale") as? Double
         openFolders = Set(defaults.stringArray(forKey: "openFolders") ?? [])
         allMemberFilter = defaults.string(forKey: Self.allMemberFilterKey)
         notificationDelegate.model = self

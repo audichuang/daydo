@@ -8,6 +8,8 @@ struct EditListSheet: View {
     @Environment(\.accent) private var accent
     @Environment(\.dismiss) private var dismiss
     var projectId: String?
+    // Day numbers inside the 64pt timeline thumbnail; a scale step would overflow the mini grid.
+    private static let previewDayLabelSize: CGFloat = 6
 
     @State private var name = ""
     @State private var color: String? = "#4AA8E8"
@@ -49,12 +51,12 @@ struct EditListSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {
                         Image(systemName: (original?.isShared ?? false) ? "person.2" : "list.bullet")
-                            .font(.system(size: 18))
+                            .font(.system(size: 17))
                             .foregroundStyle(iconColor)
                             .frame(width: 44, height: 44)
                             .background(RoundedRectangle(cornerRadius: 12).fill(iconColor.opacity(0.2)))
                         TextField("清單名稱", text: $name)
-                            .txt(19, .bold).foregroundStyle(Palette.text)
+                            .txt(22, .bold).foregroundStyle(Palette.text)
                             .focused($nameFocused)
                         if !name.isEmpty {
                             Button { name = "" } label: {
@@ -201,7 +203,7 @@ struct EditListSheet: View {
                                 .frame(maxWidth: .infinity, minHeight: 46)
                                 .foregroundStyle(Palette.danger)
                         }
-                        .txt(16, .medium)
+                        .txt(15, .medium)
                         .buttonStyle(.plain)
                     }
                 }
@@ -284,8 +286,8 @@ struct EditListSheet: View {
                         HStack(spacing: 4) {
                             ForEach(0..<3, id: \.self) { col in
                                 VStack(spacing: 3) {
-                                    RoundedRectangle(cornerRadius: 2).fill(tone).frame(height: 10)
-                                    if col < 2 { RoundedRectangle(cornerRadius: 2).fill(tone.opacity(0.75)).frame(height: 8) }
+                                    RoundedRectangle(cornerRadius: 4).fill(tone).frame(height: 10)
+                                    if col < 2 { RoundedRectangle(cornerRadius: 4).fill(tone.opacity(0.75)).frame(height: 8) }
                                     Spacer(minLength: 0)
                                 }
                                 .padding(3)
@@ -296,12 +298,12 @@ struct EditListSheet: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 0) {
                                 ForEach(19...24, id: \.self) { day in
-                                    Text("\(day)").font(.system(size: 6, weight: .medium)).foregroundStyle(Palette.textTertiary)
+                                    Text("\(day)").font(.system(size: Self.previewDayLabelSize, weight: .medium)).foregroundStyle(Palette.textTertiary)
                                         .frame(maxWidth: .infinity)
                                 }
                             }
                             ForEach(0..<3, id: \.self) { i in
-                                RoundedRectangle(cornerRadius: 3).fill(tone)
+                                RoundedRectangle(cornerRadius: 4).fill(tone)
                                     .frame(height: 8)
                                     .padding(.leading, [0, 18, 8][i])
                                     .padding(.trailing, [16, 4, 22][i])
@@ -311,8 +313,8 @@ struct EditListSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(0..<3, id: \.self) { _ in
                                 HStack(spacing: 4) {
-                                    RoundedRectangle(cornerRadius: 2).strokeBorder(tone, lineWidth: 1.2).frame(width: 7, height: 7)
-                                    RoundedRectangle(cornerRadius: 2.5).fill(tone).frame(height: 6)
+                                    RoundedRectangle(cornerRadius: 4).strokeBorder(tone, lineWidth: 1.2).frame(width: 7, height: 7)
+                                    RoundedRectangle(cornerRadius: 4).fill(tone).frame(height: 6)
                                 }
                             }
                         }
@@ -325,7 +327,7 @@ struct EditListSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? accent.color : Palette.chip, lineWidth: 2))
                 .overlay(alignment: .topTrailing) {
                     if on {
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(accent.onAccent)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(accent.onAccent)
                             .frame(width: 18, height: 18).background(Circle().fill(accent.color)).offset(x: 6, y: -6)
                     }
                 }
@@ -339,7 +341,7 @@ struct EditListSheet: View {
 
     func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).txt(12, .semibold).foregroundStyle(Palette.textTertiary).padding(.leading, 4)
+            SectionHeader(title: title)
             VStack(spacing: 0) { content() }.padding(.horizontal, 14).card(16, color: Palette.raised)
         }
     }

@@ -234,7 +234,7 @@ struct EmailCodeSheet: View {
 
                 HStack(spacing: 10) {
                     TextField("name@example.com", text: $flow.email)
-                        .txt(16)
+                        .txt(15)
                         .foregroundStyle(Palette.text)
                         .tint(accent.color)
                         .keyboardType(.emailAddress)
@@ -272,13 +272,13 @@ struct EmailCodeSheet: View {
                             ProgressView().tint(accent.onAccent)
                         }
                         Text(flow.busy ? "正在寄送…" : "寄送驗證碼")
-                            .txt(16, .semibold)
+                            .txt(15, .semibold)
                             .foregroundStyle(flow.canSendCode ? accent.onAccent : Palette.textTertiary)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(flow.canSendCode ? accent.color : Palette.control)
                     )
                     .contentShape(Rectangle())
@@ -302,7 +302,7 @@ struct EmailCodeSheet: View {
 
                 HStack(spacing: 10) {
                     TextField("6 位數驗證碼", text: $flow.code)
-                        .txt(20, .semibold)
+                        .txt(22, .semibold)
                         .foregroundStyle(Palette.text)
                         .tint(accent.color)
                         .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
@@ -341,13 +341,13 @@ struct EmailCodeSheet: View {
                             ProgressView().tint(accent.onAccent)
                         }
                         Text(flow.busy ? "正在驗證…" : submitTitle)
-                            .txt(16, .semibold)
+                            .txt(15, .semibold)
                             .foregroundStyle(flow.canSubmitCode ? accent.onAccent : Palette.textTertiary)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(flow.canSubmitCode ? accent.color : Palette.control)
                     )
                     .contentShape(Rectangle())

@@ -57,8 +57,8 @@ enum Palette {
     static let separatorSoft = dynamic(dark: "#2A2C2E", light: "#E7E9EB")
     static let text = dynamic(dark: "#F1F3F2", light: "#111314")
     static let textBody = dynamic(dark: "#D3D8D6", light: "#2A2E2C")
-    static let textSecondary = dynamic(dark: "#9BA3A0", light: "#5F6764")
-    static let textTertiary = dynamic(dark: "#8A928F", light: "#646C69")
+    static let textSecondary = dynamic(dark: "#9BA3A0", light: "#4A524F")
+    static let textTertiary = dynamic(dark: "#8A928F", light: "#68706D")
     static let textFaint = dynamic(dark: "#6E7673", light: "#68706D")
     static let textMuted = dynamic(dark: "#B7BEBB", light: "#4E5653")
     static let textNav = dynamic(dark: "#C9CFCC", light: "#3A403E")
@@ -93,6 +93,17 @@ enum Palette {
     static let fabShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.35, lightAlpha: 0.14)
     /// Pure white "+" over any built-in accent circle on the floating add button.
     static let fabForeground = Color.white
+
+    // Swipe action pills and attachment badges keep one color in both appearances.
+    static let swipePin = Color(hex: "#F7B500")
+    static let swipePinText = Color(hex: "#1A1206")
+    static let swipeEdit = Color(hex: "#FF8A1E")
+    static let swipeDelete = Color(hex: "#F2555A")
+    static let fileBadgePDF = Color(hex: "#E98A5B")
+    static let fileBadgeSlides = Color(hex: "#4AA8E8")
+    static let fileBadgeImage = Color(hex: "#4FC3A1")
+    static let fileBadgeDoc = Color(hex: "#9BB8FF")
+    static let fileBadgeOther = Color(hex: "#C9CFCC")
 
     static let accentOptions = ["#FF8A1E", "#4772FA", "#2BB673", "#8B6CE8"]
     static let listColors: [(String, String)] = [("無", "#5B6461"), ("紅", "#F2555A"), ("橘", "#E98A5B"), ("黃", "#E8C14E"), ("綠", "#4FC3A1"), ("天藍", "#4AA8E8"), ("靛", "#4E8BF7"), ("紫", "#C77DDB")]
@@ -355,7 +366,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Type scale (30/22/17/15/14/13/11) multiplied by the user's text size.
+/// Type scale (30/22/17/15/14/13/12/11, see ios/DESIGN.md) multiplied by the user's text size.
 struct Txt: ViewModifier {
     @Environment(\.textScale) private var scale
     var size: CGFloat
@@ -365,8 +376,27 @@ struct Txt: ViewModifier {
     }
 }
 
+private struct TextScaleInjector: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var userScale: Double?
+    func body(content: Content) -> some View {
+        content.environment(\.textScale, userScale.map { CGFloat($0) } ?? Self.systemScale(dynamicTypeSize))
+    }
+
+    /// Body-text growth relative to the default size; capped at 0.9–1.3 because layouts are only sized up to 130%.
+    static func systemScale(_ size: DynamicTypeSize) -> CGFloat {
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        let current = metrics.scaledValue(for: 17, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let standard = metrics.scaledValue(for: 17, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+        return min(max(current / standard, 0.9), 1.3)
+    }
+}
+
 extension View {
     func txt(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(Txt(size: size, weight: weight)) }
+
+    /// Injects \.textScale: the user's fixed choice, or nil to follow the system text size.
+    func appTextScale(_ userScale: Double?) -> some View { modifier(TextScaleInjector(userScale: userScale)) }
 
     /// Glass material for the top toolbar and bottom navigation only.
     func glassCapsule() -> some View {

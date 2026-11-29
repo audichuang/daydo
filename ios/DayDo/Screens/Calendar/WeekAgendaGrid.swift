@@ -6,6 +6,8 @@ struct WeekAgendaGrid: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @Environment(\.textScale) private var textScale
+    // Off-scale on purpose: tuned to the ~19pt-tall, seven-column iPhone week row rather than the type scale.
+    static let compactItemTitleSize: CGFloat = 11.5
 
     var weekDays: [LocalDay]
     var month: LocalDay
@@ -95,7 +97,7 @@ struct WeekAgendaGrid: View {
         let colCellW = max(0, (width - hPad * 2) / 7)
         let circleSize = min((isRegular ? 22 : 18) * textScale, max(10, min(weekRowH, colCellW) * 0.92))
         let dayFontSize = min((isRegular ? 12 : 11) * textScale, max(8, circleSize * 0.64))
-        let weekdayFontSize = min((isRegular ? 11 : 10) * textScale, max(8, headerH * 0.78))
+        let weekdayFontSize = min(11 * textScale, max(8, headerH * 0.78))
 
         return VStack(spacing: headerGap) {
             HStack(spacing: 0) {
@@ -269,8 +271,8 @@ struct WeekAgendaGrid: View {
         let isDone = model.displaysCompleted(task)
         let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
         let startMinute = task.schedule.flatMap { DayLayout.clippedRange(for: $0, on: day)?.start }
-        let titleFontSize: CGFloat = (isRegular ? 13 : 11.5) * textScale
-        let timeFontSize: CGFloat = (isRegular ? 11 : 10) * textScale
+        let titleFontSize: CGFloat = (isRegular ? 13 : Self.compactItemTitleSize) * textScale
+        let timeFontSize: CGFloat = 11 * textScale
         let avatarSize: CGFloat = min(rowHeight - 4, (isRegular ? 15 : 13) * textScale)
         let strokeWidth: CGFloat = 1
         let timeWidth: CGFloat = startMinute == nil ? 0 : (isRegular ? 36 : 33) * textScale
@@ -303,8 +305,8 @@ struct WeekAgendaGrid: View {
             .padding(.trailing, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: rowHeight)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Palette.eventBarFill(colorHex, completed: isDone)))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: isDone)))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(.press(scale: 0.97, opacity: 0.88))
         .macTaskContextMenu(task)

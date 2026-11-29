@@ -70,7 +70,7 @@ struct AgendaRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .top, spacing: 6) {
                         Text(task.title)
-                            .txt(16, .regular)
+                            .txt(17, .regular)
                             .foregroundStyle(isDone ? Palette.flatRowDone : Palette.text)
                             .strikethrough(isDone, color: Palette.flatRowDone)
                             .lineLimit(2)
@@ -183,6 +183,7 @@ struct AgendaRow: View {
 struct TimelineAgendaRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
+    @Environment(\.textScale) private var textScale
     var task: TodoTask
     var day: LocalDay
     var last: Bool
@@ -194,10 +195,10 @@ struct TimelineAgendaRow: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .trailing, spacing: 0) {
                 if let m = task.schedule.flatMap({ DayLayout.clippedRange(for: $0, on: day)?.start }) {
-                    Text(DateText.hm(m)).font(.system(size: 15)).foregroundStyle(Palette.textSecondary)
+                    Text(DateText.hm(m)).txt(15).foregroundStyle(Palette.textSecondary)
                 }
             }
-            .frame(width: 48, alignment: .trailing)
+            .frame(width: 48 * textScale, alignment: .trailing)
             .padding(.top, 12)
             VStack(spacing: 0) {
                 Circle().strokeBorder(Palette.textSecondary, lineWidth: 1.5).frame(width: 14, height: 14).padding(.top, 16)
@@ -225,7 +226,7 @@ struct TimelineAgendaRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .card(14)
+                .card(12)
             }
             .buttonStyle(.press(scale: 0.98, opacity: 0.92))
             .accessibilityValue(owner.map { "\($0.name)的" } ?? "")

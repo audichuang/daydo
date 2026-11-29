@@ -4,6 +4,8 @@ import UIKit
 import DayDoCore
 
 struct SignInView: View {
+    // Launch-screen hero wordmark; kept above the 30pt tier so it matches the launch logo transition.
+    private static let heroTitleSize: CGFloat = 34
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accent) private var accent
@@ -67,7 +69,7 @@ struct SignInView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
-                .card(18, color: Palette.card)
+                .card(16, color: Palette.card)
             }
         }
         .background {
@@ -138,7 +140,7 @@ struct SignInView: View {
 
                 VStack(spacing: 16) {
                     Text("DayDo")
-                        .txt(34, .bold)
+                        .txt(Self.heroTitleSize, .bold)
                         .foregroundStyle(Palette.text)
 
                     Text("待辦與日曆，跨裝置即時同步")
@@ -175,7 +177,7 @@ struct SignInView: View {
                     .signInWithAppleButtonStyle(colorScheme == .light ? .black : .white)
                     .id(colorScheme)
                     .frame(height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityIdentifier("signIn.apple")
                     .disabled(model.isSigningIn)
                 }
@@ -185,7 +187,7 @@ struct SignInView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Text("G")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Palette.text)
                         Text("使用 Google 登入")
                             .txt(17, .semibold)
@@ -194,11 +196,11 @@ struct SignInView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Palette.raised)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Palette.separatorSoft, lineWidth: 1)
                     )
                 }
@@ -222,11 +224,11 @@ struct SignInView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Palette.raised)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Palette.separatorSoft, lineWidth: 1)
                     )
                 }
@@ -261,9 +263,9 @@ struct SignInView: View {
             Palette.card
                 .opacity(contentRevealed ? 1 : 0)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Palette.separator, lineWidth: 1)
                 .opacity(contentRevealed ? 1 : 0)
         )
@@ -310,7 +312,7 @@ struct SignInView: View {
 
                 VStack(spacing: 8) {
                     Text("DayDo")
-                        .txt(28, .bold)
+                        .txt(30, .bold)
                         .foregroundStyle(Palette.text)
 
                     Text("待辦與日曆，跨裝置同步")
@@ -334,7 +336,7 @@ struct SignInView: View {
             Spacer(minLength: 0)
 
             Text("登入 DayDo")
-                .txt(24, .bold)
+                .txt(30, .bold)
                 .foregroundStyle(Palette.text)
 
             Button {
@@ -343,7 +345,7 @@ struct SignInView: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("G")
-                        .txt(16, .bold)
+                        .txt(15, .bold)
                         .foregroundStyle(Palette.text)
                     Text("使用 Google 登入")
                         .txt(15, .medium)
@@ -439,7 +441,7 @@ struct SignInView: View {
                         emailFlow.errorText = nil
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: 20, height: 20)
                             .background(Circle().fill(Palette.control))
@@ -528,7 +530,7 @@ struct SignInView: View {
 
             HStack(spacing: 8) {
                 TextField("6 位數驗證碼", text: $emailFlow.code)
-                    .txt(16, .semibold)
+                    .txt(15, .semibold)
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
                     .tint(accent.color)
@@ -566,7 +568,7 @@ struct SignInView: View {
                         focusMacField(.code)
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: 20, height: 20)
                             .background(Circle().fill(Palette.control))

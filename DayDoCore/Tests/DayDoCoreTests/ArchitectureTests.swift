@@ -114,9 +114,10 @@ private let guards: [Guard] = [
     Guard(
         name: "hard-coded colors in screens/components are centralized in ios/DayDo/Theme/Theme.swift",
         directories: ["ios/DayDo/Screens", "ios/DayDo/Components"],
-        pattern: #"\bColor\(\s*hex:|\bColor\.(white|black)\b|(?<![A-Za-z0-9_])\.(white|black)\b"#,
+        // Hex string literals are covered by the stricter no-allowlist guard below; this one covers hex from variables.
+        pattern: #"\bColor\(\s*hex:\s*(?!\s*")|\bColor\.(white|black)\b|(?<![A-Za-z0-9_])\.(white|black)\b"#,
         allow: [
-            // Scheme-independent swipe action pill buttons (#F7B500/#1A1206, #FF8A1E/.white, #F2555A/.white).
+            // Swipe action pill buttons: white glyphs on Palette swipe colors.
             "ios/DayDo/Screens/Drawer/DrawerView.swift",
             // List color picker swatch circles (Palette.listColors).
             "ios/DayDo/Screens/Lists/EditListSheet.swift",
@@ -126,13 +127,11 @@ private let guards: [Guard] = [
             "ios/DayDo/Screens/Settings/AppearanceSettingsView.swift",
             // Sign in with Apple button style (.black in light mode, .white in dark mode).
             "ios/DayDo/Screens/Account/SignInView.swift",
-            // File-type attachment badge colors (semantic fixed swatches).
-            "ios/DayDo/Screens/Tasks/TaskDetailSheet.swift",
             // White drag handle capsule inside accent-bordered TimeBlockEditor handles.
             "ios/DayDo/Screens/Tasks/TimeBlockEditor.swift",
         ],
         bad: [
-            ##"Color(hex: "#18191B")"##,
+            "Color(hex: project.color)",
             "Color.white.opacity(0.08)",
             "Color.black.opacity(0.45)",
             ".foregroundStyle(.white)",
@@ -429,6 +428,34 @@ private let guards: [Guard] = [
         pattern: #"\bTaskDetailEmptyState\s*\("#,
         allow: ["ios/DayDo/Screens/Root/MacTaskColumns.swift"],
         bad: ["TaskDetailEmptyState()"]
+    ),
+    Guard(
+        name: "font sizes in screens/components use the 8-step type scale (30/22/17/15/14/13/12/11) or a named constant; see ios/DESIGN.md",
+        directories: ["ios/DayDo/Screens", "ios/DayDo/Components"],
+        pattern: #"(?:\.txt\(|\.font\(\s*\.system\(\s*size:)[^,)\n]*?(?<![\w.])(?!(?:30|22|17|15|14|13|12|11)(?![\d.]))\d"#,
+        allow: [],
+        bad: [
+            ".txt(16, .semibold)",
+            ".txt(isRegular ? 16 : 15)",
+            ".font(.system(size: 9, weight: .bold))",
+        ]
+    ),
+    Guard(
+        name: "corner radii in screens/components are 4/6/8/12/16/28 or a named constant; see ios/DESIGN.md",
+        directories: ["ios/DayDo/Screens", "ios/DayDo/Components"],
+        pattern: #"(?:\bcornerRadius:|\.card\()[^,)\n]*?(?<![\w.])(?<!/\s?)(?!(?:4|6|8|12|16|28)(?![\d.]))\d"#,
+        allow: [],
+        bad: [
+            "RoundedRectangle(cornerRadius: 10, style: .continuous)",
+            ".card(18, color: Palette.raised)",
+        ]
+    ),
+    Guard(
+        name: "hex color literals live in Palette (ios/DayDo/Theme/Theme.swift), never in screens/components",
+        directories: ["ios/DayDo/Screens", "ios/DayDo/Components"],
+        pattern: ##"\bColor\(\s*hex:\s*"#"##,
+        allow: [],
+        bad: [##"Color(hex: "#F7B500")"##]
     ),
 ]
 
@@ -2449,11 +2476,11 @@ private let guards: [Guard] = [
         let rules = [
             Rule(
                 file: "ios/DayDo/App/DayDoApp.swift",
-                anchor: ".environment(\\.textScale",
+                anchor: ".appTextScale(",
                 end: "\n",
-                required: ["CGFloat(model.textScale))"],
+                required: [".appTextScale(model.textScale)"],
                 forbidden: ["0.86", "Platform.isMac"],
-                reverts: [("CGFloat(model.textScale))", "CGFloat(model.textScale) * (Platform.isMac ? 0.86 : 1))")]
+                reverts: [(".appTextScale(model.textScale)", ".appTextScale(model.textScale.map { $0 * (Platform.isMac ? 0.86 : 1) })")]
             ),
             Rule(
                 file: "ios/DayDo/Screens/Tasks/TaskRow.swift",

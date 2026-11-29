@@ -31,7 +31,7 @@ struct ComposerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("輸入任務？", text: $title, axis: .vertical)
-                .txt(18, .medium)
+                .txt(17, .medium)
                 .foregroundStyle(Palette.text)
                 .tint(accent.color)
                 .focused($focus, equals: .title)
@@ -117,7 +117,7 @@ struct ComposerSheet: View {
                 showDate = true
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "calendar").font(.system(size: 19))
+                    Image(systemName: "calendar").font(.system(size: 17))
                     if !dateLabel.isEmpty { Text(dateLabel).txt(15, .semibold).lineLimit(1) }
                 }
                 .foregroundStyle(dateColor)
@@ -170,7 +170,7 @@ struct ComposerSheet: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "tray.and.arrow.down").font(.system(size: 18))
+                    Image(systemName: "tray.and.arrow.down").font(.system(size: 17))
                     Text(model.project(projectId)?.name ?? "收件匣").txt(13).lineLimit(1)
                 }
                 .foregroundStyle(Palette.textSecondary)
@@ -216,7 +216,7 @@ struct ComposerSheet: View {
     }
 
     func tool(_ icon: String, tint: Color) -> some View {
-        Image(systemName: icon).font(.system(size: 19)).foregroundStyle(tint).frame(width: 40, height: 40).contentShape(Rectangle())
+        Image(systemName: icon).font(.system(size: 17)).foregroundStyle(tint).frame(width: 40, height: 40).contentShape(Rectangle())
     }
 
     var dateLabel: String {

@@ -50,7 +50,7 @@ struct HeaderAction: View {
             .accessibilityLabel(label)
         } else {
             Button(action: action) {
-                Image(systemName: systemName).font(.system(size: 18, weight: .medium)).foregroundStyle(tint)
+                Image(systemName: systemName).font(.system(size: 17, weight: .medium)).foregroundStyle(tint)
                     .frame(width: 44, height: 40).contentShape(Rectangle())
             }
             .buttonStyle(.press)

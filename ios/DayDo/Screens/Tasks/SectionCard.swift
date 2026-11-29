@@ -46,7 +46,7 @@ struct SectionCard: View {
     /// Mac: a flat group like a desktop list ("⌄ 今天 5"), no card around it.
     private var macHeader: some View {
         HStack(spacing: 6) {
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textTertiary)
+            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textTertiary)
                 .rotationEffect(.degrees(closed ? -90 : 0))
                 .frame(width: 14)
             Text(section.title).txt(13, .semibold).foregroundStyle(titleColor())
@@ -163,7 +163,7 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: scope == .smart(.trash) ? "trash" : "checkmark.circle").font(.system(size: 34, weight: .light)).foregroundStyle(Palette.textFaint)
+            Image(systemName: scope == .smart(.trash) ? "trash" : "checkmark.circle").font(.system(size: 30, weight: .light)).foregroundStyle(Palette.textFaint)
             Text(message).txt(15).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)

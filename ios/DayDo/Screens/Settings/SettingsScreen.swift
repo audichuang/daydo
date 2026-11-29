@@ -206,37 +206,39 @@ struct SettingsScreen: View {
                         loginMethodsSection
                     }
 
-                    VStack(spacing: 0) {
-                        NavigationLink(value: SettingsRoute.appearance) {
-                            row(icon: "paintpalette", title: "外觀")
-                        }
-                        .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
-                        .hoverEffect(.highlight)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionHeader(title: "一般")
+                        VStack(spacing: 0) {
+                            NavigationLink(value: SettingsRoute.appearance) {
+                                row(icon: "paintpalette", title: "外觀")
+                            }
+                            .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
+                            .hoverEffect(.highlight)
 
-                        if !archivedProjects.isEmpty {
+                            if !archivedProjects.isEmpty {
+                                divider
+                                NavigationLink(value: SettingsRoute.archivedProjects) {
+                                    row(icon: "archivebox", title: "已封存的清單", value: "\(archivedProjects.count)")
+                                }
+                                .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
+                                .hoverEffect(.highlight)
+                            }
+
                             divider
-                            NavigationLink(value: SettingsRoute.archivedProjects) {
-                                row(icon: "archivebox", title: "已封存的清單", value: "\(archivedProjects.count)")
+                            NavigationLink(value: SettingsRoute.data) {
+                                row(icon: "externaldrive", title: "資料")
                             }
                             .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
                             .hoverEffect(.highlight)
                         }
+                        .card()
                     }
-                    .card()
 
-                    VStack(spacing: 0) {
-                        NavigationLink(value: SettingsRoute.data) {
-                            row(icon: "externaldrive", title: "資料")
-                        }
-                        .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
-                        .hoverEffect(.highlight)
-                    }
-                    .card()
-
-                    VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionHeader(title: "其他")
                         row(icon: "info.circle", title: "關於", value: versionText, chevron: false)
+                            .card()
                     }
-                    .card()
                 }
                 .frame(maxWidth: isRegular ? 680 : .infinity)
                 .padding(.horizontal, 16)
@@ -261,10 +263,7 @@ struct SettingsScreen: View {
         }
 
         return VStack(alignment: .leading, spacing: 6) {
-            Text("登入方式")
-                .txt(12, .semibold)
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.leading, 4)
+            SectionHeader(title: "登入方式")
 
             VStack(spacing: 0) {
                 if !model.identitiesLoaded && identitiesLoadFailed {
@@ -405,12 +404,12 @@ struct SettingsScreen: View {
                 .frame(width: 24)
         case .google:
             Text("G")
-                .font(.system(size: 17, weight: .bold))
+                .txt(17, .bold)
                 .foregroundStyle(Palette.text)
                 .frame(width: 24)
         case .email:
             Image(systemName: "envelope")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(accent.text)
                 .frame(width: 24)
         }

@@ -67,11 +67,11 @@ struct MeProfileSheet: View {
                             .frame(width: 68, height: 68)
                         if trimmedName.isEmpty {
                             Image(systemName: "person.fill")
-                                .font(.system(size: 28, weight: .semibold))
+                                .font(.system(size: 30, weight: .semibold))
                                 .foregroundStyle(Palette.onLightFill)
                         } else {
                             Text(Member.makeInitial(from: trimmedName))
-                                .font(.system(size: 28, weight: .bold))
+                                .font(.system(size: 30, weight: .bold))
                                 .foregroundStyle(Palette.onLightFill)
                         }
                     }

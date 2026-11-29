@@ -50,7 +50,7 @@ struct GlassIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
@@ -64,6 +64,9 @@ struct GlassIconButton: View {
 
 /// Bottom-right floating action button used to open the task composer.
 struct ComposeFAB: View {
+    // The plus glyph is sized to the 56/60pt circle, not to the type scale.
+    static let regularGlyphSize: CGFloat = 22
+    static let compactGlyphSize: CGFloat = 24
     @Environment(\.accent) private var accent
     @Environment(\.isRegularWindow) private var isRegular
     @State private var tapHaptic = 0
@@ -75,7 +78,7 @@ struct ComposeFAB: View {
             action()
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: isRegular ? 22 : 24, weight: .semibold))
+                .font(.system(size: isRegular ? Self.regularGlyphSize : Self.compactGlyphSize, weight: .semibold))
                 .foregroundStyle(Palette.fabForeground)
                 .frame(width: isRegular ? 56 : 60, height: isRegular ? 56 : 60)
                 .background(Circle().fill(accent.color))
@@ -97,6 +100,8 @@ struct TaskCheckbox: View {
     var done: Bool
     var priority: Priority
     var size: CGFloat = 20
+    // Checkmark scales with the box so 16pt Mac and 20pt phone boxes match.
+    static let checkmarkRatio: CGFloat = 0.55
     var body: some View {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
             .strokeBorder(done ? accent.color : Palette.priority(priority), lineWidth: 2)
@@ -104,7 +109,7 @@ struct TaskCheckbox: View {
             .overlay {
                 if done {
                     Image(systemName: "checkmark")
-                        .font(.system(size: size * 0.55, weight: .heavy))
+                        .font(.system(size: size * Self.checkmarkRatio, weight: .heavy))
                         .foregroundStyle(Self.checkmarkColor(accent: accent))
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
                 }
@@ -121,8 +126,10 @@ struct TaskCheckbox: View {
 struct ListDot: View {
     var color: String?
     var size: CGFloat = 7
+    // Corner follows dot size so every ListDot keeps the same squircle shape.
+    static let cornerRatio: CGFloat = 0.3
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3).fill(Palette.listColor(color)).frame(width: size, height: size)
+        RoundedRectangle(cornerRadius: size * Self.cornerRatio).fill(Palette.listColor(color)).frame(width: size, height: size)
     }
 }
 
@@ -173,6 +180,9 @@ final class AvatarImageCache: @unchecked Sendable {
 }
 
 struct AvatarView: View {
+    // Initials scale with the fixed circle, not with textScale, so they never overflow it.
+    static let initialRatio: CGFloat = 0.42
+    static let minInitialSize: CGFloat = 9
     @Environment(\.accent) private var accent
 
     var member: Member?
@@ -212,7 +222,7 @@ struct AvatarView: View {
                     .accessibilityLabel(member?.name ?? "頭像")
             } else {
                 Text(member?.initial ?? "")
-                    .font(.system(size: max(9, (size * 0.42).rounded()), weight: .bold))
+                    .font(.system(size: max(Self.minInitialSize, (size * Self.initialRatio).rounded()), weight: .bold))
                     .foregroundStyle(Palette.onLightFill)
                     .frame(width: size, height: size)
                     .background(Circle().fill(fillColor))
@@ -255,6 +265,14 @@ struct TagChip: View {
 }
 
 /// Pill used for options (reminders, repeat, durations).
+/// Group label above a settings/form card (see ios/DESIGN.md 設定與表單).
+struct SectionHeader: View {
+    var title: String
+    var body: some View {
+        Text(title).txt(12, .semibold).foregroundStyle(Palette.textTertiary).padding(.leading, 4)
+    }
+}
+
 struct OptionChip: View {
     @Environment(\.accent) private var accent
     var label: String

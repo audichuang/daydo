@@ -198,7 +198,7 @@ struct DrawerView: View {
                             Button("新增清單", systemImage: "list.bullet") { close(); model.openEditProject("new") }
                             Button("新增資料夾", systemImage: "folder.badge.plus") { newFolder = "" }
                         } label: {
-                            Image(systemName: "plus").font(.system(size: Platform.isMac ? 14 : 16, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                            Image(systemName: "plus").font(.system(size: Platform.isMac ? 14 : 15, weight: .medium)).foregroundStyle(Palette.textSecondary)
                                 .frame(width: Platform.isMac ? 28 : 40, height: Platform.isMac ? 26 : 36)
                         }
                         .menuIndicator(Platform.isMac ? .hidden : .automatic)
@@ -321,7 +321,7 @@ struct DrawerView: View {
             let me = model.me
             AvatarView(member: me, size: Platform.isMac ? 26 : 34, fallbackColor: accent.hex)
             Text(me?.name ?? "")
-                .txt(Platform.isMac ? 15 : 16, .semibold)
+                .txt(15, .semibold)
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             Spacer()
@@ -356,7 +356,7 @@ struct DrawerView: View {
     func row(icon: some View, title: String, count: Int?, current: Bool, indent: Bool, highlighted: Bool = false, trailing: AnyView? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Platform.isMac ? 8 : 12) {
-                icon.font(.system(size: 16)).foregroundStyle(current ? accent.text : Palette.textSecondary).frame(width: Platform.isMac ? 18 : 22)
+                icon.font(.system(size: 15)).foregroundStyle(current ? accent.text : Palette.textSecondary).frame(width: Platform.isMac ? 18 : 22)
                 Text(title).txt(15, current ? (Platform.isMac ? .semibold : .bold) : .regular).foregroundStyle(current ? Palette.text : Palette.textBody).lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailing { trailing }
@@ -538,16 +538,16 @@ private struct SwipeableListRow<Content: View>: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: btnSpacing) {
-                actionButton("置頂", systemName: "arrow.up.to.line", bg: Color(hex: "#F7B500"), fg: Color(hex: "#1A1206"), visible: showPin) {
+                actionButton("置頂", systemName: "arrow.up.to.line", bg: Palette.swipePin, fg: Palette.swipePinText, visible: showPin) {
                     close()
                     onPin()
                 }
-                actionButton("編輯", systemName: "pencil", bg: Color(hex: "#FF8A1E"), fg: .white, visible: showEdit) {
+                actionButton("編輯", systemName: "pencil", bg: Palette.swipeEdit, fg: .white, visible: showEdit) {
                     close()
                     onEdit()
                 }
                 if let onDelete {
-                    actionButton("刪除", systemName: "trash", bg: Color(hex: "#F2555A"), fg: .white, visible: showDelete) {
+                    actionButton("刪除", systemName: "trash", bg: Palette.swipeDelete, fg: .white, visible: showDelete) {
                         close()
                         onDelete()
                     }

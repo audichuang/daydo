@@ -58,12 +58,12 @@ struct AppearanceSettingsView: View {
 
                         VStack(alignment: .leading, spacing: 10) {
                             Text("文字大小").txt(15).foregroundStyle(Palette.text)
-                            HStack(spacing: 8) {
-                                OptionChip(label: "100%", on: model.textScale == 1.0) { model.textScale = 1.0 }
-                                OptionChip(label: "115%", on: model.textScale == 1.15) { model.textScale = 1.15 }
-                                OptionChip(label: "130%", on: model.textScale == 1.3) { model.textScale = 1.3 }
-                                Spacer()
+                            // Four chips overflow a 375pt-wide phone at 130%; scroll only then, since chips inside a ScrollView are not hittable for XCUITest.
+                            ViewThatFits(in: .horizontal) {
+                                textScaleChips
+                                ScrollView(.horizontal) { textScaleChips }.scrollIndicators(.hidden)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
@@ -81,9 +81,18 @@ struct AppearanceSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var textScaleChips: some View {
+        HStack(spacing: 8) {
+            OptionChip(label: "跟隨系統", on: model.textScale == nil) { model.textScale = nil }
+            OptionChip(label: "100%", on: model.textScale == 1.0) { model.textScale = 1.0 }
+            OptionChip(label: "115%", on: model.textScale == 1.15) { model.textScale = 1.15 }
+            OptionChip(label: "130%", on: model.textScale == 1.3) { model.textScale = 1.3 }
+        }
+    }
+
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).txt(12, .semibold).foregroundStyle(Palette.textTertiary).padding(.leading, 4)
+            SectionHeader(title: title)
             VStack(spacing: 0) { content() }.card()
         }
     }

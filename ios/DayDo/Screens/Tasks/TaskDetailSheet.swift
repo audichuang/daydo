@@ -39,7 +39,7 @@ struct TaskDetailEmptyState: View {
             Palette.card.ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: "checkmark.square")
-                    .font(.system(size: 38, weight: .light))
+                    .font(.system(size: 30, weight: .light))
                     .foregroundStyle(Palette.textFaint)
                 Text("選擇一項任務查看詳情")
                     .txt(15)
@@ -343,7 +343,7 @@ struct TaskDetailContent: View {
                     VStack(alignment: .leading, spacing: isPadInline ? 14 : 16) {
                         statusRow(task, readOnly: readOnly, isDone: isDone)
                         TextField("任務標題", text: $textSaver.title, axis: .vertical)
-                            .txt(isPadInline ? 20 : 22, isPadInline ? .semibold : .bold)
+                            .txt(22, isPadInline ? .semibold : .bold)
                             .foregroundStyle(isDone ? Palette.done : Palette.text)
                             .strikethrough(isDone, color: Palette.done)
                             .lineLimit(1...6)
@@ -422,7 +422,7 @@ struct TaskDetailContent: View {
                 Button(action: onClose) {
                     if isPadInline {
                         Image(systemName: "chevron.backward")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -520,7 +520,7 @@ struct TaskDetailContent: View {
                             .contentShape(Rectangle())
                     } else {
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Palette.textDay)
                             .frame(width: 40, height: 40)
                             .background(Circle().fill(Palette.control))
@@ -607,7 +607,7 @@ struct TaskDetailContent: View {
         let disabled = readOnly || task.deletedAt != nil
         let row = HStack(spacing: 12) {
             Image(systemName: "timer")
-                .font(.system(size: 16))
+                .font(.system(size: 15))
                 .foregroundStyle(Palette.textSecondary)
                 .frame(width: 24)
             Text("倒數")
@@ -647,7 +647,7 @@ struct TaskDetailContent: View {
         } else {
             row
                 .padding(.horizontal, 14)
-                .card(14, color: Palette.raised)
+                .card(12, color: Palette.raised)
         }
     }
 
@@ -766,7 +766,7 @@ struct TaskDetailContent: View {
             content
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
-                .card(14, color: Palette.raised)
+                .card(12, color: Palette.raised)
         }
     }
 
@@ -790,7 +790,7 @@ struct TaskDetailContent: View {
                     HStack(spacing: 12) {
                         let ext = (a.fileName as NSString).pathExtension.uppercased()
                         Text(ext.isEmpty ? "FILE" : String(ext.prefix(4)))
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Palette.onLightFill)
                             .frame(width: 34, height: 40, alignment: .bottom)
                             .padding(.bottom, 5)
@@ -851,13 +851,13 @@ struct TaskDetailContent: View {
                     }
                     .frame(maxHeight: 180)
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    .card(10, color: Palette.codeWell)
+                    .card(12, color: Palette.codeWell)
                 }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(14, color: Palette.raised)
+        .card(12, color: Palette.raised)
     }
 
     // MARK: Behaviour
@@ -1043,11 +1043,11 @@ struct TaskDetailContent: View {
 
     func fileColor(_ ext: String) -> Color {
         switch ext {
-        case "PDF": Color(hex: "#E98A5B")
-        case "KEY", "PPT", "PPTX": Color(hex: "#4AA8E8")
-        case "PNG", "JPG", "JPEG", "HEIC", "GIF": Color(hex: "#4FC3A1")
-        case "DOC", "DOCX", "PAGES", "TXT", "MD": Color(hex: "#9BB8FF")
-        default: Color(hex: "#C9CFCC")
+        case "PDF": Palette.fileBadgePDF
+        case "KEY", "PPT", "PPTX": Palette.fileBadgeSlides
+        case "PNG", "JPG", "JPEG", "HEIC", "GIF": Palette.fileBadgeImage
+        case "DOC", "DOCX", "PAGES", "TXT", "MD": Palette.fileBadgeDoc
+        default: Palette.fileBadgeOther
         }
     }
 }

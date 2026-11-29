@@ -15,6 +15,7 @@ UI 改動一律同時維護 iPhone、iPad、Mac 三個平台：同一個畫面�
 - 沒有板的：`ComposerSheet` 鍵盤上方的快速新增、`SearchScreen`、`SettingsScreen`、`SignInView`、分享與邀請的幾個 sheet（第二階段新增）。
 
 改動畫、轉場、手勢或觸覺前讀 `ios/MOTION.md`。
+改字級、顏色、圓角前讀 `ios/DESIGN.md`。
 找哪個動畫卡、比較改前改後的掉幀：`ios/scripts/perf/README.md`。
 
 ## Widget（`DayDoWidgets/`，板號 6a、6b）

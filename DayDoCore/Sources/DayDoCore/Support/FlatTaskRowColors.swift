@@ -106,7 +106,7 @@ public enum FlatTaskRowColors {
     public static let darkText = SRGBColor(hex: "#F1F3F2")
     public static let lightText = SRGBColor(hex: "#111314")
     public static let darkSecondary = SRGBColor(hex: "#9BA3A0")
-    public static let lightSecondary = SRGBColor(hex: "#4E5653")
+    public static let lightSecondary = SRGBColor(hex: "#4A524F")
     public static let darkTertiary = SRGBColor(hex: "#909895")
     public static let lightTertiary = SRGBColor(hex: "#545C59")
     public static let darkDone = SRGBColor(hex: "#8B9390")

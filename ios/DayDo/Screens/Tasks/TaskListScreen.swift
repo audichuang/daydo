@@ -393,9 +393,9 @@ struct TaskListScreen: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 36)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
         )
     }
@@ -475,7 +475,7 @@ struct TaskListScreen: View {
         if case .project(let id) = scope, !(model.project(id)?.isInbox ?? false) {
             HeaderAction(systemName: "person.crop.circle.badge.plus", label: "共享") { model.sharingProjectId = id }
         }
-        let ellipsisLabel = Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.text).frame(width: 44, height: 40)
+        let ellipsisLabel = Image(systemName: "ellipsis").font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text).frame(width: 44, height: 40)
         if isActive {
             Menu {
                 moreMenuItems
@@ -497,7 +497,7 @@ struct TaskListScreen: View {
             if let sidebarToggle = padSidebarToggle {
                 Button(action: sidebarToggle.toggle) {
                     Image(systemName: "sidebar.left")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(Palette.text)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -532,7 +532,7 @@ struct TaskListScreen: View {
                 if case .project(let id) = scope, !(model.project(id)?.isInbox ?? false) {
                     Button { model.sharingProjectId = id } label: {
                         Image(systemName: "person.crop.circle.badge.plus")
-                            .font(.system(size: 18, weight: .medium))
+                            .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Palette.text)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -543,7 +543,7 @@ struct TaskListScreen: View {
                 }
 
                 let ellipsisLabel = Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Palette.text)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -575,7 +575,7 @@ struct TaskListScreen: View {
                 MacCalendarIconButton(systemName: "sidebar.left", label: "顯示／隱藏清單欄", action: toggleSidebar)
             }
             Text(model.scopeTitle(scope))
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
