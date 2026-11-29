@@ -150,7 +150,8 @@ struct SectionCard: View {
                             sectionId: section.id,
                             inTrash: scope == .smart(.trash),
                             selectsInline: true,
-                            showProject: !isProjectScope
+                            showProject: !isProjectScope,
+                            flatPadStyle: true
                         )
                         .id(TaskRowSelection(sectionId: section.id, taskId: t.id))
                         .transition(Motion.rowTransition(reduceMotion))

@@ -1407,7 +1407,51 @@ private let guards: [Guard] = [
         """
         #expect(!violations(in: oldFab, spec: fabSpec).isEmpty, "guard misses ComposeFAB using accent.onAccent")
 
+        // Flat rows color dates by the section's day: a multi-day task under 明天 is a future date.
+        let dateColorSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "private func resolvedDateColor(flat: Bool) -> Color",
+            requiredTokens: ["(sectionDay ?? model.today) == model.today"],
+            forbiddenTokens: []
+        )
+        let wholeTaskDateColor = """
+        private func resolvedDateColor(flat: Bool) -> Color {
+            if s.occurs(on: model.today) {
+                return flat ? Palette.flatRowAccentText(accent) : accent.text
+            }
+        }
+        """
+        #expect(!violations(in: wholeTaskDateColor, spec: dateColorSpec).isEmpty, "guard misses flat date color ignoring the section day")
+        // Only SectionCard's lists opt into the flat row; search results and Kanban sit on cards.
+        let flatOptInSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "struct TaskRow: View",
+            requiredTokens: ["var flatPadStyle = false"],
+            forbiddenTokens: ["var flatPadStyle = true"]
+        )
+        let sectionOptInSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
+            anchor: "struct SectionCard: View",
+            requiredTokens: ["flatPadStyle: true"],
+            forbiddenTokens: []
+        )
+        let defaultOnRow = """
+        struct TaskRow: View {
+            var flatPadStyle = true
+        }
+        """
+        #expect(!violations(in: defaultOnRow, spec: flatOptInSpec).isEmpty, "guard misses flat rows defaulting on for search")
+        let sectionWithoutOptIn = """
+        struct SectionCard: View {
+            TaskRow(task: t, separator: true)
+        }
+        """
+        #expect(!violations(in: sectionWithoutOptIn, spec: sectionOptInSpec).isEmpty, "guard misses SectionCard not opting into flat rows")
+
         let specs = [
+            dateColorSpec,
+            flatOptInSpec,
+            sectionOptInSpec,
             sectionCardSpec,
             sectionCardRegularBranchSpec,
             taskRowBodySpec,

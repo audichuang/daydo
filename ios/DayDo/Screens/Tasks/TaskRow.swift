@@ -14,7 +14,8 @@ struct TaskRow: View {
     var inTrash = false
     var selectsInline = false
     var showProject = true
-    var flatPadStyle = true
+    /// Flat iPad list row; only SectionCard's task lists opt in (search and Kanban sit on cards).
+    var flatPadStyle = false
 
     private var isSelected: Bool {
         guard selectsInline && model.supportsInlineTaskDetail else { return false }
@@ -388,7 +389,8 @@ struct TaskRow: View {
         if sectionKind == .overdue || TaskGrouping.isOverdue(task, today: model.today) {
             return flat ? Palette.flatRowOverdue : Palette.overdue
         }
-        if s.occurs(on: model.today) {
+        // Flat rows color by the section's day, so a multi-day task under 明天 reads as a future date.
+        if s.occurs(on: model.today) && (!flat || (sectionDay ?? model.today) == model.today) {
             return flat ? Palette.flatRowAccentText(accent) : accent.text
         }
         if flat { return Palette.flatRowSecondary }
