@@ -5,6 +5,9 @@ public enum WidgetDeepLink: Equatable, Sendable {
     case today
     case task(String)
     case calendar(LocalDay?)
+    /// Opens `day` in the calendar's day view (the widgets' "+N" overflow badges), whatever mode
+    /// the app was on; plain `calendar(day)` keeps the current mode.
+    case dayView(LocalDay)
 
     public var url: URL {
         switch self {
@@ -21,11 +24,13 @@ public enum WidgetDeepLink: Equatable, Sendable {
                 return URL(string: "daydo://calendar/\(day.description)")!
             }
             return URL(string: "daydo://calendar")!
+        case .dayView(let day):
+            return URL(string: "daydo://calendar/\(day.description)/day")!
         }
     }
 
     /// Parses widget deep links (`daydo://today`, `daydo://task/<id>`,
-    /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`). Invite links
+    /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`, `daydo://calendar/<yyyy-MM-dd>/day`). Invite links
     /// (`daydo://invite/<code>`) are intentionally ignored so
     /// `SyncEngine.parseInviteCode(from:)` handles them exclusively.
     public init?(url: URL) {
@@ -46,6 +51,8 @@ public enum WidgetDeepLink: Equatable, Sendable {
                 self = .calendar(nil)
             } else if segments.count == 1, let day = LocalDay(segments[0]) {
                 self = .calendar(day)
+            } else if segments.count == 2, segments[1] == "day", let day = LocalDay(segments[0]) {
+                self = .dayView(day)
             } else {
                 return nil
             }
@@ -399,6 +406,25 @@ public struct WidgetCalendarData: Sendable {
         return "\(first.month)/\(first.day) – \(last.month)/\(last.day)"
     }
 
+    /// One cell of the small month grid (日曆 small, 月曆＋今天).
+    public struct MiniDay: Hashable, Sendable {
+        public var day: LocalDay
+        public var inMonth: Bool
+        public var isToday: Bool
+        /// In-month day with at least one event: draws the event dot.
+        public var hasEvent: Bool
+    }
+
+    /// `miniDays` grouped into Sunday-first weeks with each cell's month, today and dot state.
+    public var miniWeeks: [[MiniDay]] {
+        stride(from: 0, to: miniDays.count, by: 7).map { idx in
+            miniDays[idx..<min(idx + 7, miniDays.count)].map { day in
+                let inMonth = day.month == month.month
+                return MiniDay(day: day, inMonth: inMonth, isToday: day == today, hasEvent: inMonth && daysWithEvents.contains(day))
+            }
+        }
+    }
+
     public var todayEvents: [DayAgenda.Event] {
         weekDays.first(where: { $0.day == today })?.events ?? []
     }
@@ -409,8 +435,9 @@ public struct WidgetCalendarData: Sendable {
         return MonthLayout(days: twoWeekDays, tasks: orderedTasks, maxLanes: max(1, maxLanes))
     }
 
-    public func monthLayout(maxLanes: Int) -> MonthLayout {
-        MonthLayout(days: miniDays, tasks: orderedTasks, maxLanes: max(1, maxLanes))
+    public func monthLayout(maxLanes: Int, inlineOverflow: Bool = false) -> MonthLayout {
+        let clamped = inlineOverflow ? max(0, maxLanes) : max(1, maxLanes)
+        return MonthLayout(days: miniDays, tasks: orderedTasks, maxLanes: clamped, inlineOverflow: inlineOverflow)
     }
 
     public static func queryRange(for today: LocalDay) -> ClosedRange<LocalDay> {

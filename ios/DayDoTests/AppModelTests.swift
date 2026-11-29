@@ -677,6 +677,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.pendingWidgetDeepLink)
         XCTAssertEqual(model.tab, .calendar)
         XCTAssertEqual(model.calendarNavigationDay, targetDay)
+        XCTAssertFalse(model.calendarNavigationOpensDayView)
         XCTAssertEqual(model.calendarNavigationTrigger, 1)
 
         model.handleWidgetDeepLink(.today)
@@ -709,6 +710,34 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(macModel.tab, .calendar)
         XCTAssertEqual(macModel.calendarNavigationDay, nextDay)
         XCTAssertEqual(macModel.calendarInspectorTaskId, "mac-inspector-task")
+
+        // "+N" badge: the day-view link carries the intent to CalendarScreen (which lands on
+        // `Viewport.landing(on:dayView: true, …)`); a later plain date link clears it again.
+        let overflowDay = LocalDay(year: 2026, month: 12, day: 9)
+        model.tab = .tasks
+        model.handleWidgetDeepLink(.dayView(overflowDay))
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.calendarNavigationDay, overflowDay)
+        XCTAssertTrue(model.calendarNavigationOpensDayView)
+        model.handleWidgetDeepLink(.calendar(nextDay))
+        XCTAssertEqual(model.calendarNavigationDay, nextDay)
+        XCTAssertFalse(model.calendarNavigationOpensDayView)
+
+        // Queued before launch, the day-view link survives until ready.
+        let queuedStore = try DeviceStore.inMemory()
+        try await queuedStore.bootstrap()
+        let queuedModel = AppModel(store: queuedStore, tokenStore: InMemorySyncTokenStore(), syncEnabled: false)
+        queuedModel.handleWidgetDeepLink(.dayView(overflowDay))
+        XCTAssertEqual(queuedModel.pendingWidgetDeepLink, .dayView(overflowDay))
+        await queuedModel.launch()
+        XCTAssertEqual(queuedModel.tab, .calendar)
+        XCTAssertEqual(queuedModel.calendarNavigationDay, overflowDay)
+        XCTAssertTrue(queuedModel.calendarNavigationOpensDayView)
+
+        // On a month-view calendar the "+N" link lands on that day's day view; a plain tap keeps month.
+        let monthView = CalendarProjection.Viewport(mode: .month, selected: nextDay, shownMonth: nextDay.firstOfMonth)
+        XCTAssertEqual(monthView.landing(on: overflowDay, dayView: true, overview: CalendarScreen.overviewMode).mode, .day)
+        XCTAssertEqual(monthView.landing(on: overflowDay, dayView: false, overview: CalendarScreen.overviewMode).mode, .month)
     }
 
     func testScenePhaseChangeBackgroundTaskAndExpirationLifecycle() async throws {

@@ -497,4 +497,22 @@ import Testing
             #expect(sameMonth.selected == day("2026-11-18"))
         }
     }
+
+    @Test func widgetDeepLinkLandingOpensDayViewOnlyForOverflowBadge() {
+        let target = day("2026-12-09")
+        for mode in CalMode.allCases {
+            let current = CalendarProjection.Viewport(mode: mode, selected: day("2026-11-18"), shownMonth: day("2026-11-01"))
+            // "+N" badge: the hidden items are only visible in the day view, whatever mode the app was on.
+            let overflow = current.landing(on: target, dayView: true, overview: .list)
+            #expect(overflow.mode == .day)
+            #expect(overflow.selected == target)
+            #expect(overflow.shownMonth == day("2026-12-01"))
+
+            // Plain date tap keeps the mode; only the year view falls back to the overview.
+            let plain = current.landing(on: target, dayView: false, overview: .list)
+            #expect(plain.mode == (mode == .year ? .list : mode))
+            #expect(plain.selected == target)
+            #expect(plain.shownMonth == day("2026-12-01"))
+        }
+    }
 }

@@ -363,7 +363,7 @@ struct WidgetOverflowLink: View {
     var day: LocalDay
 
     var body: some View {
-        Link(destination: WidgetDeepLink.calendar(day).url) {
+        Link(destination: WidgetDeepLink.dayView(day).url) {
             Text("+\(count)")
                 .font(.system(size: 11, weight: .medium))
                 .monospacedDigit()

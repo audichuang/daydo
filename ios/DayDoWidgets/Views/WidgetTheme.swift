@@ -147,12 +147,8 @@ struct WidgetAccent: Equatable, Sendable {
 
     var text: Color { WidgetPalette.tintedListText(hex, darkAmount: 0.1, lightAmount: 0.3) }
 
-    var onAccent: Color {
-        let lin = { (c: Double) in c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-        let (r, g, b) = WidgetPalette.parseRGB(hex)
-        let l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        return l > 0.3 ? WidgetPalette.color("#1A1206") : .white
-    }
+    /// Text on the solid accent fill (today pill); the fill is the same in light and dark.
+    var onAccent: Color { WidgetPalette.color(AccentColors.onAccentHex(hex)) }
 }
 
 enum WidgetAppearance {

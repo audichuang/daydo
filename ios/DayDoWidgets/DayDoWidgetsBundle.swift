@@ -317,6 +317,35 @@ struct DayDoWeekWidget: Widget {
     }
 }
 
+// MARK: - 月曆＋今天
+
+private struct MonthAgendaEntryView: View {
+    var entry: CalendarEntry
+
+    var body: some View {
+        MonthAgendaWidgetView(data: entry.data, accent: entry.accent)
+            .widgetAppearance(entry.appearance)
+            .containerBackground(for: .widget) {
+                WidgetPalette.background
+                    .widgetAppearance(entry.appearance)
+            }
+    }
+}
+
+struct DayDoMonthAgendaWidget: Widget {
+    let kind = "DayDoMonthAgendaWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: CalendarProvider()) { entry in
+            MonthAgendaEntryView(entry: entry)
+        }
+        .configurationDisplayName("月曆＋今天")
+        .description("左邊看整月，右邊看今天的行程。")
+        .supportedFamilies([.systemMedium])
+        .contentMarginsDisabled()
+    }
+}
+
 // MARK: - Bundle
 
 @main
@@ -325,6 +354,7 @@ struct DayDoWidgetsBundle: WidgetBundle {
         DayDoTodayWidget()
         DayDoNextWidget()
         DayDoCalendarWidget()
+        DayDoMonthAgendaWidget()
         DayDoWeekWidget()
     }
 }

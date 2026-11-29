@@ -91,6 +91,21 @@ public enum CalendarProjection {
             return next
         }
 
+        /// Returns the viewport a widget deep link lands on: `day` selected in its month. `dayView`
+        /// (the "+N" badges) always opens the day view; otherwise the mode stays, except the year
+        /// view, which can't show a selected day and falls back to `overview`.
+        public func landing(on day: LocalDay, dayView: Bool, overview: CalMode) -> Viewport {
+            var next = self
+            next.selected = day
+            next.shownMonth = day.firstOfMonth
+            if dayView {
+                next.mode = .day
+            } else if mode == .year {
+                next.mode = overview
+            }
+            return next
+        }
+
         /// Returns the viewport updated for switching to `targetMode`.
         /// When entering `.list`:
         /// - From `.year`, prefer `shownMonth` (year shifts move `shownMonth` without moving
