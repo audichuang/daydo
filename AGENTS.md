@@ -66,7 +66,7 @@ repo 沒有 GitHub Actions：push 後不等 CI，合併前以本機測試結果�
 
 ## 發版
 
-發版前讀 `ios/RELEASE.md`。一律從合併後的 main 打包；新 build 只發「自己」，發給「家人」要使用者明說這版已穩定。發 TestFlight 時同一個 main 也發 Mac 版（Homebrew，`ios/scripts/mac-release.sh`），兩邊一起做完才算發版完成。
+發版前讀 `ios/RELEASE.md`。一律從合併後的 main 打包；新 build 只發「自己」，發給「家人」要使用者明說這版已穩定。發 TestFlight 時同一個 main 也發 Mac 版（Homebrew），兩邊都做完才算發版完成。
 
 ## 第二階段：同步
 
