@@ -2405,7 +2405,6 @@ private let guards: [Guard] = [
         #expect(offenses.isEmpty, "Regular calendar list/modes/year guards failed:\n\(offenses.joined(separator: "\n"))")
     }
 
-<<<<<<< HEAD
     /// Guards T7 Mac density: Mac text renders at real size (the old global 0.86 factor made
     /// task titles 12pt); the Mac task row uses real-size text and gives the title the width
     /// before date / countdown / list name (fixedSize metadata hid titles at 130%); Mac
@@ -2533,7 +2532,8 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Mac real-size text / density guards failed:\n\(offenses.joined(separator: "\n"))")
-=======
+    }
+
     /// Guards T6 home-screen calendar widgets: Large/XL month widget uses MonthLayout's
     /// inline overflow (never reserves a separate footer row or hides multi-day bars under +N)
     /// and WidgetPalette.eventBar roles; the medium 月曆＋今天 widget reuses WidgetCalendarData
@@ -2865,6 +2865,5 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Calendar widget guards failed:\n\(offenses.joined(separator: "\n"))")
->>>>>>> origin/main
     }
 }
