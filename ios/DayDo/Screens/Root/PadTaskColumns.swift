@@ -11,28 +11,115 @@ extension EnvironmentValues {
     @Entry var padSidebarToggle: PadSidebarToggle? = nil
 }
 
+/// Shared width rule for iPad regular inline detail panes (Tasks and Calendar):
+/// side-by-side when content (>= 360pt) + 1pt divider + detail (>= 320pt) fit,
+/// otherwise full-width overlay so mounted editors preserve drafts across resizing.
+enum PadInlineDetailLayout {
+    static let minDetailWidth: CGFloat = 320
+    static let minContentWidth: CGFloat = 360
+    static let dividerWidth: CGFloat = 1
+
+    enum Presentation: Equatable {
+        /// No task selected.
+        case none
+        /// Window fits content (>= 360pt) + divider + detail (>= 320pt) side by side.
+        case sideBySide
+        /// Window is too narrow for content + detail side by side: keep the same detail view
+        /// mounted as a full-width overlay so drafts survive resizing.
+        case fullWidth
+    }
+
+    struct Metrics: Equatable {
+        let canShowSideBySide: Bool
+        let presentation: Presentation
+        let detailWidth: CGFloat
+        /// Trailing space reserved on the base workspace for a side-by-side detail pane + divider.
+        let reservedTrailingWidth: CGFloat
+    }
+
+    static func canShowSideBySide(availableWidth: CGFloat) -> Bool {
+        availableWidth >= minContentWidth + dividerWidth + minDetailWidth
+    }
+
+    static func resolve(
+        availableWidth: CGFloat,
+        preferredDetailWidth: CGFloat,
+        hasSelection: Bool
+    ) -> Metrics {
+        let fitsSideBySide = canShowSideBySide(availableWidth: availableWidth)
+        guard hasSelection else {
+            return Metrics(
+                canShowSideBySide: fitsSideBySide,
+                presentation: .none,
+                detailWidth: preferredDetailWidth,
+                reservedTrailingWidth: 0
+            )
+        }
+        if fitsSideBySide {
+            let maxDetail = max(minDetailWidth, availableWidth - minContentWidth - dividerWidth)
+            let detailWidth = min(preferredDetailWidth, maxDetail)
+            return Metrics(
+                canShowSideBySide: true,
+                presentation: .sideBySide,
+                detailWidth: detailWidth,
+                reservedTrailingWidth: detailWidth + dividerWidth
+            )
+        }
+        return Metrics(
+            canShowSideBySide: false,
+            presentation: .fullWidth,
+            detailWidth: availableWidth,
+            reservedTrailingWidth: 0
+        )
+    }
+}
+
+/// Shared right-side / full-width inline detail pane wrapper used by iPad Tasks
+/// (`PadTaskColumns`) and regular-width Calendar (`CalendarScreen`).
+struct InlineDetailPane: View {
+    var taskId: String
+    var presentation: PadInlineDetailLayout.Presentation
+    var width: CGFloat
+    var onClose: () -> Void
+
+    var body: some View {
+        TaskDetailContent(
+            taskId: taskId,
+            isInline: true,
+            showCloseButton: true,
+            showBackButton: presentation == .fullWidth,
+            onClose: onClose
+        )
+        .id(taskId)
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .padding(.leading, presentation == .sideBySide ? PadInlineDetailLayout.dividerWidth : 0)
+        .overlay(alignment: .leading) {
+            if presentation == .sideBySide {
+                Rectangle()
+                    .fill(Palette.separator)
+                    .frame(width: PadInlineDetailLayout.dividerWidth)
+                    .ignoresSafeArea()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
 /// Pure column-width budget for the iPad Tasks tab (rail + collapsible sidebar +
-/// list + on-demand inline detail).
+/// list + on-demand inline detail), delegating inline-detail sizing to `PadInlineDetailLayout`.
 enum PadTasksLayout {
     static let railWidth: CGFloat = 52
     static let defaultSidebarWidth: CGFloat = 272
     static let wideSidebarWidth: CGFloat = 280
     static let defaultDetailWidth: CGFloat = 380
     static let wideDetailWidth: CGFloat = 400
-    static let minDetailWidth: CGFloat = 320
-    static let minListWidth: CGFloat = 360
+    static let minDetailWidth: CGFloat = PadInlineDetailLayout.minDetailWidth
+    static let minListWidth: CGFloat = PadInlineDetailLayout.minContentWidth
     static let wideThreshold: CGFloat = 1280
-    static let dividerWidth: CGFloat = 1
+    static let dividerWidth: CGFloat = PadInlineDetailLayout.dividerWidth
 
-    enum DetailPresentation: Equatable {
-        /// No task selected.
-        case none
-        /// Window fits list (>= 360pt) + divider + detail (>= 320pt) side by side.
-        case sideBySide
-        /// Window is too narrow for list + detail side by side: keep the same detail view
-        /// mounted as a full-width overlay over the list so drafts survive resizing.
-        case fullWidth
-    }
+    typealias DetailPresentation = PadInlineDetailLayout.Presentation
 
     struct Metrics: Equatable {
         /// True when the window can host list + side-by-side detail (collapsing the sidebar first).
@@ -50,8 +137,7 @@ enum PadTasksLayout {
     }
 
     static func canShowInlineDetail(totalWidth: CGFloat) -> Bool {
-        let contentWidth = max(0, totalWidth - railWidth)
-        return contentWidth >= minListWidth + dividerWidth + minDetailWidth
+        PadInlineDetailLayout.canShowSideBySide(availableWidth: max(0, totalWidth - railWidth))
     }
 
     static func resolve(
@@ -71,28 +157,36 @@ enum PadTasksLayout {
                 let canDockSidebar = fitsAllThree
                 let showDocked = sidebarPreferredOpen && canDockSidebar
                 let remainingForListAndDetail = contentWidth - (showDocked ? sidebarWidth + dividerWidth : 0)
-                let maxDetail = max(minDetailWidth, remainingForListAndDetail - minListWidth - dividerWidth)
-                let detailWidth = min(preferredDetail, maxDetail)
+                let detail = PadInlineDetailLayout.resolve(
+                    availableWidth: remainingForListAndDetail,
+                    preferredDetailWidth: preferredDetail,
+                    hasSelection: true
+                )
                 return Metrics(
                     inlineDetailAvailable: true,
-                    detailPresentation: .sideBySide,
+                    detailPresentation: detail.presentation,
                     canDockSidebar: canDockSidebar,
                     showDockedSidebar: showDocked,
                     showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
                     sidebarWidth: sidebarWidth,
-                    detailWidth: detailWidth,
-                    detailReservedTrailingWidth: detailWidth + dividerWidth
+                    detailWidth: detail.detailWidth,
+                    detailReservedTrailingWidth: detail.reservedTrailingWidth
                 )
             } else {
+                let detail = PadInlineDetailLayout.resolve(
+                    availableWidth: contentWidth,
+                    preferredDetailWidth: preferredDetail,
+                    hasSelection: true
+                )
                 return Metrics(
                     inlineDetailAvailable: false,
-                    detailPresentation: .fullWidth,
+                    detailPresentation: detail.presentation,
                     canDockSidebar: false,
                     showDockedSidebar: false,
                     showOverlaySidebar: false,
                     sidebarWidth: sidebarWidth,
-                    detailWidth: contentWidth,
-                    detailReservedTrailingWidth: 0
+                    detailWidth: detail.detailWidth,
+                    detailReservedTrailingWidth: detail.reservedTrailingWidth
                 )
             }
         } else {
@@ -156,29 +250,11 @@ struct PadTaskColumns: View {
                 .accessibilityHidden(layout.showOverlaySidebar || layout.detailPresentation == .fullWidth)
 
                 if let taskId = model.inlineTaskId {
-                    TaskDetailContent(
-                        taskId: taskId,
-                        isInline: true,
-                        showCloseButton: true,
-                        showBackButton: layout.detailPresentation == .fullWidth
-                    ) {
+                    InlineDetailPane(taskId: taskId, presentation: layout.detailPresentation, width: layout.detailWidth) {
                         withAnimation(Motion.layout(reduceMotion)) {
                             model.selectedTaskId = nil
                         }
                     }
-                    .id(taskId)
-                    .frame(width: layout.detailWidth)
-                    .frame(maxHeight: .infinity)
-                    .padding(.leading, layout.detailPresentation == .sideBySide ? PadTasksLayout.dividerWidth : 0)
-                    .overlay(alignment: .leading) {
-                        if layout.detailPresentation == .sideBySide {
-                            Rectangle()
-                                .fill(Palette.separator)
-                                .frame(width: PadTasksLayout.dividerWidth)
-                                .ignoresSafeArea()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
                     .allowsHitTesting(!layout.showOverlaySidebar)
                     .accessibilityHidden(layout.showOverlaySidebar)
                 }

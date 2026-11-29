@@ -462,24 +462,27 @@ private let guards: [Guard] = [
         #expect(root.contains("MacRootView("), "RootView must route Mac to MacRootView")
     }
 
-    /// Guards that iPad task detail presentation stays single-source-of-truth:
-    /// - `PadTasksLayout.resolve` reuses `canShowInlineDetail` (no duplicate width formula).
+    /// Guards that inline task detail presentation stays single-source-of-truth:
+    /// - `PadInlineDetailLayout.canShowSideBySide` is the sole width rule shared by Tasks and Calendar
+    ///   (no duplicate `CalendarInspectorLayout` or second width formula).
     /// - `PadTaskColumns` keeps the detail pane mounted across width changes instead of clearing
     ///   `selectedTaskId` in a width `onChange` (which dropped unconfirmed date drafts).
+    /// - Both `PadTaskColumns` and `MacTaskColumns` mount inline editors from `model.inlineTaskId` only.
     /// - `AppModel.setInlineTaskDetailSupported` is driven solely by `RootView`, and views do not
     ///   carry a parallel `inlineTaskDetailAvailable` environment key.
     @Test func padTaskDetailPresentationStaysSingleSourceOfTruth() throws {
-        // The pad tasks pane mounts its editor from AppModel.inlineTaskId only, never selectedTaskId,
+        // Both pad and Mac tasks panes mount their editor from AppModel.inlineTaskId only, never selectedTaskId,
         // so a sheet editing the same task suppresses the inline one.
         do {
             let pad = try String(contentsOf: repoRoot.appendingPathComponent("ios/DayDo/Screens/Root/PadTaskColumns.swift"), encoding: .utf8)
             #expect(pad.contains("if let taskId = model.inlineTaskId"), "PadTaskColumns must mount the inline editor from model.inlineTaskId")
             #expect(!pad.contains("if let taskId = model.selectedTaskId"), "PadTaskColumns must not mount the inline editor from selectedTaskId")
+            #expect(pad.contains("InlineDetailPane("), "PadTaskColumns must use the shared InlineDetailPane wrapper")
         }
 
         let padColumns = try codeLines("ios/DayDo/Screens/Root/PadTaskColumns.swift")
-        let widthFormulaCount = padColumns.components(separatedBy: "minListWidth + dividerWidth + minDetailWidth").count - 1
-        #expect(widthFormulaCount == 1, "PadTasksLayout.resolve must reuse canShowInlineDetail instead of duplicating the width rule")
+        let widthFormulaCount = padColumns.components(separatedBy: "minContentWidth + dividerWidth + minDetailWidth").count - 1
+        #expect(widthFormulaCount == 1, "PadInlineDetailLayout.canShowSideBySide must hold the single width formula")
         let canShowCalls = padColumns.components(separatedBy: "canShowInlineDetail(").count - 1
         #expect(canShowCalls >= 2, "Expected canShowInlineDetail definition + call inside PadTasksLayout.resolve")
         let clearSelectionCount = padColumns.components(separatedBy: "model.selectedTaskId = nil").count - 1
@@ -488,6 +491,7 @@ private let guards: [Guard] = [
         let iosFiles = swiftFiles(in: ["ios/DayDo"])
         var setSupportFiles: [String] = []
         var envKeyFiles: [String] = []
+        var duplicateInspectorLayoutFiles: [String] = []
         for rel in iosFiles {
             let code = try codeLines(rel)
             if code.contains("setInlineTaskDetailSupported(") {
@@ -495,6 +499,9 @@ private let guards: [Guard] = [
             }
             if code.contains("inlineTaskDetailAvailable") {
                 envKeyFiles.append(rel)
+            }
+            if code.contains("CalendarInspectorLayout") {
+                duplicateInspectorLayoutFiles.append(rel)
             }
         }
         #expect(
@@ -507,6 +514,10 @@ private let guards: [Guard] = [
         #expect(
             envKeyFiles.isEmpty,
             "Presentation decision lives in AppModel/RootView, not an inlineTaskDetailAvailable environment key: \(envKeyFiles)"
+        )
+        #expect(
+            duplicateInspectorLayoutFiles.isEmpty,
+            "Calendar must share PadInlineDetailLayout instead of keeping CalendarInspectorLayout: \(duplicateInspectorLayoutFiles)"
         )
     }
 
@@ -1478,12 +1489,16 @@ private let guards: [Guard] = [
         #expect(!taskRowCode.contains("padDateColor"), "TaskRow must extend dateColor instead of keeping a parallel padDateColor")
     }
 
-    /// Guards T4 regular-width month calendar rules:
+    /// Guards T4 regular-width month calendar and inline-editor rules, with independent
+    /// single-mutation negative examples proving each rule fails on its own:
     /// - `WeekRow` splits fill-height from Mac cell style (`MonthGridStyle`), and iPad's
     ///   `padDayCell` never calls `macDayCell` or checks `Platform.isMac`.
     /// - Event bars put time before the title (`leadingTimePrefix`), with no trailing time column.
-    /// - Calendar event taps on regular width route through `AppModel.openTask` into the right-side
-    ///   inspector mounted via `model.inlineCalendarTaskId` (single-editor invariant).
+    /// - Calendar event taps route through `model.openCalendarTask(id)` into the right-side
+    ///   inspector mounted via `model.inlineCalendarTaskId` and shared `InlineDetailPane`.
+    /// - `AppModel.openTask` keeps Mac external opens on the sheet path (only short-circuiting
+    ///   when `calendarInspectorTaskId == id`) while iPad regular replaces the calendar inspector.
+    /// - `MacTaskColumns` mounts its inline editor from `model.inlineTaskId`, never `selectedTaskId`.
     @Test func regularMonthGridStyleBarsAndInspectorGuards() throws {
         struct MonthSpec {
             var file: String
@@ -1557,35 +1572,60 @@ private let guards: [Guard] = [
                 "showTrailingTime",
                 "eventBarSecondaryText",
                 "startTimeText",
+                "hasTrailingOverflowBadge",
             ]
         )
         let padDayCellSpec = MonthSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarMonth.swift",
             anchor: "private func padDayCell(",
-            requiredTokens: ["CalendarMonthMetrics.padDateFontSize", "CalendarMonthMetrics.padDateCircleSize"],
+            requiredTokens: [
+                "CalendarMonthMetrics.padDateFontSize",
+                "CalendarMonthMetrics.padDateCircleSize",
+                ".accessibilityHint(",
+            ],
             forbiddenTokens: ["macDayCell(", "Platform.isMac"]
         )
         let openCalendarTaskSpec = MonthSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
             anchor: "private func openCalendarTask(",
-            requiredTokens: ["model.openTask(id)"],
+            requiredTokens: ["model.openCalendarTask(id)"],
             forbiddenTokens: ["Platform.isMac", "calendarInspectorTaskId ="]
         )
         let calendarBodyInspectorSpec = MonthSpec(
             file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
             anchor: "var body: some View",
-            requiredTokens: ["if isRegular, let id = model.inlineCalendarTaskId", "padHeader"],
+            requiredTokens: [
+                "if isRegular, let id = model.inlineCalendarTaskId",
+                "InlineDetailPane(",
+                "padHeader",
+            ],
             forbiddenTokens: [
                 "if Platform.isMac, let id = model.calendarInspectorTaskId",
                 "if isRegular, let id = model.calendarInspectorTaskId",
+                "if Platform.isMac, let id = model.inlineCalendarTaskId",
+                "TaskDetailContent(",
                 "ToolbarItem(placement: .topBarLeading)",
             ]
         )
         let openTaskCalendarSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
             anchor: "func openTask(",
-            requiredTokens: ["supportsInlineTaskDetail && mountedTab == .calendar", "calendarInspectorTaskId = id"],
-            forbiddenTokens: ["isMac && mountedTab == .calendar"]
+            requiredTokens: [
+                "if isMac && mountedTab == .calendar && calendarInspectorTaskId == id",
+                "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar",
+                "calendarInspectorTaskId = id",
+            ],
+            forbiddenTokens: ["if supportsInlineTaskDetail && mountedTab == .calendar"]
+        )
+        let openCalendarTaskModelSpec = MonthSpec(
+            file: "ios/DayDo/App/AppModel.swift",
+            anchor: "func openCalendarTask(",
+            requiredTokens: [
+                "guard !hasActiveRootSheet else { return }",
+                "if isMac || supportsInlineTaskDetail",
+                "calendarInspectorTaskId = id",
+            ],
+            forbiddenTokens: []
         )
         let inlineCalendarIdSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
@@ -1593,74 +1633,141 @@ private let guards: [Guard] = [
             requiredTokens: ["guard let id = calendarInspectorTaskId, detailTaskId != id"],
             forbiddenTokens: []
         )
+        let macTaskColumnsSpec = MonthSpec(
+            file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
+            anchor: "var body: some View",
+            requiredTokens: [
+                "showsPlaceholder || model.inlineTaskId != nil",
+                "if let taskId = model.inlineTaskId",
+            ],
+            forbiddenTokens: [
+                "showsPlaceholder || model.selectedTaskId != nil",
+                "if let taskId = model.selectedTaskId",
+            ]
+        )
 
-        // Negative examples mirroring pre-T4 code must fail every guard.
-        let oldWeekRowWithFillHeightAndTrailingTime = """
+        // Independent single-mutation negative examples: each starts from a valid baseline
+        // and reverts exactly ONE fix, proving every rule fails on its own.
+        let goodWeekRow = """
         var body: some View {
-            if fillHeight {
-                macDayCell(d, column: i, isToday: isToday, inMonth: inMonth, width: colW, height: geo.size.height)
+            switch style {
+            case .mac: macDayCell(d)
+            case .pad: padDayCell(d)
+            case .phone: phoneDayCell(d)
             }
-            let showTrailingTime = fillHeight && bar.startTimeText != nil
-            if showTrailingTime, let timeText = bar.startTimeText {
-                Text(timeText).foregroundStyle(Palette.eventBarSecondaryText(bar.colorHex, completed: done))
-            }
+            let p = style == .phone ? bar.timedPrefix : bar.leadingTimePrefix
+            ForEach(week.overflowBadges, id: \\.column) { _ in }
         }
         """
-        #expect(!violations(in: oldWeekRowWithFillHeightAndTrailingTime, spec: weekRowBodySpec).isEmpty, "guard misses WeekRow reusing macDayCell via fillHeight and trailing time column")
+        #expect(violations(in: goodWeekRow, spec: weekRowBodySpec).isEmpty)
+        // 1a: only reverts switch style -> if fillHeight
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "switch style", with: "if fillHeight"), spec: weekRowBodySpec).isEmpty)
+        // 1b: only re-adds showTrailingTime
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "let p =", with: "let showTrailingTime = true\nlet p ="), spec: weekRowBodySpec).isEmpty)
+        // 1c: only re-adds eventBarSecondaryText
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "let p =", with: "_ = Palette.eventBarSecondaryText(nil)\nlet p ="), spec: weekRowBodySpec).isEmpty)
+        // 1d: only drops bar.leadingTimePrefix
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "bar.leadingTimePrefix", with: "\"\""), spec: weekRowBodySpec).isEmpty)
+        // 1e: only drops week.overflowBadges
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "week.overflowBadges", with: "[]"), spec: weekRowBodySpec).isEmpty)
 
-        let padCellBorrowingMac = """
+        let goodPadDayCell = """
         private func padDayCell(_ d: LocalDay) -> some View {
-            macDayCell(d, column: 0, isToday: false, inMonth: true, width: 100, height: 100)
+            Text("\\(d.day)")
+                .font(.system(size: CalendarMonthMetrics.padDateFontSize))
+                .frame(width: CalendarMonthMetrics.padDateCircleSize)
+                .accessibilityHint("hint")
         }
         """
-        #expect(!violations(in: padCellBorrowingMac, spec: padDayCellSpec).isEmpty, "guard misses padDayCell calling macDayCell")
+        #expect(violations(in: goodPadDayCell, spec: padDayCellSpec).isEmpty)
+        // 2a: only calls macDayCell(
+        #expect(!violations(in: goodPadDayCell.replacingOccurrences(of: "Text(", with: "macDayCell(d); Text("), spec: padDayCellSpec).isEmpty)
+        // 2b: only checks Platform.isMac
+        #expect(!violations(in: goodPadDayCell.replacingOccurrences(of: "Text(", with: "_ = Platform.isMac; Text("), spec: padDayCellSpec).isEmpty)
+        // 2c: only drops accessibilityHint
+        #expect(!violations(in: goodPadDayCell.replacingOccurrences(of: ".accessibilityHint(\"hint\")", with: ""), spec: padDayCellSpec).isEmpty)
 
-        let oldOpenCalendarTask = """
+        let goodOpenCalTask = """
         private func openCalendarTask(_ id: String) {
-            if Platform.isMac {
-                model.calendarInspectorTaskId = id
-            } else {
-                model.openTask(id)
-            }
+            model.openCalendarTask(id)
         }
         """
-        #expect(!violations(in: oldOpenCalendarTask, spec: openCalendarTaskSpec).isEmpty, "guard misses Platform.isMac split in openCalendarTask")
+        #expect(violations(in: goodOpenCalTask, spec: openCalendarTaskSpec).isEmpty)
+        // 3a: only adds Platform.isMac split
+        #expect(!violations(in: "private func openCalendarTask(_ id: String) { if Platform.isMac { model.openCalendarTask(id) } }", spec: openCalendarTaskSpec).isEmpty)
+        // 3b: only assigns calendarInspectorTaskId directly
+        #expect(!violations(in: "private func openCalendarTask(_ id: String) { model.calendarInspectorTaskId = id }", spec: openCalendarTaskSpec).isEmpty)
 
-        let oldMacOnlyCalendarInspector = """
-        var body: some View {
-            if Platform.isMac, let id = model.calendarInspectorTaskId {
-                TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {}
-            }
-        }
-        """
-        #expect(!violations(in: oldMacOnlyCalendarInspector, spec: calendarBodyInspectorSpec).isEmpty, "guard misses Mac-only calendar inspector mount")
-
-        let unguardedCalendarInspectorMount = """
+        let goodCalBody = """
         var body: some View {
             padHeader
-            if isRegular, let id = model.calendarInspectorTaskId {
-                TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {}
+            if isRegular, let id = model.inlineCalendarTaskId {
+                InlineDetailPane(taskId: id, presentation: .sideBySide, width: 380) {}
             }
         }
         """
-        #expect(!violations(in: unguardedCalendarInspectorMount, spec: calendarBodyInspectorSpec).isEmpty, "guard misses mounting calendar inspector directly from calendarInspectorTaskId instead of inlineCalendarTaskId")
+        #expect(violations(in: goodCalBody, spec: calendarBodyInspectorSpec).isEmpty)
+        // 4a: only gates inspector on Platform.isMac
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "if isRegular, let id = model.inlineCalendarTaskId", with: "if Platform.isMac, let id = model.inlineCalendarTaskId"), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4b: only mounts directly from calendarInspectorTaskId
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "model.inlineCalendarTaskId", with: "model.calendarInspectorTaskId"), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4c: only duplicates TaskDetailContent instead of InlineDetailPane
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "InlineDetailPane(", with: "TaskDetailContent("), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4d: only re-adds old iPad navigationBar toolbar
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "padHeader", with: "padHeader\nToolbarItem(placement: .topBarLeading) {}"), spec: calendarBodyInspectorSpec).isEmpty)
 
-        let oldMacOnlyOpenTask = """
+        let goodOpenTask = """
         func openTask(_ id: String) {
-            if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
-                return
-            }
+            if isMac && mountedTab == .calendar && calendarInspectorTaskId == id { return }
+            if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }
             detailTaskId = id
         }
         """
-        #expect(!violations(in: oldMacOnlyOpenTask, spec: openTaskCalendarSpec).isEmpty, "guard misses AppModel.openTask gating calendar inspector on isMac")
+        #expect(violations(in: goodOpenTask, spec: openTaskCalendarSpec).isEmpty)
+        // 5a: only merges Mac into iPad's unconditional calendar inspector replacement
+        #expect(!violations(in: """
+        func openTask(_ id: String) {
+            if supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }
+            detailTaskId = id
+        }
+        """, spec: openTaskCalendarSpec).isEmpty)
+        // 5b: only drops iPad regular calendar routing
+        #expect(!violations(in: goodOpenTask.replacingOccurrences(of: "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }", with: ""), spec: openTaskCalendarSpec).isEmpty)
 
-        let unguardedInlineCalendarId = """
-        var inlineCalendarTaskId: String? {
-            calendarInspectorTaskId
+        let goodOpenCalModel = """
+        func openCalendarTask(_ id: String) {
+            guard !hasActiveRootSheet else { return }
+            if isMac || supportsInlineTaskDetail { calendarInspectorTaskId = id }
         }
         """
-        #expect(!violations(in: unguardedInlineCalendarId, spec: inlineCalendarIdSpec).isEmpty, "guard misses detailTaskId != id check in inlineCalendarTaskId")
+        #expect(violations(in: goodOpenCalModel, spec: openCalendarTaskModelSpec).isEmpty)
+        // 6a: only drops active-sheet guard
+        #expect(!violations(in: goodOpenCalModel.replacingOccurrences(of: "guard !hasActiveRootSheet else { return }", with: ""), spec: openCalendarTaskModelSpec).isEmpty)
+        // 6b: only gates on isMac (dropping iPad regular)
+        #expect(!violations(in: goodOpenCalModel.replacingOccurrences(of: "if isMac || supportsInlineTaskDetail", with: "if isMac"), spec: openCalendarTaskModelSpec).isEmpty)
+
+        let goodInlineCalId = """
+        var inlineCalendarTaskId: String? {
+            guard let id = calendarInspectorTaskId, detailTaskId != id else { return nil }
+            return id
+        }
+        """
+        #expect(violations(in: goodInlineCalId, spec: inlineCalendarIdSpec).isEmpty)
+        // 7a: only drops detailTaskId != id guard
+        #expect(!violations(in: "var inlineCalendarTaskId: String? { calendarInspectorTaskId }", spec: inlineCalendarIdSpec).isEmpty)
+
+        let goodMacCols = """
+        var body: some View {
+            if showsPlaceholder || model.inlineTaskId != nil {
+                if let taskId = model.inlineTaskId { _ = taskId }
+            }
+        }
+        """
+        #expect(violations(in: goodMacCols, spec: macTaskColumnsSpec).isEmpty)
+        // 8a: only mounts editor from selectedTaskId
+        #expect(!violations(in: goodMacCols.replacingOccurrences(of: "if let taskId = model.inlineTaskId", with: "if let taskId = model.selectedTaskId"), spec: macTaskColumnsSpec).isEmpty)
+        // 8b: only checks selectedTaskId in outer visibility condition
+        #expect(!violations(in: goodMacCols.replacingOccurrences(of: "model.inlineTaskId != nil", with: "model.selectedTaskId != nil"), spec: macTaskColumnsSpec).isEmpty)
 
         let specs = [
             weekRowBodySpec,
@@ -1668,7 +1775,9 @@ private let guards: [Guard] = [
             openCalendarTaskSpec,
             calendarBodyInspectorSpec,
             openTaskCalendarSpec,
+            openCalendarTaskModelSpec,
             inlineCalendarIdSpec,
+            macTaskColumnsSpec,
         ]
         var offenses: [String] = []
         for spec in specs {

@@ -63,7 +63,6 @@ struct WeekRowBar: Equatable {
     var endColumn: Int
     var lane: Int
     var continues: Bool
-    var hasTrailingOverflowBadge: Bool
 }
 
 struct WeekRowModel: Equatable {
@@ -137,7 +136,7 @@ final class CalendarDerivedCache {
     private var dayItemsKey: (Int, String?, LocalDay)?
     private var cachedDayItems: [TodoTask] = []
 
-    private var monthWeeksKey: (Int, String?, LocalDay, Int, Int)?
+    private var monthWeeksKey: (Int, String?, LocalDay, Int, Int, Bool)?
     private var cachedMonthWeeks: [WeekRowModel] = []
 
     private var busyKey: (Int, String?, Int)?
@@ -220,7 +219,8 @@ final class CalendarDerivedCache {
         month: LocalDay,
         projects: [Project],
         tasks: [TodoTask],
-        maxLanes: Int = 5
+        maxLanes: Int = 5,
+        inlineOverflow: Bool = false
     ) -> [WeekRowModel] {
         let first = month.firstOfMonth
         let (cVer, map) = resolveColorMap(for: projects)
@@ -230,12 +230,13 @@ final class CalendarDerivedCache {
            key.1 == projectFilter,
            key.2 == first,
            key.3 == cVer,
-           key.4 == clampedLanes {
+           key.4 == clampedLanes,
+           key.5 == inlineOverflow {
             return cachedMonthWeeks
         }
         let days = gridDays(for: first)
         let items = filteredTasks(tasksVersion: tasksVersion, projectFilter: projectFilter, tasks: tasks)
-        let layout = MonthLayout(days: days, tasks: items, maxLanes: clampedLanes)
+        let layout = MonthLayout(days: days, tasks: items, maxLanes: clampedLanes, inlineOverflow: inlineOverflow)
         let weeks = layout.weeks.map { week -> WeekRowModel in
             let bars = week.bars.map { bar in
                 let startTimeText = bar.task.schedule?.startMinute.map { DateText.hm($0) }
@@ -251,8 +252,7 @@ final class CalendarDerivedCache {
                     startColumn: bar.startColumn,
                     endColumn: bar.endColumn,
                     lane: bar.lane,
-                    continues: bar.continues,
-                    hasTrailingOverflowBadge: week.hasTrailingOverflowBadge(for: bar)
+                    continues: bar.continues
                 )
             }
             let usedLanes = (bars.map(\.lane).max() ?? -1) + 1
@@ -267,7 +267,7 @@ final class CalendarDerivedCache {
                 rowHeight: rowHeight
             )
         }
-        monthWeeksKey = (tasksVersion, projectFilter, first, cVer, clampedLanes)
+        monthWeeksKey = (tasksVersion, projectFilter, first, cVer, clampedLanes, inlineOverflow)
         cachedMonthWeeks = weeks
         return weeks
     }
@@ -379,6 +379,7 @@ struct WeekRow: View, Equatable {
         }
         .accessibilityIdentifier("monthDay.\(d.description)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint("點按選取日期，點兩下新增任務，長按可開啟單日檢視")
         .accessibilityAction(named: "新增任務") {
             if canCreate { create(d) }
         }
@@ -474,6 +475,9 @@ struct WeekRow: View, Equatable {
                         let inMonth = d.month == month.month
                         let overflowValue = week.overflow[i].map { n in
                             let hasBar = week.bars.contains { $0.startColumn <= i && i <= $0.endColumn }
+                            if style == .pad {
+                                return hasBar ? "還有 \(n) 項任務，點按「+\(n)」或長按開啟單日檢視" : "\(n) 項任務，點按「+\(n)」或長按開啟單日檢視"
+                            }
                             return hasBar ? "還有 \(n) 項任務，點按切換至單日檢視" : "\(n) 項任務，點按切換至單日檢視"
                         } ?? ""
                         Group {
@@ -502,18 +506,24 @@ struct WeekRow: View, Equatable {
                     let timePrefix = style == .phone
                         ? (bar.startColumn == bar.endColumn ? bar.timedPrefix : "")
                         : bar.leadingTimePrefix
-                    let trailingPad: CGFloat = (fillsHeight && bar.hasTrailingOverflowBadge) ? 30 : 3
+                    let titleText = Text((bar.continues ? "‹ " : "") + timePrefix + bar.title)
+                        .font(.system(size: barFontSize, weight: .medium))
+                        .foregroundStyle(Palette.eventBarText(bar.colorHex, completed: done))
+                        .strikethrough(done)
+                        .lineLimit(1)
                     Button(action: { open(bar.taskId) }) {
                         HStack(spacing: 0) {
                             Rectangle().fill(Palette.eventBarStripe(bar.colorHex, completed: done)).frame(width: stripeWidth)
-                            Text((bar.continues ? "‹ " : "") + timePrefix + bar.title)
-                                .font(.system(size: barFontSize, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(Palette.eventBarText(bar.colorHex, completed: done))
-                                .strikethrough(done)
-                                .lineLimit(1)
-                                .padding(.leading, fillsHeight ? 4 : 3)
-                                .padding(.trailing, trailingPad)
+                            if fillsHeight {
+                                titleText
+                                    .monospacedDigit()
+                                    .padding(.leading, 4)
+                                    .padding(.trailing, 3)
+                            } else {
+                                titleText
+                                    .padding(.leading, 3)
+                                    .padding(.trailing, 3)
+                            }
                             Spacer(minLength: 0)
                         }
                         .frame(width: barWidth, height: barHeight, alignment: .leading)
@@ -528,6 +538,10 @@ struct WeekRow: View, Equatable {
                     ForEach(week.overflowBadges, id: \.column) { badge in
                         let d = week.days[badge.column]
                         let inMonth = d.month == month.month
+                        // When maxLanes == 0 (badge.lane == nil), place "+N" in the date header row
+                        // so very short cells never clip it below the date circle.
+                        let badgeY: CGFloat = badge.lane.map { topInset + CGFloat($0) * laneH }
+                            ?? (style == .pad ? 9 : 8)
                         HStack(spacing: 0) {
                             Spacer(minLength: 0)
                             Button {
@@ -559,7 +573,7 @@ struct WeekRow: View, Equatable {
                         .frame(width: max(0, colW - 3), height: barHeight)
                         .offset(
                             x: colW * CGFloat(badge.column) + 1.5,
-                            y: topInset + CGFloat(badge.lane) * laneH
+                            y: badgeY
                         )
                     }
                 }

@@ -77,19 +77,35 @@ struct CalendarScreen: View {
         model.filterMembers.count > 1 && effectiveMemberFilter == nil
     }
 
-    private var inspectorMetrics: CalendarInspectorLayout.Metrics {
+    private static let padPreferredInspectorWidth: CGFloat = 380
+
+    private var inspectorMetrics: PadInlineDetailLayout.Metrics {
         guard isRegular, model.inlineCalendarTaskId != nil else {
-            return CalendarInspectorLayout.Metrics(presentation: .none, inspectorWidth: 0, reservedTrailingWidth: 0)
+            return PadInlineDetailLayout.Metrics(
+                canShowSideBySide: false,
+                presentation: .none,
+                detailWidth: 0,
+                reservedTrailingWidth: 0
+            )
         }
         if Platform.isMac {
             let width = min(CGFloat(macDetailWidth), max(300, canvasWidth * 0.34))
-            return CalendarInspectorLayout.Metrics(
+            return PadInlineDetailLayout.Metrics(
+                canShowSideBySide: true,
                 presentation: .sideBySide,
-                inspectorWidth: width,
-                reservedTrailingWidth: width + CalendarInspectorLayout.dividerWidth
+                detailWidth: width,
+                reservedTrailingWidth: width + PadInlineDetailLayout.dividerWidth
             )
         }
-        return CalendarInspectorLayout.resolve(availableWidth: canvasWidth, hasSelection: true)
+        let preferred = min(
+            Self.padPreferredInspectorWidth,
+            max(PadInlineDetailLayout.minDetailWidth, canvasWidth * 0.42)
+        )
+        return PadInlineDetailLayout.resolve(
+            availableWidth: canvasWidth,
+            preferredDetailWidth: preferred,
+            hasSelection: true
+        )
     }
 
     var body: some View {
@@ -159,29 +175,11 @@ struct CalendarScreen: View {
             if isRegular, let id = model.inlineCalendarTaskId {
                 // Regular-width calendar (Mac and iPad): clicking an event edits it in a right-side
                 // inline pane so the calendar stays visible, using AppModel's single-editor guard.
-                TaskDetailContent(
-                    taskId: id,
-                    isInline: true,
-                    showCloseButton: true,
-                    showBackButton: inspector.presentation == .fullWidth
-                ) {
+                InlineDetailPane(taskId: id, presentation: inspector.presentation, width: inspector.detailWidth) {
                     withAnimation(Motion.layout(reduceMotion)) {
                         model.calendarInspectorTaskId = nil
                     }
                 }
-                .id(id)
-                .frame(width: inspector.inspectorWidth)
-                .frame(maxHeight: .infinity)
-                .padding(.leading, inspector.presentation == .sideBySide ? CalendarInspectorLayout.dividerWidth : 0)
-                .overlay(alignment: .leading) {
-                    if inspector.presentation == .sideBySide {
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(width: CalendarInspectorLayout.dividerWidth)
-                            .ignoresSafeArea()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
@@ -824,7 +822,7 @@ struct CalendarScreen: View {
     }
 
     private func openCalendarTask(_ id: String) {
-        model.openTask(id)
+        model.openCalendarTask(id)
     }
 
     private func moveTask(_ task: TodoTask, to draft: DateDraft) {
@@ -1210,7 +1208,8 @@ struct CalendarScreen: View {
             month: shownMonth,
             projects: model.projects,
             tasks: tasks,
-            maxLanes: maxLanes
+            maxLanes: maxLanes,
+            inlineOverflow: true
         )
         return VStack(spacing: 0) {
             HStack(spacing: 0) {

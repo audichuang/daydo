@@ -398,12 +398,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.detailTaskId, "task-E")
         XCTAssertEqual(model.selectedTaskId, "task-A")
 
-        // 5. Notification for a task already open in the mounted Mac calendar inspector does not stack a sheet.
+        // 5. Notification for a task already open in the mounted Mac calendar inspector does not stack a sheet,
+        // while a notification/external open for a *different* task opens a sheet without replacing the inspector.
         model.detailTaskId = nil
         model.tab = .calendar
         model.calendarInspectorTaskId = "task-A"
         model.openDetailFromNotification("task-A")
         XCTAssertEqual(model.tab, .calendar)
+        XCTAssertNil(model.detailTaskId)
+
+        model.openDetailFromNotification("task-B")
+        XCTAssertEqual(model.tab, .calendar)
+        XCTAssertEqual(model.detailTaskId, "task-B")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-A")
+
+        // Direct calendar event taps on Mac replace the right-side inspector once no root sheet is open.
+        model.detailTaskId = nil
+        model.openCalendarTask("task-B")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-B")
         XCTAssertNil(model.detailTaskId)
     }
 

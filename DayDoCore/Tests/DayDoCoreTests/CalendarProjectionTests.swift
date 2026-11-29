@@ -104,9 +104,9 @@ import Testing
         #expect(empty.overflow.isEmpty)
     }
 
-    @Test func monthLayoutPlacesOverflowBadgesInlineOnLastVisibleLaneOrInPlace() {
+    @Test func monthLayoutReservesLastLaneForInlineOverflowWithoutBarCollision() {
         // Week 3 (2026-11-15...2026-11-21):
-        // - multi-day span across cols 0...2
+        // - 3-day span across cols 0...2
         // - 5 single-day tasks on col 0 (total 6 on col 0)
         // - 3 single-day tasks on col 2 (total 4 on col 2)
         let span = makeTask("span", schedule: .allDay(day("2026-11-15"), through: day("2026-11-17")))
@@ -118,29 +118,64 @@ import Testing
             tasks.append(makeTask("c2-\(i)", schedule: .timed(day("2026-11-17"), start: 540 + i * 60, end: 570 + i * 60)))
         }
 
-        // With maxLanes = 4: col 0 has 2 hidden (badge at lane 3), col 2 fits all 4 (no badge).
-        let layout4 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 4)
+        // With maxLanes = 4 and inlineOverflow = true: col 0 overflows, so lane 3 is reserved
+        // exclusively for "+N" badges across the week. Bars only occupy lanes 0...2, and col 2's
+        // 4th item is accurately counted in overflow (+1) too.
+        let layout4 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 4, inlineOverflow: true)
         let week4 = layout4.weeks[2]
-        #expect(week4.overflow == [0: 2])
+        #expect(week4.bars.allSatisfy { $0.lane < 3 })
+        #expect(week4.overflow == [0: 3, 2: 1])
         #expect(week4.overflowBadges == [
-            MonthLayout.OverflowBadge(column: 0, count: 2, lane: 3, sharesLaneWithBar: true),
+            MonthLayout.OverflowBadge(column: 0, count: 3, lane: 3),
+            MonthLayout.OverflowBadge(column: 2, count: 1, lane: 3),
         ])
-        let lastLaneCol0Bar = week4.bars.first { $0.lane == 3 && $0.endColumn == 0 }
-        let lastLaneCol2Bar = week4.bars.first { $0.lane == 3 && $0.endColumn == 2 }
-        #expect(lastLaneCol0Bar != nil)
-        #expect(lastLaneCol2Bar != nil)
-        #expect(week4.hasTrailingOverflowBadge(for: lastLaneCol0Bar!) == true)
-        #expect(week4.hasTrailingOverflowBadge(for: lastLaneCol2Bar!) == false)
 
-        // With maxLanes = 0: no bars render; "+N" badges sit in place at lane 0 without sharing a bar.
-        let layout0 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 0)
+        // When no column in the week overflows (maxLanes = 6), all 6 lanes stay available for bars.
+        let layout6 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 6, inlineOverflow: true)
+        let week6 = layout6.weeks[2]
+        #expect(week6.overflow.isEmpty)
+        #expect(week6.overflowBadges.isEmpty)
+        #expect(week6.bars.map(\.lane).max() == 5)
+
+        // maxLanes = 1 with a 3-day bar (cols 0...2) and an overflowing middle column (col 1):
+        // reserving the sole lane (lane 0) hides the 3-day bar too so no badge ever covers it,
+        // and every covered column gets the exact hidden count.
+        let midOverflow = [
+            span,
+            makeTask("mid", schedule: .timed(day("2026-11-16"), start: 600, end: 660)),
+        ]
+        let layout1 = MonthLayout(month: day("2026-11-01"), tasks: midOverflow, maxLanes: 1, inlineOverflow: true)
+        let week1 = layout1.weeks[2]
+        #expect(week1.bars.isEmpty)
+        #expect(week1.overflow == [0: 1, 1: 2, 2: 1])
+        #expect(week1.overflowBadges == [
+            MonthLayout.OverflowBadge(column: 0, count: 1, lane: 0),
+            MonthLayout.OverflowBadge(column: 1, count: 2, lane: 0),
+            MonthLayout.OverflowBadge(column: 2, count: 1, lane: 0),
+        ])
+
+        // Two-digit overflow counts on a dense day (15 items, maxLanes = 5 -> 4 bars + "+11" on lane 4).
+        let denseTasks = (0..<15).map { i in
+            makeTask("dense-\(i)", schedule: .timed(day("2026-11-18"), start: 480 + i * 30, end: 500 + i * 30))
+        }
+        let denseLayout = MonthLayout(month: day("2026-11-01"), tasks: denseTasks, maxLanes: 5, inlineOverflow: true)
+        let denseWeek = denseLayout.weeks[2]
+        #expect(denseWeek.bars.count == 4)
+        #expect(denseWeek.bars.allSatisfy { $0.lane < 4 })
+        #expect(denseWeek.overflow == [3: 11])
+        #expect(denseWeek.overflowBadges == [
+            MonthLayout.OverflowBadge(column: 3, count: 11, lane: 4),
+        ])
+
+        // With maxLanes = 0: no bars render; "+N" badges have lane == nil (date header area).
+        let layout0 = MonthLayout(month: day("2026-11-01"), tasks: tasks, maxLanes: 0, inlineOverflow: true)
         let week0 = layout0.weeks[2]
         #expect(week0.bars.isEmpty)
         #expect(week0.overflow == [0: 6, 1: 1, 2: 4])
         #expect(week0.overflowBadges == [
-            MonthLayout.OverflowBadge(column: 0, count: 6, lane: 0, sharesLaneWithBar: false),
-            MonthLayout.OverflowBadge(column: 1, count: 1, lane: 0, sharesLaneWithBar: false),
-            MonthLayout.OverflowBadge(column: 2, count: 4, lane: 0, sharesLaneWithBar: false),
+            MonthLayout.OverflowBadge(column: 0, count: 6, lane: nil),
+            MonthLayout.OverflowBadge(column: 1, count: 1, lane: nil),
+            MonthLayout.OverflowBadge(column: 2, count: 4, lane: nil),
         ])
     }
 

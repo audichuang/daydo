@@ -217,11 +217,10 @@ final class AppModel {
     /// Opens a task's detail through a single presentation rule based only on editors
     /// that are actually mounted and visible for the current shell (never leftover ids
     /// from unmounted tabs):
-    /// - When the current shell supports inline detail (`supportsInlineTaskDetail`) and
-    ///   the Calendar workspace is mounted (`mountedWorkspaceTab == .calendar`):
-    ///   - On Mac floating `.search` over `.calendar`, return to `.calendar` only when `id`
-    ///     matches the live `calendarInspectorTaskId`; other results keep search's sheet.
-    ///   - On `.calendar`, open `id` in the right-side calendar inspector (`calendarInspectorTaskId`).
+    /// - On Mac, if `id` is already open in a currently mounted Calendar inspector (on `.calendar`
+    ///   or behind floating `.search`), return to `.calendar` without stacking a sheet; other
+    ///   external opens (notifications, deep links, floating search) fall through to a sheet.
+    /// - On regular-width iPad when `.calendar` is mounted, route `id` into `calendarInspectorTaskId`.
     /// - When the current shell supports inline/overlay detail (`supportsInlineTaskDetail`)
     ///   and the Tasks workspace is actually mounted (`mountedWorkspaceTab == .tasks`):
     ///   - On Mac floating `.search` over `.tasks`, only dismiss search back to `.tasks`
@@ -231,22 +230,19 @@ final class AppModel {
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
         guard !hasActiveRootSheet else { return }
         let mountedTab = mountedWorkspaceTab
-        if supportsInlineTaskDetail && mountedTab == .calendar {
-            if tab == .search {
-                if calendarInspectorTaskId == id {
-                    tab = .calendar
-                    return
+        if isMac && mountedTab == .calendar && calendarInspectorTaskId == id {
+            if tab == .search { tab = .calendar }
+            return
+        }
+        if !isMac && supportsInlineTaskDetail && mountedTab == .calendar {
+            if calendarInspectorTaskId == id {
+                if focusIfAlreadyInline {
+                    detailFocusTrigger += 1
                 }
             } else {
-                if calendarInspectorTaskId == id {
-                    if focusIfAlreadyInline {
-                        detailFocusTrigger += 1
-                    }
-                } else {
-                    calendarInspectorTaskId = id
-                }
-                return
+                calendarInspectorTaskId = id
             }
+            return
         }
         if supportsInlineTaskDetail && mountedTab == .tasks {
             if tab == .search {
@@ -269,6 +265,17 @@ final class AppModel {
             }
         }
         detailTaskId = id
+    }
+
+    /// Opens a task tapped inside `CalendarScreen`: Mac and regular-width iPad open it in the
+    /// right-side calendar inspector (`calendarInspectorTaskId`), while compact width opens a sheet.
+    func openCalendarTask(_ id: String) {
+        guard !hasActiveRootSheet else { return }
+        if isMac || supportsInlineTaskDetail {
+            calendarInspectorTaskId = id
+        } else {
+            openTask(id)
+        }
     }
 
     /// Opens a task's detail without replacing a sheet that is already open.

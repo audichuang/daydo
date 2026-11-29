@@ -28,10 +28,10 @@ struct MacTaskColumns: View {
             HStack(spacing: 0) {
                 TaskListScreen(scope: model.scope)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if showsPlaceholder || model.selectedTaskId != nil {
+                if showsPlaceholder || model.inlineTaskId != nil {
                     divider(maxForWindow: maxForWindow)
                     Group {
-                        if let taskId = model.selectedTaskId {
+                        if let taskId = model.inlineTaskId {
                             TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: !showsPlaceholder) {
                                 model.selectedTaskId = nil
                             }

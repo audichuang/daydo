@@ -172,18 +172,14 @@ public struct MonthLayout: Sendable {
     public struct OverflowBadge: Hashable, Sendable {
         public var column: Int
         public var count: Int
-        /// Lane where "+N" renders inline: the last visible lane (`maxLanes - 1`)
-        /// when lanes exist, or `0` when `maxLanes == 0` (in place of bars).
-        public var lane: Int
-        /// True when a bar occupies `(column, lane)` so the badge sits at the trailing
-        /// edge of that lane; false when the badge occupies the lane on its own.
-        public var sharesLaneWithBar: Bool
+        /// Reserved lane where "+N" renders (`maxLanes - 1`), or `nil` when `maxLanes == 0`
+        /// (very short cells where the badge must render in the date header row).
+        public var lane: Int?
 
-        public init(column: Int, count: Int, lane: Int, sharesLaneWithBar: Bool) {
+        public init(column: Int, count: Int, lane: Int?) {
             self.column = column
             self.count = count
             self.lane = lane
-            self.sharesLaneWithBar = sharesLaneWithBar
         }
     }
 
@@ -192,7 +188,7 @@ public struct MonthLayout: Sendable {
         public var bars: [Bar]
         /// column → hidden item count
         public var overflow: [Int: Int]
-        /// Inline "+N" badges placed on the last visible lane (or lane 0 when `maxLanes == 0`).
+        /// Inline "+N" badges placed in the reserved last lane (or `lane == nil` when `maxLanes == 0`).
         public var overflowBadges: [OverflowBadge]
 
         public init(days: [LocalDay], bars: [Bar], overflow: [Int: Int], overflowBadges: [OverflowBadge] = []) {
@@ -200,12 +196,6 @@ public struct MonthLayout: Sendable {
             self.bars = bars
             self.overflow = overflow
             self.overflowBadges = overflowBadges
-        }
-
-        /// True when the bar's trailing column carries an inline "+N" badge on the same lane,
-        /// so the renderer can leave room before the badge instead of overlapping text.
-        public func hasTrailingOverflowBadge(for bar: Bar) -> Bool {
-            overflowBadges.contains { $0.lane == bar.lane && $0.column == bar.endColumn && $0.sharesLaneWithBar }
         }
     }
 
@@ -220,12 +210,13 @@ public struct MonthLayout: Sendable {
         return (0...start.days(until: end)).map { start.adding(days: $0) }
     }
 
-    public init(month: LocalDay, tasks: [TodoTask], maxLanes: Int = 3) {
-        self.init(days: MonthLayout.gridDays(for: month), tasks: tasks, maxLanes: maxLanes)
+    public init(month: LocalDay, tasks: [TodoTask], maxLanes: Int = 3, inlineOverflow: Bool = false) {
+        self.init(days: MonthLayout.gridDays(for: month), tasks: tasks, maxLanes: maxLanes, inlineOverflow: inlineOverflow)
     }
 
-    public init(days: [LocalDay], tasks: [TodoTask], maxLanes: Int = 3) {
+    public init(days: [LocalDay], tasks: [TodoTask], maxLanes: Int = 3, inlineOverflow: Bool = false) {
         var weeks: [Week] = []
+        let clampedMaxLanes = max(0, maxLanes)
         for w in stride(from: 0, to: days.count, by: 7) {
             let endIdx = min(w + 7, days.count)
             guard endIdx - w == 7 else { continue }
@@ -240,8 +231,17 @@ public struct MonthLayout: Sendable {
                 let b = min(6, first.days(until: s.lastDay))
                 return (t, s, a...b)
             }
-            let clampedMaxLanes = max(0, maxLanes)
-            let packed = LanePacker.pack(spans.map(\.range), maxLanes: clampedMaxLanes)
+            let ranges = spans.map(\.range)
+            let initial = LanePacker.pack(ranges, maxLanes: clampedMaxLanes)
+            // When inlineOverflow is enabled and any column in the week overflows, reserve the
+            // last visible lane exclusively for "+N" badges so no bar ever shares a lane with a
+            // badge (including multi-day bars passing through the badge column).
+            let packed: LanePacker.Result
+            if inlineOverflow && !initial.overflow.isEmpty && clampedMaxLanes > 0 {
+                packed = LanePacker.pack(ranges, maxLanes: clampedMaxLanes - 1)
+            } else {
+                packed = initial
+            }
             var bars: [Bar] = []
             bars.reserveCapacity(spans.count)
             for (span, lane) in zip(spans, packed.lanes) {
@@ -254,18 +254,10 @@ public struct MonthLayout: Sendable {
                     continues: span.schedule.startDay < first
                 ))
             }
-            let badgeLane = max(0, clampedMaxLanes - 1)
+            let badgeLane: Int? = clampedMaxLanes > 0 ? clampedMaxLanes - 1 : nil
             let badges: [OverflowBadge] = packed.overflow.keys.sorted().compactMap { col in
                 guard let count = packed.overflow[col], count > 0 else { return nil }
-                let sharesLane = clampedMaxLanes > 0 && bars.contains {
-                    $0.lane == badgeLane && $0.startColumn <= col && col <= $0.endColumn
-                }
-                return OverflowBadge(
-                    column: col,
-                    count: count,
-                    lane: badgeLane,
-                    sharesLaneWithBar: sharesLane
-                )
+                return OverflowBadge(column: col, count: count, lane: badgeLane)
             }
             weeks.append(Week(days: wd, bars: bars, overflow: packed.overflow, overflowBadges: badges))
         }

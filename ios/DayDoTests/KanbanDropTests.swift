@@ -360,7 +360,7 @@ final class KanbanDropTests: XCTestCase {
 
         let t1 = makeTask(id: "a", schedule: .allDay(today))
         let t2 = makeTask(id: "b", schedule: .allDay(today))
-        let layout = MonthLayout(month: today, tasks: [t1, t2], maxLanes: 0)
+        let layout = MonthLayout(month: today, tasks: [t1, t2], maxLanes: 0, inlineOverflow: true)
         let weekWithToday = layout.weeks.first { $0.days.contains(today) }
         XCTAssertNotNil(weekWithToday)
         XCTAssertTrue(weekWithToday?.bars.isEmpty == true)
@@ -368,21 +368,20 @@ final class KanbanDropTests: XCTestCase {
             XCTAssertEqual(weekWithToday?.overflow[col], 2)
             XCTAssertEqual(
                 weekWithToday?.overflowBadges,
-                [MonthLayout.OverflowBadge(column: col, count: 2, lane: 0, sharesLaneWithBar: false)]
+                [MonthLayout.OverflowBadge(column: col, count: 2, lane: nil)]
             )
         } else {
             XCTFail("Expected today in month layout week")
         }
 
-        // CalendarInspectorLayout side-by-side vs narrow regular full-width fallback.
-        let landscape = CalendarInspectorLayout.resolve(availableWidth: 1081, hasSelection: true)
+        // Shared PadInlineDetailLayout side-by-side vs narrow regular full-width fallback.
+        let landscape = PadInlineDetailLayout.resolve(availableWidth: 1081, preferredDetailWidth: 380, hasSelection: true)
         XCTAssertEqual(landscape.presentation, .sideBySide)
-        XCTAssertEqual(landscape.inspectorWidth, 380)
-        let portrait = CalendarInspectorLayout.resolve(availableWidth: 782, hasSelection: true)
+        XCTAssertEqual(landscape.detailWidth, 380)
+        let portrait = PadInlineDetailLayout.resolve(availableWidth: 782, preferredDetailWidth: 328, hasSelection: true)
         XCTAssertEqual(portrait.presentation, .sideBySide)
-        XCTAssertGreaterThanOrEqual(portrait.inspectorWidth, 320)
-        XCTAssertLessThanOrEqual(portrait.inspectorWidth, 380)
-        let narrow = CalendarInspectorLayout.resolve(availableWidth: 626, hasSelection: true)
+        XCTAssertEqual(portrait.detailWidth, 328)
+        let narrow = PadInlineDetailLayout.resolve(availableWidth: 626, preferredDetailWidth: 380, hasSelection: true)
         XCTAssertEqual(narrow.presentation, .fullWidth)
         XCTAssertEqual(narrow.reservedTrailingWidth, 0)
     }
