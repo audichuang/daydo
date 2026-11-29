@@ -31,4 +31,4 @@ cd ios && ./scripts/mac-release.sh
 - 版號 `<MARKETING_VERSION>.<main 的 commit 數>`，tag `mac-v<版號>`，與 TestFlight 的 build 號無關。腳本要求 `HEAD` 等於 `origin/main`；同一版重跑會跳過已完成的步驟（Release 已上傳就只補 cask）。
 - Developer ID 私鑰在 `codexbar-signing` 鑰匙圈（密碼在 1Password Agent），鎖著時 codesign 會跳密碼視窗、xcodebuild 無聲卡住；腳本會先解鎖。公證用 notarytool profile `codexbar-notary`。
 - Release 是公開的，zip 裡含 Access service token（`spec/sync.md` 已接受 token 拆得出來）。
-- 發完先 `brew update`（否則 tap 是舊的、看不到新版）再 `brew upgrade --cask audichuang/tap/daydo` 裝起來，開得了並登入成功才算發出去。
+- 發完在使用者實際用的 MacBook Pro 上升級（`ssh macbookpro 'zsh -lc "brew update && brew upgrade --cask audichuang/tap/daydo"'`，先 `brew update`，否則 tap 是舊的、看不到新版），開得了並登入成功才算發出去；Mac mini 不裝正式版（新裝會跳 Gatekeeper 確認視窗，使用者也不在那台用）。
