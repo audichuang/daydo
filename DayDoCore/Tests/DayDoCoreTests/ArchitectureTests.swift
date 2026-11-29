@@ -1285,6 +1285,12 @@ private let guards: [Guard] = [
             ],
             forbiddenTokens: [".opacity(", "Platform.isMac"]
         )
+        let padMetaSpec = FlatListSpec(
+            file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
+            anchor: "@ViewBuilder private var padMeta: some View",
+            requiredTokens: ["resolvedDateColor(flat: true)", "Palette.flatRowTertiary"],
+            forbiddenTokens: [".foregroundStyle(dateColor)", "Palette.textTertiary"]
+        )
         let phoneRowSpec = FlatListSpec(
             file: "ios/DayDo/Screens/Tasks/TaskRow.swift",
             anchor: "private var phoneBody: some View",
@@ -1364,6 +1370,26 @@ private let guards: [Guard] = [
         """
         #expect(!violations(in: removedSelectedFillPadRow, spec: padRowSpec).isEmpty, "guard misses removed selected fill in TaskRow.padBody")
 
+        let revertedPadMetaDateColor = """
+        @ViewBuilder private var padMeta: some View {
+            HStack {
+                Text(line).foregroundStyle(dateColor)
+                Text(project.name).foregroundStyle(Palette.flatRowTertiary)
+            }
+        }
+        """
+        #expect(!violations(in: revertedPadMetaDateColor, spec: padMetaSpec).isEmpty, "guard misses padMeta reverting resolvedDateColor(flat: true) to dateColor")
+
+        let revertedPadMetaListColor = """
+        @ViewBuilder private var padMeta: some View {
+            HStack {
+                Text(line).foregroundStyle(resolvedDateColor(flat: true))
+                Text(project.name).foregroundStyle(Palette.textTertiary)
+            }
+        }
+        """
+        #expect(!violations(in: revertedPadMetaListColor, spec: padMetaSpec).isEmpty, "guard misses padMeta list name reverting to Palette.textTertiary")
+
         let deadMacPhoneRow = """
         private var phoneBody: some View {
             let pad: CGFloat = Platform.isMac ? 6 : 12
@@ -1386,6 +1412,7 @@ private let guards: [Guard] = [
             sectionCardRegularBranchSpec,
             taskRowBodySpec,
             padRowSpec,
+            padMetaSpec,
             phoneRowSpec,
             fabSpec,
         ]

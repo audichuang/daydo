@@ -12,10 +12,10 @@ struct SectionCard: View {
     var closed: Bool
     var toggle: () -> Void
 
-    var titleColor: Color {
+    private func titleColor(flat: Bool = false) -> Color {
         switch section.kind {
-        case .overdue: Palette.overdue
-        case .completed, .trash: Palette.textSecondary
+        case .overdue: flat ? Palette.flatRowOverdue : Palette.overdue
+        case .completed, .trash: flat ? Palette.flatRowSecondary : Palette.textSecondary
         default: Palette.text
         }
     }
@@ -49,7 +49,7 @@ struct SectionCard: View {
             Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textTertiary)
                 .rotationEffect(.degrees(closed ? -90 : 0))
                 .frame(width: 14)
-            Text(section.title).txt(13, .semibold).foregroundStyle(titleColor)
+            Text(section.title).txt(13, .semibold).foregroundStyle(titleColor())
             Text("\(section.tasks.count)")
                 .txt(12)
                 .foregroundStyle(Palette.textTertiary)
@@ -72,7 +72,7 @@ struct SectionCard: View {
     /// iPad regular width: flat section header aligned with the row checkbox edge.
     private var padHeader: some View {
         HStack(spacing: 8) {
-            Text(section.title).txt(15, .semibold).foregroundStyle(titleColor)
+            Text(section.title).txt(15, .semibold).foregroundStyle(titleColor(flat: true))
             Spacer()
             if section.kind == .overdue,
                !isViewerScope,
@@ -81,7 +81,7 @@ struct SectionCard: View {
                     model.postponeOverdue(tasks: section.tasks)
                 }
                 .txt(13, .semibold)
-                .foregroundStyle(accent.text)
+                .foregroundStyle(Palette.flatRowAccentText(accent))
                 .padding(.trailing, 6)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -91,11 +91,11 @@ struct SectionCard: View {
             Text("\(section.tasks.count)")
                 .txt(13)
                 .monospacedDigit()
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(Palette.flatRowSecondary)
                 .contentTransition(reduceMotion ? .identity : .numericText())
             Image(systemName: "chevron.down")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(Palette.flatRowSecondary)
                 .rotationEffect(.degrees(closed ? -90 : 0))
         }
         .padding(.horizontal, 13)
@@ -112,7 +112,7 @@ struct SectionCard: View {
                 padHeader
               } else {
                 HStack(spacing: 8) {
-                    Text(section.title).txt(15, .bold).foregroundStyle(titleColor)
+                    Text(section.title).txt(15, .bold).foregroundStyle(titleColor())
                     Spacer()
                     if section.kind == .overdue,
                        !isViewerScope,

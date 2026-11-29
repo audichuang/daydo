@@ -14,6 +14,7 @@ struct TaskRow: View {
     var inTrash = false
     var selectsInline = false
     var showProject = true
+    var flatPadStyle = true
 
     private var isSelected: Bool {
         guard selectsInline && model.supportsInlineTaskDetail else { return false }
@@ -30,7 +31,7 @@ struct TaskRow: View {
     var body: some View {
         if Platform.isMac {
             macBody
-        } else if isRegular {
+        } else if isRegular && flatPadStyle {
             padBody
         } else {
             phoneBody
@@ -123,7 +124,6 @@ struct TaskRow: View {
     private var padBody: some View {
         let compact = model.compact
         let pad: CGFloat = compact ? 7 : 10
-        let countdown = countdownText
         let inlineProject = !hasPadMeta && showProject ? model.project(task.projectId) : nil
         return HStack(alignment: .top, spacing: 0) {
             Button { toggle() } label: {
@@ -150,36 +150,14 @@ struct TaskRow: View {
                             .lineLimit(compact ? 1 : 2)
                             .multilineTextAlignment(.leading)
                             .layoutPriority(1)
-                        if countdown != nil || inlineProject != nil {
-                            HStack(spacing: 6) {
-                                if let countdown {
-                                    let badgeText = Palette.flatRowAccentText(accent)
-                                    Text(countdown)
-                                        .txt(12, .semibold)
-                                        .foregroundStyle(badgeText)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(isSelected ? .clear : accent.soft))
-                                        .overlay(
-                                            Capsule().strokeBorder(
-                                                isSelected ? badgeText : .clear,
-                                                lineWidth: 1
-                                            )
-                                        )
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .layoutPriority(1)
-                                        .accessibilityIdentifier("taskCountdownBadge")
-                                }
-                                if let project = inlineProject {
-                                    HStack(spacing: 5) {
-                                        ListDot(color: project.color)
-                                        Text(project.name)
-                                            .txt(13)
-                                            .foregroundStyle(Palette.flatRowTertiary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                }
+                        if let project = inlineProject {
+                            HStack(spacing: 5) {
+                                ListDot(color: project.color)
+                                Text(project.name)
+                                    .txt(13)
+                                    .foregroundStyle(Palette.flatRowTertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
                             }
                         }
                     }
@@ -213,7 +191,8 @@ struct TaskRow: View {
     /// Meta other than the list name; without it the list name rides on the title line
     /// instead of taking a line of its own.
     private var hasPadMeta: Bool {
-        !padDateLine.isEmpty || !task.items.isEmpty || task.commentCount > 0 || !task.attachments.isEmpty
+        countdownText != nil || !padDateLine.isEmpty || !task.items.isEmpty
+            || task.commentCount > 0 || !task.attachments.isEmpty
             || (task.repeat != nil && !isDone)
     }
 
@@ -221,6 +200,24 @@ struct TaskRow: View {
         let project = showProject ? model.project(task.projectId) : nil
         let line = padDateLine
         HStack(spacing: 10) {
+            if let countdown = countdownText {
+                let badgeText = Palette.flatRowAccentText(accent)
+                Text(countdown)
+                    .txt(12, .semibold)
+                    .foregroundStyle(badgeText)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(isSelected ? .clear : accent.soft))
+                    .overlay(
+                        Capsule().strokeBorder(
+                            isSelected ? badgeText : .clear,
+                            lineWidth: 1
+                        )
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("taskCountdownBadge")
+            }
             if !line.isEmpty {
                 Text(line)
                     .txt(13)
@@ -491,9 +488,9 @@ struct MetaLabel: LabelStyle {
     }
 }
 
-/// Gives the task title priority on a single-line title + trailing accessory row and caps
-/// the trailing accessory (list name / countdown) to `maxTrailingRatio` of the row width so
-/// the list name truncates first and the title stays readable in narrow columns or large text.
+/// Gives the task title priority on a title + inline list name row and caps the trailing
+/// list name to `maxTrailingRatio` of the row width so it truncates first while the title
+/// stays readable in narrow columns or at large text sizes.
 private struct TitleTrailingRowLayout: Layout {
     var spacing: CGFloat = 8
     var maxTrailingRatio: CGFloat = 0.4

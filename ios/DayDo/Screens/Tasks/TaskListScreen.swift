@@ -136,14 +136,18 @@ struct TaskListScreen: View {
             }
 
             if showComposeFAB {
-                VStack {
-                    Spacer(minLength: 0)
-                    HStack {
+                if isRegular {
+                    VStack {
                         Spacer(minLength: 0)
-                        ComposeFAB { compose() }
+                        HStack {
+                            Spacer(minLength: 0)
+                            ComposeFAB { compose() }
+                        }
                     }
+                    .ignoresSafeArea(.keyboard)
+                } else {
+                    ComposeFAB { compose() }
                 }
-                .ignoresSafeArea(.keyboard)
             }
         }
         .navigationTitle(Platform.isMac ? model.scopeTitle(scope) : "")

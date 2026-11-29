@@ -176,7 +176,8 @@ struct KanbanColumn: View {
                                 sectionId: section.id,
                                 inTrash: false,
                                 selectsInline: true,
-                                showProject: false
+                                showProject: false,
+                                flatPadStyle: false
                             )
                             .background(Palette.raised, in: RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
                             .overlay {
