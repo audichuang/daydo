@@ -7,7 +7,7 @@ struct PadIconRail: View {
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let width: CGFloat = PadTasksLayout.railWidth
+    static let width: CGFloat = PadPanelLayout.railWidth
 
     var body: some View {
         VStack(spacing: 8) {

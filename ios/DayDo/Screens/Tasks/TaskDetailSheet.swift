@@ -182,7 +182,6 @@ struct TaskDetailContent: View {
     var taskId: String
     var isInline: Bool = false
     var showCloseButton: Bool = false
-    var showBackButton: Bool = false
     var isLargeDetent: Bool = false
     var onToggleDetent: (() -> Void)? = nil
     var onExpandForDate: (() -> Void)? = nil
@@ -418,29 +417,6 @@ struct TaskDetailContent: View {
 
     func header(_ task: TodoTask, readOnly: Bool) -> some View {
         HStack(spacing: isPadInline ? 2 : 8) {
-            if showBackButton {
-                Button(action: onClose) {
-                    if isPadInline {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Palette.textSecondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    } else {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Palette.textDay)
-                            .frame(width: 40, height: 40)
-                            .background(Circle().fill(Palette.control))
-                    }
-                }
-                .buttonStyle(.press)
-                .hoverEffect(.highlight)
-                .help("返回")
-                .accessibilityLabel("返回列表")
-                .accessibilityIdentifier("taskDetailBack")
-            }
-
             if let onToggleDetent {
                 Button(action: onToggleDetent) {
                     Image(systemName: isLargeDetent ? "chevron.down" : "chevron.up")
@@ -470,7 +446,7 @@ struct TaskDetailContent: View {
                     }
                 }
                 .foregroundStyle(Palette.textDay)
-                .padding(.leading, isPadInline && !showBackButton ? 6 : 0)
+                .padding(.leading, isPadInline ? 6 : 0)
                 .frame(height: isPadInline ? 44 : 40)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

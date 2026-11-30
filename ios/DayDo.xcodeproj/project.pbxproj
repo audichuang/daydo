@@ -39,6 +39,7 @@
 		55991F44D5F3CCFA3301D173 /* CalendarWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7F8C84AE26E0C8B8272408 /* CalendarWidgetView.swift */; };
 		580457AE9D795172D224FDA0 /* KanbanDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 594680A49FAEE5598CF0B3E6 /* KanbanDropTests.swift */; };
 		5C95C3DAF6AA8AF7C303DEEA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A61F18DDDC6C2FC166DDDB /* Theme.swift */; };
+		5F5BA8A51B73D2BCFD56E468 /* PadDetailPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A6BD8C3BD5FEC6DF756BFB /* PadDetailPanel.swift */; };
 		60FAF7B65E1175874FFF2FFF /* TimeBlockEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FAC32D7D0F903F316B23E5 /* TimeBlockEditor.swift */; };
 		6241455AB6BDC69BCF835DB0 /* DayDoFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93AF820DEE1E49529E90A0E0 /* DayDoFlowTests.swift */; };
 		624BD4875219154FE27FFF18 /* WeekAgendaGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */; };
@@ -218,10 +219,11 @@
 		EC3484874C0CCBD966338B4D /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
 		EDC36FD5853DC2385FA65F35 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		F1112DAD84AE32741FD7EFAA /* DebugStubTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugStubTransport.swift; sourceTree = "<group>"; };
+		F5A6BD8C3BD5FEC6DF756BFB /* PadDetailPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadDetailPanel.swift; sourceTree = "<group>"; };
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
 		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -358,6 +360,7 @@
 				6133FAA132BD71F91058784C /* MacIconRail.swift */,
 				04C17EE455749BDAE0363034 /* MacRootView.swift */,
 				A4D1E070C3D52697E182FF79 /* MacTaskColumns.swift */,
+				F5A6BD8C3BD5FEC6DF756BFB /* PadDetailPanel.swift */,
 				D091DE10DF7F8BA5E190F203 /* PadIconRail.swift */,
 				FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */,
 				7212AB56F396C297AD484AC1 /* PadTaskColumns.swift */,
@@ -513,10 +516,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_A6CAC0E2-80C3-48B6-8607-F2D55AA5EF4D" /* ios */ = {
+		"TEMP_3D75F542-F4D9-4F16-8F8D-07C85F2C00F4" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */,
+				"TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -752,6 +755,7 @@
 				500BBEEF5402A4022DBD4099 /* MacTaskColumns.swift in Sources */,
 				C489DC89CB12A648E9090F08 /* MeProfileSheet.swift in Sources */,
 				C71F91C87DBE76BFE8A2BC0C /* Motion.swift in Sources */,
+				5F5BA8A51B73D2BCFD56E468 /* PadDetailPanel.swift in Sources */,
 				16A81357976B1446AD579D34 /* PadIconRail.swift in Sources */,
 				BACB767BA637B44B59A7980E /* PadSearchColumns.swift in Sources */,
 				05358EC4577074CBAA6B680A /* PadTaskColumns.swift in Sources */,
@@ -856,7 +860,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -973,7 +977,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;

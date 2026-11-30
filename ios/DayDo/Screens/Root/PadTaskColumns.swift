@@ -11,305 +11,184 @@ extension EnvironmentValues {
     @Entry var padSidebarToggle: PadSidebarToggle? = nil
 }
 
-/// Shared width rule for iPad regular inline detail panes (Tasks and Calendar):
-/// side-by-side when content (>= 360pt) + 1pt divider + detail (>= 320pt) fit,
-/// otherwise full-width overlay so mounted editors preserve drafts across resizing.
-enum PadInlineDetailLayout {
-    static let minDetailWidth: CGFloat = 320
-    static let minContentWidth: CGFloat = 360
-    static let dividerWidth: CGFloat = 1
-
-    enum Presentation: Equatable {
-        /// No task selected.
-        case none
-        /// Window fits content (>= 360pt) + divider + detail (>= 320pt) side by side.
-        case sideBySide
-        /// Window is too narrow for content + detail side by side: keep the same detail view
-        /// mounted as a full-width overlay so drafts survive resizing.
-        case fullWidth
-    }
-
-    struct Metrics: Equatable {
-        let canShowSideBySide: Bool
-        let presentation: Presentation
-        let detailWidth: CGFloat
-        /// Trailing space reserved on the base workspace for a side-by-side detail pane + divider.
-        let reservedTrailingWidth: CGFloat
-    }
-
-    static func canShowSideBySide(availableWidth: CGFloat) -> Bool {
-        availableWidth >= minContentWidth + dividerWidth + minDetailWidth
-    }
-
-    static func resolve(
-        availableWidth: CGFloat,
-        preferredDetailWidth: CGFloat,
-        hasSelection: Bool
-    ) -> Metrics {
-        let fitsSideBySide = canShowSideBySide(availableWidth: availableWidth)
-        guard hasSelection else {
-            return Metrics(
-                canShowSideBySide: fitsSideBySide,
-                presentation: .none,
-                detailWidth: preferredDetailWidth,
-                reservedTrailingWidth: 0
-            )
-        }
-        if fitsSideBySide {
-            let maxDetail = max(minDetailWidth, availableWidth - minContentWidth - dividerWidth)
-            let detailWidth = min(preferredDetailWidth, maxDetail)
-            return Metrics(
-                canShowSideBySide: true,
-                presentation: .sideBySide,
-                detailWidth: detailWidth,
-                reservedTrailingWidth: detailWidth + dividerWidth
-            )
-        }
-        return Metrics(
-            canShowSideBySide: false,
-            presentation: .fullWidth,
-            detailWidth: availableWidth,
-            reservedTrailingWidth: 0
-        )
-    }
-}
-
-/// Shared right-side / full-width inline detail pane wrapper used by iPad Tasks
-/// (`PadTaskColumns`) and regular-width Calendar (`CalendarScreen`).
-struct InlineDetailPane: View {
-    var taskId: String
-    var presentation: PadInlineDetailLayout.Presentation
-    var width: CGFloat
-    var onClose: () -> Void
-
-    var body: some View {
-        TaskDetailContent(
-            taskId: taskId,
-            isInline: true,
-            showCloseButton: true,
-            showBackButton: presentation == .fullWidth,
-            onClose: onClose
-        )
-        .id(taskId)
-        .frame(width: width)
-        .frame(maxHeight: .infinity)
-        .padding(.leading, presentation == .sideBySide ? PadInlineDetailLayout.dividerWidth : 0)
-        .overlay(alignment: .leading) {
-            if presentation == .sideBySide {
-                Rectangle()
-                    .fill(Palette.separator)
-                    .frame(width: PadInlineDetailLayout.dividerWidth)
-                    .ignoresSafeArea()
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-}
-
-/// Pure column-width budget for the iPad Tasks tab (rail + collapsible sidebar +
-/// list + on-demand inline detail), delegating inline-detail sizing to `PadInlineDetailLayout`.
-enum PadTasksLayout {
-    static let railWidth: CGFloat = 52
-    static let defaultSidebarWidth: CGFloat = 272
-    static let wideSidebarWidth: CGFloat = 280
-    static let defaultDetailWidth: CGFloat = 380
-    static let wideDetailWidth: CGFloat = 400
-    static let minDetailWidth: CGFloat = PadInlineDetailLayout.minDetailWidth
-    static let minListWidth: CGFloat = PadInlineDetailLayout.minContentWidth
-    static let wideThreshold: CGFloat = 1280
-    static let dividerWidth: CGFloat = PadInlineDetailLayout.dividerWidth
-
-    typealias DetailPresentation = PadInlineDetailLayout.Presentation
-
-    struct Metrics: Equatable {
-        /// True when the window can host list + side-by-side detail (collapsing the sidebar first).
-        let inlineDetailAvailable: Bool
-        /// How the selected task's detail is presented without tearing down its view tree.
-        let detailPresentation: DetailPresentation
-        /// True when the list sidebar fits side-by-side without pushing list below `minListWidth`.
-        let canDockSidebar: Bool
-        let showDockedSidebar: Bool
-        let showOverlaySidebar: Bool
-        let sidebarWidth: CGFloat
-        let detailWidth: CGFloat
-        /// Trailing space reserved on the base workspace for a side-by-side detail pane + divider.
-        let detailReservedTrailingWidth: CGFloat
-    }
-
-    static func canShowInlineDetail(totalWidth: CGFloat) -> Bool {
-        PadInlineDetailLayout.canShowSideBySide(availableWidth: max(0, totalWidth - railWidth))
-    }
-
-    static func resolve(
-        totalWidth: CGFloat,
-        sidebarPreferredOpen: Bool,
-        overlaySidebarOpen: Bool,
-        hasSelection: Bool
-    ) -> Metrics {
-        let contentWidth = max(0, totalWidth - railWidth)
-        let sidebarWidth = totalWidth >= wideThreshold ? wideSidebarWidth : defaultSidebarWidth
-        let preferredDetail = totalWidth >= wideThreshold ? wideDetailWidth : defaultDetailWidth
-        let inlineDetailAvailable = canShowInlineDetail(totalWidth: totalWidth)
-
-        if hasSelection {
-            if inlineDetailAvailable {
-                let fitsAllThree = (contentWidth - sidebarWidth - dividerWidth) >= minListWidth + dividerWidth + preferredDetail
-                let canDockSidebar = fitsAllThree
-                let showDocked = sidebarPreferredOpen && canDockSidebar
-                let remainingForListAndDetail = contentWidth - (showDocked ? sidebarWidth + dividerWidth : 0)
-                let detail = PadInlineDetailLayout.resolve(
-                    availableWidth: remainingForListAndDetail,
-                    preferredDetailWidth: preferredDetail,
-                    hasSelection: true
-                )
-                return Metrics(
-                    inlineDetailAvailable: true,
-                    detailPresentation: detail.presentation,
-                    canDockSidebar: canDockSidebar,
-                    showDockedSidebar: showDocked,
-                    showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
-                    sidebarWidth: sidebarWidth,
-                    detailWidth: detail.detailWidth,
-                    detailReservedTrailingWidth: detail.reservedTrailingWidth
-                )
-            } else {
-                let detail = PadInlineDetailLayout.resolve(
-                    availableWidth: contentWidth,
-                    preferredDetailWidth: preferredDetail,
-                    hasSelection: true
-                )
-                return Metrics(
-                    inlineDetailAvailable: false,
-                    detailPresentation: detail.presentation,
-                    canDockSidebar: false,
-                    showDockedSidebar: false,
-                    showOverlaySidebar: false,
-                    sidebarWidth: sidebarWidth,
-                    detailWidth: detail.detailWidth,
-                    detailReservedTrailingWidth: detail.reservedTrailingWidth
-                )
-            }
-        } else {
-            let canDockSidebar = contentWidth >= sidebarWidth + dividerWidth + minListWidth
-            let showDocked = sidebarPreferredOpen && canDockSidebar
-            return Metrics(
-                inlineDetailAvailable: inlineDetailAvailable,
-                detailPresentation: .none,
-                canDockSidebar: canDockSidebar,
-                showDockedSidebar: showDocked,
-                showOverlaySidebar: !canDockSidebar && overlaySidebarOpen,
-                sidebarWidth: sidebarWidth,
-                detailWidth: preferredDetail,
-                detailReservedTrailingWidth: 0
-            )
-        }
-    }
-}
-
-/// iPad tasks tab content: collapsible list sidebar, flexible task list (list or kanban),
-/// and a single persistent detail pane that switches between side-by-side and full-width
-/// overlay across width changes without tearing down unsaved drafts.
+/// iPad tasks tab content: full-width task list (or kanban) with a left slide-in
+/// list sidebar (hidden by default in both orientations) and the shared right
+/// slide-in task detail panel. Neither panel reserves width from the list.
 struct PadTaskColumns: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sidebarPreferredOpen = true
-    @State private var overlaySidebarOpen = false
+    @State private var sidebarOpen = false
+
+    var body: some View {
+        let hasOverlay = sidebarOpen || model.inlineTaskId != nil
+
+        ZStack(alignment: .leading) {
+            NavigationStack {
+                TaskListScreen(scope: model.scope)
+                    .accessibilityHidden(hasOverlay)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.padSidebarToggle, PadSidebarToggle(isVisible: sidebarOpen) {
+                toggleSidebar()
+            })
+            .allowsHitTesting(!hasOverlay)
+            .accessibilityHidden(hasOverlay)
+
+            PadSidebarPanel(isOpen: sidebarOpen, onClose: closeSidebar)
+
+            PadDetailPanel(taskId: model.inlineTaskId) { taskId in
+                model.closeInlineDetail(\.selectedTaskId, showing: taskId)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: sidebarOpen)
+        .onChange(of: model.selectedTaskId) { _, newId in
+            if newId != nil && sidebarOpen {
+                closeSidebar()
+            }
+        }
+    }
+
+    private func toggleSidebar() {
+        withAnimation(Motion.drawer(reduceMotion)) {
+            sidebarOpen.toggle()
+        }
+    }
+
+    private func closeSidebar() {
+        withAnimation(Motion.drawer(reduceMotion)) {
+            sidebarOpen = false
+        }
+    }
+}
+
+/// Left slide-in list sidebar overlay for iPad Tasks; choosing a list, tapping
+/// the dimmed scrim, or swiping left slides it out.
+private struct PadSidebarPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var isOpen: Bool
+    var onClose: () -> Void
+
+    @State private var rowDragging = false
+    @State private var drag = PadPanelDragState()
+    @State private var dragAxis: DragAxis?
+    @GestureState private var isDragging = false
+
+    private enum DragAxis { case horizontal, vertical }
 
     var body: some View {
         GeometryReader { geo in
-            let totalWidth = geo.size.width + PadIconRail.width
-            let layout = PadTasksLayout.resolve(
-                totalWidth: totalWidth,
-                sidebarPreferredOpen: sidebarPreferredOpen,
-                overlaySidebarOpen: overlaySidebarOpen,
-                hasSelection: model.inlineTaskId != nil
-            )
-            let isSidebarVisible = layout.showDockedSidebar || layout.showOverlaySidebar
+            let sidebarWidth = PadPanelLayout.sidebarWidth(for: geo.size.width)
+            let dragX: CGFloat = reduceMotion ? 0 : drag.offset
+            let exposedScrimWidth = max(0, geo.size.width - sidebarWidth - dragX)
+            let scrimProgress: CGFloat = sidebarWidth > 0
+                ? max(0, min(1, 1 + dragX / sidebarWidth))
+                : 1
 
             ZStack(alignment: .leading) {
-                HStack(spacing: 0) {
-                    if layout.showDockedSidebar {
-                        DrawerView(close: {}, rowDragging: .constant(false), isSidebar: true)
-                            .frame(width: layout.sidebarWidth)
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(width: PadTasksLayout.dividerWidth)
+                if isOpen {
+                    Palette.scrim
+                        .opacity(scrimProgress)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                        .zIndex(1)
+
+                    if exposedScrimWidth >= 1 {
+                        Color.clear
+                            .contentShape(Rectangle())
                             .ignoresSafeArea()
+                            .frame(width: exposedScrimWidth)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                            .onTapGesture { dismiss() }
+                            .accessibilityLabel("關閉側邊欄")
+                            .accessibilityIdentifier("pad.sidebarScrim")
+                            .accessibilityAddTraits(.isButton)
+                            .zIndex(1.5)
                     }
 
-                    NavigationStack {
-                        TaskListScreen(scope: model.scope)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.padSidebarToggle, PadSidebarToggle(isVisible: isSidebarVisible) {
-                        toggleSidebar(canDock: layout.canDockSidebar)
-                    })
+                    DrawerView(close: dismiss, rowDragging: $rowDragging, isSidebar: true)
+                        .frame(width: sidebarWidth)
+                        .frame(maxHeight: .infinity)
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(Palette.separator)
+                                .frame(width: PadPanelLayout.dividerWidth)
+                                .ignoresSafeArea()
+                        }
+                        .shadow(color: Palette.navShadow, radius: 20, x: 4, y: 0)
+                        .offset(x: dragX)
+                        .gesture(leftSwipeGesture(sidebarWidth: sidebarWidth))
+                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                        .zIndex(2)
                 }
-                .padding(.trailing, layout.detailReservedTrailingWidth)
-                .allowsHitTesting(!layout.showOverlaySidebar && layout.detailPresentation != .fullWidth)
-                .accessibilityHidden(layout.showOverlaySidebar || layout.detailPresentation == .fullWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .animation(Motion.drawer(reduceMotion), value: isOpen)
+        }
+        .allowsHitTesting(isOpen)
+        .onChange(of: isOpen) { _, open in
+            if open {
+                drag.offset = 0
+                dragAxis = nil
+                rowDragging = false
+            }
+        }
+        .onChange(of: isDragging) { _, active in
+            if !active && drag.offset != 0 && isOpen {
+                dragAxis = nil
+                withAnimation(Motion.rowSwipe(reduceMotion)) {
+                    drag.offset = 0
+                }
+            }
+        }
+    }
 
-                if let taskId = model.inlineTaskId {
-                    InlineDetailPane(taskId: taskId, presentation: layout.detailPresentation, width: layout.detailWidth) {
-                        withAnimation(Motion.layout(reduceMotion)) {
-                            model.closeInlineDetail(\.selectedTaskId, showing: taskId)
+    private func leftSwipeGesture(sidebarWidth: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 24)
+            .updating($isDragging) { _, state, _ in
+                state = true
+            }
+            .onChanged { value in
+                guard !rowDragging else { return }
+                if dragAxis == nil {
+                    if value.translation.width < 0 && abs(value.translation.width) > abs(value.translation.height) * 1.2 {
+                        dragAxis = .horizontal
+                    } else {
+                        dragAxis = .vertical
+                    }
+                }
+                if dragAxis == .horizontal {
+                    drag.offset = min(0, value.translation.width)
+                }
+            }
+            .onEnded { value in
+                let wasHorizontal = dragAxis == .horizontal
+                dragAxis = nil
+                guard wasHorizontal, !rowDragging else {
+                    if drag.offset != 0 {
+                        withAnimation(Motion.rowSwipe(reduceMotion)) {
+                            drag.offset = 0
                         }
                     }
-                    .allowsHitTesting(!layout.showOverlaySidebar)
-                    .accessibilityHidden(layout.showOverlaySidebar)
+                    return
                 }
-
-                if layout.showOverlaySidebar {
-                    Palette.scrim
-                        .ignoresSafeArea()
-                        .onTapGesture { closeOverlaySidebar() }
-                        .accessibilityLabel("關閉側邊欄")
-                        .accessibilityAddTraits(.isButton)
-
-                    HStack(spacing: 0) {
-                        DrawerView(close: closeOverlaySidebar, rowDragging: .constant(false), isSidebar: true)
-                            .frame(width: layout.sidebarWidth)
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(width: PadTasksLayout.dividerWidth)
-                            .ignoresSafeArea()
+                if PadPanelLayout.shouldDismissLeftPanel(
+                    translationX: value.translation.width,
+                    predictedEndTranslationX: value.predictedEndTranslation.width,
+                    panelWidth: sidebarWidth
+                ) {
+                    dismiss()
+                } else {
+                    withAnimation(Motion.rowSwipe(reduceMotion)) {
+                        drag.offset = 0
                     }
-                    .transition(reduceMotion ? .opacity : .move(edge: .leading))
                 }
             }
-            .onChange(of: layout.canDockSidebar) { _, canDock in
-                if canDock && overlaySidebarOpen {
-                    overlaySidebarOpen = false
-                }
-            }
-            .onChange(of: layout.detailPresentation) { _, presentation in
-                if presentation == .fullWidth && overlaySidebarOpen {
-                    overlaySidebarOpen = false
-                }
-            }
-            .onChange(of: model.selectedTaskId) { _, _ in
-                if overlaySidebarOpen {
-                    overlaySidebarOpen = false
-                }
-            }
-        }
     }
 
-    private func toggleSidebar(canDock: Bool) {
-        if canDock {
-            withAnimation(Motion.layout(reduceMotion)) {
-                sidebarPreferredOpen.toggle()
-            }
-        } else {
-            withAnimation(Motion.drawer(reduceMotion)) {
-                overlaySidebarOpen.toggle()
-            }
-        }
-    }
-
-    private func closeOverlaySidebar() {
-        withAnimation(Motion.drawer(reduceMotion)) {
-            overlaySidebarOpen = false
-        }
+    private func dismiss() {
+        rowDragging = false
+        onClose()
     }
 }

@@ -77,35 +77,8 @@ struct CalendarScreen: View {
         model.filterMembers.count > 1 && effectiveMemberFilter == nil
     }
 
-    private static let padPreferredInspectorWidth: CGFloat = 380
-
-    private var inspectorMetrics: PadInlineDetailLayout.Metrics {
-        guard isRegular, model.inlineCalendarTaskId != nil else {
-            return PadInlineDetailLayout.Metrics(
-                canShowSideBySide: false,
-                presentation: .none,
-                detailWidth: 0,
-                reservedTrailingWidth: 0
-            )
-        }
-        if Platform.isMac {
-            let width = min(CGFloat(macDetailWidth), max(300, canvasWidth * 0.34))
-            return PadInlineDetailLayout.Metrics(
-                canShowSideBySide: true,
-                presentation: .sideBySide,
-                detailWidth: width,
-                reservedTrailingWidth: width + PadInlineDetailLayout.dividerWidth
-            )
-        }
-        let preferred = min(
-            Self.padPreferredInspectorWidth,
-            max(PadInlineDetailLayout.minDetailWidth, canvasWidth * 0.42)
-        )
-        return PadInlineDetailLayout.resolve(
-            availableWidth: canvasWidth,
-            preferredDetailWidth: preferred,
-            hasSelection: true
-        )
+    private var macInspectorWidth: CGFloat {
+        min(CGFloat(macDetailWidth), max(300, canvasWidth * 0.34))
     }
 
     var body: some View {
@@ -165,8 +138,8 @@ struct CalendarScreen: View {
     }
 
     private var regularBody: some View {
-        let inspector = inspectorMetrics
-        return ZStack(alignment: .trailing) {
+        let padHasDetail = !Platform.isMac && model.inlineCalendarTaskId != nil
+        return ZStack {
             Palette.background.ignoresSafeArea()
             HStack(spacing: 0) {
                 if Platform.isMac && macSidebarVisible {
@@ -222,18 +195,32 @@ struct CalendarScreen: View {
                         .ignoresSafeArea(.keyboard)
                     }
                 }
-            }
-            .padding(.trailing, inspector.reservedTrailingWidth)
-            .allowsHitTesting(inspector.presentation != .fullWidth)
-            .accessibilityHidden(inspector.presentation == .fullWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if isRegular, let id = model.inlineCalendarTaskId {
-                // Regular-width calendar (Mac and iPad): clicking an event edits it in a right-side
-                // inline pane so the calendar stays visible, using AppModel's single-editor guard.
-                InlineDetailPane(taskId: id, presentation: inspector.presentation, width: inspector.detailWidth) {
-                    withAnimation(Motion.layout(reduceMotion)) {
-                        model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
+                if Platform.isMac, let id = model.inlineCalendarTaskId {
+                    // Mac calendar: fixed right-side inspector column beside the grid,
+                    // using AppModel's single-editor guard.
+                    Rectangle()
+                        .fill(Palette.separator)
+                        .frame(width: 1)
+                        .ignoresSafeArea()
+                    TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {
+                        withAnimation(Motion.layout(reduceMotion)) {
+                            model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
+                        }
                     }
+                    .id(id)
+                    .frame(width: macInspectorWidth)
+                    .frame(maxHeight: .infinity)
+                }
+            }
+            .allowsHitTesting(!padHasDetail)
+            .accessibilityHidden(padHasDetail)
+
+            if !Platform.isMac {
+                // iPad calendar: shared right slide-in detail panel; the calendar stays full width.
+                PadDetailPanel(taskId: model.inlineCalendarTaskId) { id in
+                    model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
                 }
             }
         }

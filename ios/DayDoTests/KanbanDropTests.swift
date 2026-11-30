@@ -170,107 +170,59 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertEqual(RegularSplitVisibility.defaultVisibility(isWide: true), .all)
     }
 
-    func testPadTasksLayoutWidthBudgetAndCollapseRules() {
-        // iPad mini landscape (~1133pt): rail 52 + sidebar 272 + list ~808 unselected;
-        // selected keeps sidebar 272 + list ~427 (>=360) + detail 380.
-        let miniUnselected = PadTasksLayout.resolve(
-            totalWidth: 1133,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: false,
-            hasSelection: false
-        )
-        XCTAssertTrue(miniUnselected.inlineDetailAvailable)
-        XCTAssertEqual(miniUnselected.detailPresentation, .none)
-        XCTAssertTrue(miniUnselected.showDockedSidebar)
-        XCTAssertEqual(miniUnselected.sidebarWidth, 272)
-        XCTAssertEqual(miniUnselected.detailReservedTrailingWidth, 0)
+    func testPadPanelLayoutOverlayWidthsAndDismissRules() {
+        // Landscape workspaces (screen minus 52pt rail): 420pt detail panel.
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 1081, height: 744)), 420)  // iPad mini
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 1142, height: 834)), 420)  // iPad Pro 11
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 1324, height: 1032)), 420) // iPad Pro 13
 
-        let miniSelected = PadTasksLayout.resolve(
-            totalWidth: 1133,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: false,
-            hasSelection: true
-        )
-        XCTAssertTrue(miniSelected.inlineDetailAvailable)
-        XCTAssertEqual(miniSelected.detailPresentation, .sideBySide)
-        XCTAssertTrue(miniSelected.showDockedSidebar)
-        XCTAssertEqual(miniSelected.detailWidth, 380)
-        XCTAssertEqual(miniSelected.detailReservedTrailingWidth, 381)
-        let miniSelectedListWidth = 1133 - PadTasksLayout.railWidth - miniSelected.sidebarWidth - 1 - miniSelected.detailReservedTrailingWidth
-        XCTAssertGreaterThanOrEqual(miniSelectedListWidth, PadTasksLayout.minListWidth)
+        // Portrait workspaces: 560pt detail panel.
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 692, height: 1133)), 560)  // iPad mini
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 782, height: 1194)), 560)  // iPad Pro 11
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 980, height: 1376)), 560)  // iPad Pro 13
 
-        // iPad Pro 13 landscape (>=1280pt): rail + sidebar + list + detail fit side by side.
-        let pro13Selected = PadTasksLayout.resolve(
-            totalWidth: 1376,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: false,
-            hasSelection: true
-        )
-        XCTAssertTrue(pro13Selected.showDockedSidebar)
-        XCTAssertEqual(pro13Selected.detailPresentation, .sideBySide)
-        XCTAssertEqual(pro13Selected.sidebarWidth, 280)
-        XCTAssertEqual(pro13Selected.detailWidth, 400)
-        XCTAssertEqual(pro13Selected.detailReservedTrailingWidth, 401)
+        // Narrow Split View / Stage Manager: never wider than workspace (screen minus rail).
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 626, height: 1024)), 560)
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 480, height: 1024)), 480)
+        XCTAssertEqual(PadPanelLayout.detailWidth(for: CGSize(width: 380, height: 300)), 380)
 
-        // Portrait (e.g. iPad Pro 11 portrait 834pt): collapse sidebar first when a task is selected,
-        // keeping list >= 360pt and side-by-side detail visible.
-        let portraitSelected = PadTasksLayout.resolve(
-            totalWidth: 834,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: false,
-            hasSelection: true
-        )
-        XCTAssertTrue(portraitSelected.inlineDetailAvailable)
-        XCTAssertEqual(portraitSelected.detailPresentation, .sideBySide)
-        XCTAssertFalse(portraitSelected.canDockSidebar)
-        XCTAssertFalse(portraitSelected.showDockedSidebar)
-        XCTAssertEqual(portraitSelected.detailWidth, 380)
+        // Left sidebar width clamps to workspace.
+        XCTAssertEqual(PadPanelLayout.sidebarWidth(for: 1142), 280)
+        XCTAssertEqual(PadPanelLayout.sidebarWidth(for: 782), 280)
+        XCTAssertEqual(PadPanelLayout.sidebarWidth(for: 240), 240)
 
-        // Narrow regular width (e.g. split view 678pt < 733pt): keep the SAME detail instance
-        // mounted as a full-width overlay over the list instead of tearing it down or opening a sheet.
-        let narrowRegularSelected = PadTasksLayout.resolve(
-            totalWidth: 678,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: true,
-            hasSelection: true
-        )
-        XCTAssertFalse(narrowRegularSelected.inlineDetailAvailable)
-        XCTAssertEqual(narrowRegularSelected.detailPresentation, .fullWidth)
-        XCTAssertFalse(narrowRegularSelected.canDockSidebar)
-        XCTAssertFalse(narrowRegularSelected.showDockedSidebar)
-        XCTAssertFalse(narrowRegularSelected.showOverlaySidebar)
-        XCTAssertEqual(narrowRegularSelected.detailWidth, 678 - PadTasksLayout.railWidth)
-        XCTAssertEqual(narrowRegularSelected.detailReservedTrailingWidth, 0)
+        // Right-swipe dismiss threshold on detail panel (420pt).
+        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: -80, predictedEndTranslationX: -120, panelWidth: 420))
+        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: 12, predictedEndTranslationX: 300, panelWidth: 420))
+        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: 100, predictedEndTranslationX: 140, panelWidth: 420))
+        XCTAssertTrue(PadPanelLayout.shouldDismissRightPanel(translationX: 160, predictedEndTranslationX: 180, panelWidth: 420))
+        XCTAssertTrue(PadPanelLayout.shouldDismissRightPanel(translationX: 40, predictedEndTranslationX: 250, panelWidth: 420))
 
-        // Unselected on narrow regular width shows full list with overlay sidebar toggle available.
-        let narrowRegularUnselected = PadTasksLayout.resolve(
-            totalWidth: 678,
-            sidebarPreferredOpen: true,
-            overlaySidebarOpen: true,
-            hasSelection: false
-        )
-        XCTAssertFalse(narrowRegularUnselected.inlineDetailAvailable)
-        XCTAssertEqual(narrowRegularUnselected.detailPresentation, .none)
-        XCTAssertFalse(narrowRegularUnselected.showDockedSidebar)
-        XCTAssertTrue(narrowRegularUnselected.showOverlaySidebar)
+        // Left-swipe dismiss threshold on sidebar panel (280pt).
+        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: 80, predictedEndTranslationX: 120, panelWidth: 280))
+        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: -10, predictedEndTranslationX: -200, panelWidth: 280))
+        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: -60, predictedEndTranslationX: -90, panelWidth: 280))
+        XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -110, predictedEndTranslationX: -120, panelWidth: 280))
+        XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -30, predictedEndTranslationX: -160, panelWidth: 280))
     }
 
     @MainActor
     func testPadResizeAndOpenTaskNeverCreateTwoEditors() async throws {
-        // 1. Width sweep wide -> portrait -> narrow-regular -> wide keeps detail mounted continuously.
-        let widths: [CGFloat] = [1376, 1194, 834, 733, 732, 678, 834, 1194]
-        let presentations = widths.map {
-            PadTasksLayout.resolve(
-                totalWidth: $0,
-                sidebarPreferredOpen: true,
-                overlaySidebarOpen: false,
-                hasSelection: true
-            ).detailPresentation
+        // 1. Rotation and Split View resize sweep keeps detail width bounded by the workspace.
+        let sizes: [CGSize] = [
+            CGSize(width: 1324, height: 1032),
+            CGSize(width: 1142, height: 834),
+            CGSize(width: 782, height: 1194),
+            CGSize(width: 626, height: 1024),
+            CGSize(width: 480, height: 1024),
+            CGSize(width: 782, height: 1194),
+            CGSize(width: 1142, height: 834),
+        ]
+        let widths = sizes.map { PadPanelLayout.detailWidth(for: $0) }
+        XCTAssertEqual(widths, [420, 420, 560, 560, 480, 560, 420])
+        for (size, panelWidth) in zip(sizes, widths) {
+            XCTAssertLessThanOrEqual(panelWidth, size.width)
         }
-        XCTAssertEqual(
-            presentations,
-            [.sideBySide, .sideBySide, .sideBySide, .sideBySide, .fullWidth, .fullWidth, .sideBySide, .sideBySide]
-        )
 
         let store = try DeviceStore.inMemory()
         try await store.bootstrap()
@@ -393,17 +345,6 @@ final class KanbanDropTests: XCTestCase {
         } else {
             XCTFail("Expected today in month layout week")
         }
-
-        // Shared PadInlineDetailLayout side-by-side vs narrow regular full-width fallback.
-        let landscape = PadInlineDetailLayout.resolve(availableWidth: 1081, preferredDetailWidth: 380, hasSelection: true)
-        XCTAssertEqual(landscape.presentation, .sideBySide)
-        XCTAssertEqual(landscape.detailWidth, 380)
-        let portrait = PadInlineDetailLayout.resolve(availableWidth: 782, preferredDetailWidth: 328, hasSelection: true)
-        XCTAssertEqual(portrait.presentation, .sideBySide)
-        XCTAssertEqual(portrait.detailWidth, 328)
-        let narrow = PadInlineDetailLayout.resolve(availableWidth: 626, preferredDetailWidth: 380, hasSelection: true)
-        XCTAssertEqual(narrow.presentation, .fullWidth)
-        XCTAssertEqual(narrow.reservedTrailingWidth, 0)
 
         // maxLanes == 0 compact header row fits a 2-digit day and 2-digit "+99" badge side-by-side
         // within a 50pt narrow column with zero overlap.

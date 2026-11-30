@@ -42,23 +42,54 @@ final class DayDoIPadTests: XCTestCase {
         }
     }
 
+    private func openSidebar() {
+        if app.buttons["taskDetailClose"].exists {
+            app.buttons["taskDetailClose"].tap()
+            XCTAssertTrue(app.buttons["taskDetailClose"].waitForNonExistence(timeout: 3), app.debugDescription)
+        }
+        let toggle = app.buttons["pad.sidebarToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(sidebarSmartButton("inbox").waitForExistence(timeout: 3), app.debugDescription)
+    }
+
+    private func selectSidebarSmart(_ id: String) {
+        if !sidebarSmartButton(id).exists {
+            openSidebar()
+        }
+        let btn = sidebarSmartButton(id)
+        XCTAssertTrue(btn.waitForExistence(timeout: 3), app.debugDescription)
+        btn.tap()
+        XCTAssertTrue(sidebarSmartButton("inbox").waitForNonExistence(timeout: 3), "Choosing a smart list should slide the sidebar out")
+    }
+
     private func openListWorkFromSidebar() {
-        if !app.buttons["drawer.list.工作"].waitForExistence(timeout: 2) {
-            let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '工作與學習'")).firstMatch
-            if !folder.exists {
-                let toggle = app.buttons["pad.sidebarToggle"]
-                if toggle.exists { toggle.tap() }
+        if !app.buttons["drawer.list.工作"].exists {
+            if !sidebarSmartButton("inbox").exists {
+                openSidebar()
             }
-            if folder.waitForExistence(timeout: 3) { folder.tap() }
+            if !app.buttons["drawer.list.工作"].waitForExistence(timeout: 1.5) {
+                let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '工作與學習'")).firstMatch
+                if folder.waitForExistence(timeout: 3) { folder.tap() }
+            }
         }
         let work = app.buttons["drawer.list.工作"]
         XCTAssertTrue(work.waitForExistence(timeout: 3), app.debugDescription)
         work.tap()
         XCTAssertTrue(app.staticTexts["工作"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(sidebarSmartButton("inbox").waitForNonExistence(timeout: 3), "Choosing a list should slide the sidebar out")
     }
 
     private func sidebarSmartButton(_ id: String) -> XCUIElement {
         app.buttons["drawer.smart.\(id)"]
+    }
+
+    private func detailScrim() -> XCUIElement {
+        app.descendants(matching: .any)["pad.detailScrim"].firstMatch
+    }
+
+    private func sidebarScrim() -> XCUIElement {
+        app.descendants(matching: .any)["關閉側邊欄"].firstMatch
     }
 
     @MainActor
@@ -66,13 +97,17 @@ final class DayDoIPadTests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
         launchDemo(orientation: .portrait)
 
+        XCTAssertFalse(sidebarSmartButton("inbox").exists, "iPad sidebar must be hidden by default in portrait")
+
         let taskBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
         XCTAssertTrue(taskBtn.waitForExistence(timeout: 5), app.debugDescription)
         taskBtn.tap()
 
         let titleField = app.descendants(matching: .any)["taskTitleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Inline detail should not show phone full-screen toggle")
+        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Slide-in detail should not show phone full-screen toggle")
+        XCTAssertTrue(detailScrim().waitForExistence(timeout: 3), "Slide-in detail should show a dimmed scrim on the left")
+        let portraitTitleWidth = titleField.frame.width
 
         let save = app.buttons["儲存"]
         XCTAssertFalse(save.exists, "Clean iPad inline detail should hide 儲存 pill")
@@ -87,26 +122,29 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(savedPill.waitForExistence(timeout: 3))
         XCTAssertTrue(savedPill.waitForNonExistence(timeout: 4), "已儲存 pill should auto-dismiss after ~1.5s on iPad inline detail")
 
-        // Rotate to landscape and verify selection survives.
+        // Rotate to landscape and verify selection survives and panel narrows from ~560pt to ~420pt.
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["rail.calendar"].waitForExistence(timeout: 4), app.debugDescription)
         XCTAssertTrue(titleField.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["taskDetailClose"].exists, "Inline detail should expose a visible close button")
+        XCTAssertTrue(app.buttons["taskDetailClose"].exists, "Slide-in detail should expose a visible close button")
+        XCTAssertLessThan(titleField.frame.width, portraitTitleWidth, "Landscape slide-in detail (~420pt) should be narrower than portrait (~560pt)")
         let persistedTitle = (titleField.value as? String) ?? ""
         XCTAssertTrue(persistedTitle.contains("（v2）"), "Expected selection and title edit to survive rotation, got: \(persistedTitle)")
         shot("ipad-landscape-today-detail")
 
-        // Navigate via sidebar to list 工作.
+        // Navigate via slide-in sidebar to list 工作.
         openListWorkFromSidebar()
         XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists, "Unselected iPad tasks list must not show empty detail column")
         XCTAssertFalse(app.staticTexts["已顯示全部"].exists, "iPad task list should not show 已顯示全部 footer")
         shot("ipad-landscape-list-work")
 
         // Open list 學習 (which has both active and completed timed tasks) and expand 已完成.
+        openSidebar()
         let study = app.buttons["drawer.list.學習"]
         XCTAssertTrue(study.waitForExistence(timeout: 3), app.debugDescription)
         study.tap()
         XCTAssertTrue(app.staticTexts["學習"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(sidebarSmartButton("inbox").waitForNonExistence(timeout: 3))
         let completedHeader = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '已完成' AND identifier != 'drawer.smart.completed'")).firstMatch
         XCTAssertTrue(completedHeader.waitForExistence(timeout: 3), app.debugDescription)
         completedHeader.tap()
@@ -118,7 +156,7 @@ final class DayDoIPadTests: XCTestCase {
         shot("ipad-landscape-list-completed-expanded")
 
         // Verify completed single all-day task today (預約牙醫洗牙) in 今天 shows muted "今天".
-        sidebarSmartButton("today").tap()
+        selectSidebarSmart("today")
         let completedTodayCheckbox = app.buttons["取消完成：預約牙醫洗牙"]
         for _ in 0..<4 where !completedTodayCheckbox.exists {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.75))
@@ -136,7 +174,7 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["工作"].waitForExistence(timeout: 3))
         shot("ipad-portrait-list-work")
 
-        // Capture a light-mode landscape iPad list + selected row screenshot.
+        // Capture a light-mode landscape iPad list + slide-in detail screenshot.
         XCUIDevice.shared.orientation = .landscapeLeft
         app.buttons["rail.settings"].tap()
         let appearanceBtn = app.buttons["外觀"]
@@ -146,7 +184,7 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(lightBtn.waitForExistence(timeout: 3), app.debugDescription)
         lightBtn.tap()
         app.buttons["rail.tasks"].tap()
-        sidebarSmartButton("today").tap()
+        selectSidebarSmart("today")
         let lightBrief = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND NOT (label BEGINSWITH '完成：')")).firstMatch
         XCTAssertTrue(lightBrief.waitForExistence(timeout: 3), app.debugDescription)
         lightBrief.tap()
@@ -272,8 +310,10 @@ final class DayDoIPadTests: XCTestCase {
         let titleField = app.descendants(matching: .any)["taskTitleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 3))
 
-        // Switch to 垃圾桶 in sidebar; selection should clear and Return/Delete must NOT act on Today's task.
-        sidebarSmartButton("trash").tap()
+        // Close detail, switch to 垃圾桶 in sidebar; Return/Delete must NOT act on Today's task.
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+        selectSidebarSmart("trash")
         XCTAssertTrue(app.staticTexts["刪除的任務可在這裡還原"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertFalse(titleField.exists, "Changing scope to 垃圾桶 should clear selectedTaskId")
 
@@ -281,7 +321,7 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertFalse(titleField.exists, "Return should not focus Today's task after scope change")
 
         // Switch back to 今天 and confirm the task is still there.
-        sidebarSmartButton("today").tap()
+        selectSidebarSmart("today")
         let preservedTask = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
         XCTAssertTrue(preservedTask.waitForExistence(timeout: 3), "Non-deleted task must not be purged by Trash scope")
 
@@ -290,7 +330,7 @@ final class DayDoIPadTests: XCTestCase {
         app.buttons["刪除"].tap()
         XCTAssertTrue(preservedTask.waitForNonExistence(timeout: 3))
 
-        sidebarSmartButton("trash").tap()
+        selectSidebarSmart("trash")
         let trashedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
         XCTAssertTrue(trashedRow.waitForExistence(timeout: 3), app.debugDescription)
         trashedRow.press(forDuration: 1.0)
@@ -315,10 +355,18 @@ final class DayDoIPadTests: XCTestCase {
         contentField.tap()
         contentField.typeText(" [描述草稿]")
 
-        // Switch to another task without tapping 儲存.
+        // Dismiss via scrim tap without tapping 儲存, then open another task.
+        let scrim = detailScrim()
+        XCTAssertTrue(scrim.waitForExistence(timeout: 3), app.debugDescription)
+        scrim.tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+
         let taskB = app.buttons.matching(NSPredicate(format: "label CONTAINS '去全聯買菜'")).element(boundBy: 1)
         XCTAssertTrue(taskB.waitForExistence(timeout: 3))
         taskB.tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
 
         // Re-select task A and verify title and description were auto-saved.
         let updatedTaskA = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND label CONTAINS '[草稿1]'")).element(boundBy: 1)
@@ -400,44 +448,71 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(app.buttons["rail.sync"].exists)
         XCTAssertTrue(app.buttons["rail.settings"].exists)
 
-        // Tasks unselected: no empty right column, sidebar visible.
+        // Tasks unselected: no empty right column, sidebar hidden by default, list spans full width.
         let inboxRow = sidebarSmartButton("inbox")
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(inboxRow.exists, "iPad sidebar must be hidden by default in landscape")
         XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
         XCTAssertFalse(app.buttons["sidebar.calendar"].exists, "Tabs must not appear in the task sidebar")
+        let windowWidth = app.windows.firstMatch.frame.width
+        let taskRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertGreaterThan(taskRow.frame.width, windowWidth * 0.75, "Unselected iPad task list must span full width")
         shot("ipad-landscape-tasks-unselected")
 
-        // Collapse sidebar via toggle; list expands and toggle remains visible.
+        // Open slide-in sidebar via toggle; dismiss by tapping scrim.
         let sidebarToggle = app.buttons["pad.sidebarToggle"]
         XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3), app.debugDescription)
         sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3), "Collapsing sidebar should hide task lists")
-        XCTAssertTrue(sidebarToggle.exists, "Sidebar toggle must stay visible when collapsed")
-        shot("ipad-landscape-sidebar-collapsed")
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3), "Tapping sidebar toggle should slide in the list panel")
+        let sScrim = sidebarScrim()
+        XCTAssertTrue(sScrim.waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-landscape-sidebar-open")
+        sScrim.tap()
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3), "Tapping sidebar scrim should slide out the list panel")
 
-        // Re-expand sidebar.
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3), "Re-tapping sidebar toggle should show sidebar")
-
-        // Select a task: inline detail appears with visible ×, list stays readable.
-        let taskRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        // Open sidebar and pick a list: sidebar slides out automatically.
+        selectSidebarSmart("inbox")
+        XCTAssertTrue(app.staticTexts["收件匣"].waitForExistence(timeout: 3), app.debugDescription)
+        selectSidebarSmart("today")
         XCTAssertTrue(taskRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Select a task: right slide-in detail appears with × and dimmed scrim.
         taskRow.tap()
         let titleField = app.descendants(matching: .any)["taskTitleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
         let closeBtn = app.buttons["taskDetailClose"]
         XCTAssertTrue(closeBtn.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.buttons["完成：去全聯買菜"].exists, "Task list should remain readable beside detail")
+        let dScrim = detailScrim()
+        XCTAssertTrue(dScrim.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertGreaterThan(titleField.frame.minX, windowWidth * 0.5, "Detail panel should sit on the right")
         shot("ipad-landscape-task-selected")
 
-        // Close detail with ×.
+        // 1. Close detail with ×.
         closeBtn.tap()
-        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing detail should return to unselected full list")
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing detail with × should dismiss panel")
         XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
 
-        // Portrait unselected view.
+        // 2. Re-open and close detail by tapping the dimmed scrim.
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3))
+        taskRow.tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        XCTAssertTrue(dScrim.waitForExistence(timeout: 3))
+        dScrim.tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Tapping scrim should dismiss detail panel")
+
+        // 3. Re-open and close detail by swiping right.
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3))
+        taskRow.tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        let swipeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5))
+        let swipeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5))
+        swipeStart.press(forDuration: 0.05, thenDragTo: swipeEnd)
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Swiping right should dismiss detail panel")
+
+        // Portrait unselected view: no sidebar by default, full-width list.
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(app.buttons["rail.tasks"].waitForExistence(timeout: 3))
+        XCTAssertFalse(inboxRow.exists, "iPad sidebar must remain hidden by default in portrait")
         XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
         shot("ipad-portrait-tasks-unselected")
     }
@@ -500,7 +575,8 @@ final class DayDoIPadTests: XCTestCase {
 
         app.buttons["取消"].tap()
         XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(taskRow.exists, "Delete on DatePanel must not delete the task")
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3), "Delete on DatePanel must not delete the task")
     }
 
     @MainActor
@@ -508,9 +584,7 @@ final class DayDoIPadTests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
         launchDemo(orientation: .landscapeLeft)
 
-        let trashBtn = sidebarSmartButton("trash")
-        XCTAssertTrue(trashBtn.waitForExistence(timeout: 5), app.debugDescription)
-        trashBtn.tap()
+        selectSidebarSmart("trash")
         XCTAssertTrue(app.staticTexts["刪除的任務可在這裡還原"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertFalse(app.buttons["新增任務"].exists)
 
@@ -518,13 +592,13 @@ final class DayDoIPadTests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         XCTAssertFalse(composer.waitForExistence(timeout: 1.5), "⌘N must not open composer in 垃圾桶")
 
-        sidebarSmartButton("completed").tap()
+        selectSidebarSmart("completed")
         XCTAssertTrue(app.staticTexts["已完成"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["新增任務"].exists)
         app.typeKey("n", modifierFlags: .command)
         XCTAssertFalse(composer.waitForExistence(timeout: 1.5), "⌘N must not open composer in 已完成")
 
-        sidebarSmartButton("today").tap()
+        selectSidebarSmart("today")
         XCTAssertTrue(app.buttons["新增任務"].waitForExistence(timeout: 3))
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(composer.waitForExistence(timeout: 3), "⌘N should open composer in 今天")
@@ -592,11 +666,13 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 3), app.debugDescription)
         shot("ipad-landscape-kanban")
 
-        // Tapping a Kanban card opens inline detail on regular layout.
+        // Tapping a Kanban card opens the slide-in detail panel on regular layout.
         card.tap()
         let titleField = app.descendants(matching: .any)["taskTitleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertFalse(app.buttons["展開為全屏"].exists)
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
 
         // Switch back to list view and verify Kanban columns disappear.
         let listMoreOptions = app.buttons["taskList.moreMenu"]
@@ -727,14 +803,16 @@ final class DayDoIPadTests: XCTestCase {
         let titleFields = app.descendants(matching: .any).matching(identifier: "taskTitleField")
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertEqual(titleFields.count, 1)
-        XCTAssertTrue(searchField.exists, "Results stay on the left while the detail is open")
-        XCTAssertTrue(result.isHittable, "Results stay tappable beside the detail")
-        let selectedRow = app.descendants(matching: .any).matching(NSPredicate(format: "selected == true AND label CONTAINS '準備週一產品會議簡報'")).firstMatch
-        XCTAssertTrue(selectedRow.waitForExistence(timeout: 3), "The row open in the pane is highlighted as selected: \(app.debugDescription)")
+        let scrim = detailScrim()
+        XCTAssertTrue(scrim.waitForExistence(timeout: 3), "Search detail should open as a right slide-in panel with scrim")
+        let windowWidth = app.windows.firstMatch.frame.width
+        XCTAssertGreaterThan(titleFields.firstMatch.frame.minX, windowWidth * 0.5, "Search detail panel should sit on the right")
         shot("ipad-landscape-search-detail")
 
         app.buttons["taskDetailClose"].tap()
         XCTAssertTrue(titleFields.firstMatch.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), "Closing detail returns to full-width search results")
+        XCTAssertTrue(result.isHittable)
     }
 
     @MainActor
@@ -764,34 +842,10 @@ final class DayDoIPadTests: XCTestCase {
         let draftDailyRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS '每天'")).firstMatch
         XCTAssertTrue(draftDailyRow.waitForExistence(timeout: 3), app.debugDescription)
 
-        // Toggle docked sidebar in landscape: DatePanel and unconfirmed draft must survive.
-        let sidebarToggle = app.buttons["pad.sidebarToggle"]
-        let inboxRow = sidebarSmartButton("inbox")
-        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3), app.debugDescription)
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(confirmBtn.exists, "DatePanel must survive collapsing sidebar")
-        XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive collapsing sidebar")
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
-        XCTAssertTrue(confirmBtn.exists)
-        XCTAssertTrue(draftDailyRow.exists)
-
-        // Rotate to portrait (narrower width, auto-collapses sidebar): DatePanel and draft must survive.
+        // Rotate to portrait (panel widens from ~420pt to ~560pt): DatePanel and draft must survive.
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3), "DatePanel must survive rotating to portrait")
         XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive rotating to portrait")
-
-        // Toggle overlay sidebar in portrait and dismiss it: DatePanel and draft must survive.
-        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3))
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
-        let scrim = app.descendants(matching: .any)["關閉側邊欄"].firstMatch
-        XCTAssertTrue(scrim.waitForExistence(timeout: 3), app.debugDescription)
-        scrim.tap()
-        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(confirmBtn.exists, "DatePanel must survive portrait overlay sidebar toggle")
-        XCTAssertTrue(draftDailyRow.exists, "Unconfirmed date draft must survive portrait overlay sidebar toggle")
 
         // Rotate back to landscape: DatePanel and draft still intact, and cancelling closes cleanly.
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -830,26 +884,9 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
         XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
 
-        // Toggle overlay sidebar in portrait and dismiss it.
-        let sidebarToggle = app.buttons["pad.sidebarToggle"]
-        let inboxRow = sidebarSmartButton("inbox")
-        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3))
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
-        let scrim = app.descendants(matching: .any)["關閉側邊欄"].firstMatch
-        XCTAssertTrue(scrim.waitForExistence(timeout: 3))
-        scrim.tap()
-        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
-        XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
-
-        // Rotate back to landscape and toggle docked sidebar off and on.
+        // Rotate back to landscape: same detail instance keeps both unsaved drafts.
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(titleField.waitForExistence(timeout: 3))
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3))
-        sidebarToggle.tap()
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3))
         XCTAssertTrue(((titleField.value as? String) ?? "").contains("[草稿標題]"))
         XCTAssertTrue(((contentField.value as? String) ?? "").contains("[草稿描述]"))
 
@@ -953,24 +990,27 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(todayCell.isSelected, "Tapping 今天 should re-select today")
         XCTAssertTrue(modeButton.label.contains("月"))
 
-        // Tapping an event bar opens it in the right-side inline inspector while Month stays visible.
+        // Tapping an event bar opens the shared right slide-in detail panel over the full-width Month grid.
         // 花蓮小旅行 is multi-day so LanePacker always places it in lane 0 regardless of single-day density.
-        let eventBar = app.buttons.matching(NSPredicate(format: "label CONTAINS '花蓮小旅行'")).firstMatch
-        XCTAssertTrue(eventBar.waitForExistence(timeout: 3), app.debugDescription)
+        let matchingBars = app.buttons.matching(NSPredicate(format: "label CONTAINS '花蓮小旅行'"))
+        XCTAssertTrue(matchingBars.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        let eventBar = matchingBars.count > 1 && matchingBars.element(boundBy: 1).frame.width > matchingBars.element(boundBy: 0).frame.width
+            ? matchingBars.element(boundBy: 1)
+            : matchingBars.firstMatch
         eventBar.tap()
         let titleField = app.descendants(matching: .any)["taskTitleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Calendar event on iPad regular must open inline inspector, not form sheet")
+        XCTAssertFalse(app.buttons["展開為全屏"].exists, "Calendar event on iPad regular must open slide-in detail, not form sheet")
         let closeBtn = app.buttons["taskDetailClose"]
-        XCTAssertTrue(closeBtn.exists, "Inline calendar inspector must expose a visible close button")
+        XCTAssertTrue(closeBtn.exists, "Calendar slide-in detail must expose a visible close button")
         let windowWidth = app.windows.firstMatch.frame.width
-        XCTAssertGreaterThan(titleField.frame.minX, windowWidth * 0.4, "Inspector should open on the right side")
-        XCTAssertTrue(app.staticTexts["一"].exists, "Month grid must remain visible beside the inspector")
+        XCTAssertGreaterThan(titleField.frame.minX, windowWidth * 0.5, "Slide-in detail should open on the right side")
+        XCTAssertTrue(detailScrim().waitForExistence(timeout: 3), "Calendar slide-in detail should show dimmed scrim on the left")
         shot("ipad-landscape-calendar-month-inspector")
 
         closeBtn.tap()
-        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing inspector should dismiss detail pane")
-        XCTAssertTrue(app.staticTexts["一"].exists)
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing slide-in detail should dismiss panel")
+        XCTAssertTrue(app.staticTexts["一"].waitForExistence(timeout: 3))
 
         // Tapping "+N" opens Day view with a clear way back to Month view.
         XCTAssertTrue(overflowBtn.waitForExistence(timeout: 3), app.debugDescription)

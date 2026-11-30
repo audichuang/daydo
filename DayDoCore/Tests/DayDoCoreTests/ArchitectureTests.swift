@@ -495,15 +495,18 @@ private let guards: [Guard] = [
     /// shell once lived inside RegularSplitView with iPad-only dead ternaries).
     /// Also guards that iPad tab navigation stays in PadIconRail and never returns to DrawerView.
     @Test func regularSplitViewHasNoMacBranches() throws {
+        let noMacCheck: (String) -> Bool = { !$0.contains("Platform.isMac") }
+        #expect(!noMacCheck("if Platform.isMac { EmptyView() }"), "negative example passed: iPad shell must reject Platform.isMac")
         for rel in [
             "ios/DayDo/Screens/Root/RegularSplitView.swift",
             "ios/DayDo/Screens/Root/PadIconRail.swift",
             "ios/DayDo/Screens/Root/PadTaskColumns.swift",
             "ios/DayDo/Screens/Root/PadSearchColumns.swift",
+            "ios/DayDo/Screens/Root/PadDetailPanel.swift",
         ] {
             let code = try codeLines(rel)
             #expect(!code.isEmpty, "\(rel) moved or empty; re-point this guard")
-            #expect(!code.contains("Platform.isMac"), "\(rel) is iPad-only; Mac layout belongs in MacRootView")
+            #expect(noMacCheck(code), "\(rel) is iPad-only; Mac layout belongs in MacRootView")
         }
         let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
         #expect(regular.contains("struct RegularSplitView"), "RegularSplitView moved; re-point this guard")
@@ -519,37 +522,86 @@ private let guards: [Guard] = [
         #expect(root.contains("MacRootView("), "RootView must route Mac to MacRootView")
     }
 
-    /// Guards that inline task detail presentation stays single-source-of-truth:
-    /// - `PadInlineDetailLayout.canShowSideBySide` is the sole width rule shared by Tasks and Calendar
-    ///   (no duplicate `CalendarInspectorLayout` or second width formula).
-    /// - `PadTaskColumns` keeps the detail pane mounted across width changes instead of clearing
-    ///   `selectedTaskId` in a width `onChange` (which dropped unconfirmed date drafts).
-    /// - Both `PadTaskColumns` and `MacTaskColumns` mount inline editors from `model.inlineTaskId` only.
+    /// Guards that iPad task detail stays a single shared slide-in overlay (`PadDetailPanel`)
+    /// that does not reserve width from the list/calendar/search underneath, while Mac's
+    /// `MacTaskColumns` stays an untouched side-by-side column layout:
+    /// - `PadTaskColumns` mounts `PadDetailPanel(taskId: model.inlineTaskId)` (never `selectedTaskId`),
+    ///   never reserves trailing width, and hides its left slide-in sidebar by default (`sidebarOpen = false`).
+    /// - `MacTaskColumns` mounts its inline editor from `model.inlineTaskId` only and never uses `PadDetailPanel`.
+    /// - Old fixed-column iPad layout helpers (`PadInlineDetailLayout`, `PadTasksLayout`, `InlineDetailPane`) stay deleted.
     /// - `AppModel.setInlineTaskDetailSupported` is driven solely by `RootView`, and views do not
     ///   carry a parallel `inlineTaskDetailAvailable` environment key.
     @Test func padTaskDetailPresentationStaysSingleSourceOfTruth() throws {
-        // Both pad and Mac tasks panes mount their editor from AppModel.inlineTaskId only, never selectedTaskId,
-        // so a sheet editing the same task suppresses the inline one.
-        do {
-            let pad = try String(contentsOf: repoRoot.appendingPathComponent("ios/DayDo/Screens/Root/PadTaskColumns.swift"), encoding: .utf8)
-            #expect(pad.contains("if let taskId = model.inlineTaskId"), "PadTaskColumns must mount the inline editor from model.inlineTaskId")
-            #expect(!pad.contains("if let taskId = model.selectedTaskId"), "PadTaskColumns must not mount the inline editor from selectedTaskId")
-            #expect(pad.contains("InlineDetailPane("), "PadTaskColumns must use the shared InlineDetailPane wrapper")
+        struct Rule {
+            var file: String
+            var check: (String) -> Bool
+            var bad: String
+            var message: String
         }
 
-        let padColumns = try codeLines("ios/DayDo/Screens/Root/PadTaskColumns.swift")
-        let widthFormulaCount = padColumns.components(separatedBy: "minContentWidth + dividerWidth + minDetailWidth").count - 1
-        #expect(widthFormulaCount == 1, "PadInlineDetailLayout.canShowSideBySide must hold the single width formula")
-        let canShowCalls = padColumns.components(separatedBy: "canShowInlineDetail(").count - 1
-        #expect(canShowCalls >= 2, "Expected canShowInlineDetail definition + call inside PadTasksLayout.resolve")
-        let clearSelectionCount = padColumns.components(separatedBy: "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)").count - 1
-        #expect(clearSelectionCount == 1, "PadTaskColumns may only clear selectedTaskId from the explicit close button, never on width changes")
-        #expect(!padColumns.contains("model.selectedTaskId = nil"), "PadTaskColumns clears selection only through closeInlineDetail (explicit close button)")
+        let rules = [
+            Rule(
+                file: "ios/DayDo/Screens/Root/PadTaskColumns.swift",
+                check: {
+                    $0.contains("PadDetailPanel(taskId: model.inlineTaskId)")
+                        && !$0.contains("PadDetailPanel(taskId: model.selectedTaskId)")
+                        && !$0.contains(".padding(.trailing")
+                        && !$0.contains("reservedTrailingWidth")
+                        && !$0.contains("showDockedSidebar")
+                        && $0.contains("@State private var sidebarOpen = false")
+                },
+                bad: """
+                @State private var sidebarOpen = true
+                NavigationStack { TaskListScreen(scope: model.scope) }.padding(.trailing, 420)
+                PadDetailPanel(taskId: model.selectedTaskId) { _ in }
+                """,
+                message: "PadTaskColumns must overlay PadDetailPanel from model.inlineTaskId without reserving list width and keep sidebar hidden by default"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/PadTaskColumns.swift",
+                check: {
+                    $0.components(separatedBy: "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)").count - 1 == 1
+                        && !$0.contains("model.selectedTaskId = nil")
+                },
+                bad: "onChange(of: width) { model.selectedTaskId = nil }",
+                message: "PadTaskColumns may only clear selectedTaskId through closeInlineDetail, never on width changes"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/PadDetailPanel.swift",
+                check: {
+                    $0.contains("struct PadDetailPanel")
+                        && $0.contains("PadPanelLayout.detailWidth(for:")
+                        && $0.contains("Motion.drawer(reduceMotion)")
+                        && $0.contains("reduceMotion ? .opacity : .move(edge: .trailing)")
+                        && !$0.contains("Platform.isMac")
+                },
+                bad: "struct PadDetailPanel { var body: some View { if Platform.isMac { EmptyView() } } }",
+                message: "PadDetailPanel must use PadPanelLayout.detailWidth, Motion.drawer with reduceMotion fallback, and stay iPad-only"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
+                check: {
+                    $0.contains("HStack(spacing: 0)")
+                        && $0.contains("if let taskId = model.inlineTaskId")
+                        && $0.contains("TaskDetailContent(")
+                        && $0.contains("TaskDetailEmptyState()")
+                        && !$0.contains("PadDetailPanel")
+                        && !$0.contains("PadPanelLayout")
+                },
+                bad: "HStack(spacing: 0) { PadDetailPanel(taskId: model.inlineTaskId) { _ in } }",
+                message: "MacTaskColumns must remain untouched by the iPad PadDetailPanel overlay"
+            ),
+        ]
+        for rule in rules {
+            let code = try codeLines(rule.file)
+            #expect(rule.check(code), "\(rule.file): \(rule.message)")
+            #expect(!rule.check(rule.bad), "negative example passed: \(rule.message)")
+        }
 
         let iosFiles = swiftFiles(in: ["ios/DayDo"])
         var setSupportFiles: [String] = []
         var envKeyFiles: [String] = []
-        var duplicateInspectorLayoutFiles: [String] = []
+        var obsoleteColumnFiles: [String] = []
         for rel in iosFiles {
             let code = try codeLines(rel)
             if code.contains("setInlineTaskDetailSupported(") {
@@ -558,8 +610,11 @@ private let guards: [Guard] = [
             if code.contains("inlineTaskDetailAvailable") {
                 envKeyFiles.append(rel)
             }
-            if code.contains("CalendarInspectorLayout") {
-                duplicateInspectorLayoutFiles.append(rel)
+            if code.contains("CalendarInspectorLayout")
+                || code.contains("PadInlineDetailLayout")
+                || code.contains("PadTasksLayout")
+                || code.contains("InlineDetailPane") {
+                obsoleteColumnFiles.append(rel)
             }
         }
         #expect(
@@ -574,8 +629,8 @@ private let guards: [Guard] = [
             "Presentation decision lives in AppModel/RootView, not an inlineTaskDetailAvailable environment key: \(envKeyFiles)"
         )
         #expect(
-            duplicateInspectorLayoutFiles.isEmpty,
-            "Calendar must share PadInlineDetailLayout instead of keeping CalendarInspectorLayout: \(duplicateInspectorLayoutFiles)"
+            obsoleteColumnFiles.isEmpty,
+            "Obsolete iPad fixed-column detail types must stay removed: \(obsoleteColumnFiles)"
         )
     }
 
@@ -659,9 +714,14 @@ private let guards: [Guard] = [
             ),
             Rule(
                 file: "ios/DayDo/Screens/Root/PadSearchColumns.swift",
-                check: { $0.contains("if let id = model.inlineSearchTaskId {") && $0.contains("InlineDetailPane(") && !$0.contains("searchInspectorTaskId = id") },
-                bad: "if let id = model.searchInspectorTaskId { InlineDetailPane(",
-                message: "PadSearchColumns must mount the shared InlineDetailPane from model.inlineSearchTaskId and never select directly"
+                check: {
+                    $0.contains("PadDetailPanel(taskId: model.inlineSearchTaskId)")
+                        && !$0.contains("PadDetailPanel(taskId: model.searchInspectorTaskId)")
+                        && !$0.contains(".padding(.trailing")
+                        && !$0.contains("searchInspectorTaskId = id")
+                },
+                bad: "PadDetailPanel(taskId: model.searchInspectorTaskId) { _ in }",
+                message: "PadSearchColumns must overlay the shared PadDetailPanel from model.inlineSearchTaskId without reserving width and never select directly"
             ),
             Rule(
                 file: "ios/DayDo/Screens/Search/SearchScreen.swift",
@@ -1759,9 +1819,8 @@ private let guards: [Guard] = [
             forbiddenTokens: [
                 ".accessibilityHidden(",
                 ".allowsHitTesting(",
-                "inspectorMetrics",
-                "inspector.presentation",
-                "InlineDetailPane(",
+                "macInspectorWidth",
+                "PadDetailPanel(",
                 "ToolbarItem(placement: .topBarLeading)",
             ]
         )
@@ -1769,15 +1828,17 @@ private let guards: [Guard] = [
             file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
             anchor: "private var regularBody: some View",
             requiredTokens: [
-                "if isRegular, let id = model.inlineCalendarTaskId",
-                "InlineDetailPane(",
+                "if Platform.isMac, let id = model.inlineCalendarTaskId",
+                "if !Platform.isMac",
+                "PadDetailPanel(taskId: model.inlineCalendarTaskId)",
                 "padHeader",
             ],
             forbiddenTokens: [
                 "if Platform.isMac, let id = model.calendarInspectorTaskId",
                 "if isRegular, let id = model.calendarInspectorTaskId",
-                "if Platform.isMac, let id = model.inlineCalendarTaskId",
-                "TaskDetailContent(",
+                "PadDetailPanel(taskId: model.calendarInspectorTaskId)",
+                "reservedTrailingWidth",
+                "PadInlineDetailLayout",
                 "ToolbarItem(placement: .topBarLeading)",
             ]
         )
@@ -1791,9 +1852,8 @@ private let guards: [Guard] = [
             forbiddenTokens: [
                 ".accessibilityHidden(",
                 ".allowsHitTesting(",
-                "inspectorMetrics",
-                "inspector.presentation",
-                "InlineDetailPane(",
+                "macInspectorWidth",
+                "PadDetailPanel(",
                 "Platform.isMac",
             ]
         )
@@ -1816,12 +1876,6 @@ private let guards: [Guard] = [
                 "CalendarMonthMetrics.maxLanes(",
             ],
             forbiddenTokens: ["inlineOverflow: false"]
-        )
-        let inspectorMetricsSpec = MonthSpec(
-            file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
-            anchor: "private var inspectorMetrics: PadInlineDetailLayout.Metrics",
-            requiredTokens: ["PadInlineDetailLayout.resolve("],
-            forbiddenTokens: ["CalendarInspectorLayout"]
         )
         let widgetDayDeepLinkSpec = MonthSpec(
             file: "ios/DayDo/App/AppModel.swift",
@@ -1936,18 +1990,21 @@ private let guards: [Guard] = [
         let goodCalBody = """
         private var regularBody: some View {
             padHeader
-            if isRegular, let id = model.inlineCalendarTaskId {
-                InlineDetailPane(taskId: id, presentation: .sideBySide, width: 380) {}
+            if Platform.isMac, let id = model.inlineCalendarTaskId {
+                TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {}
+            }
+            if !Platform.isMac {
+                PadDetailPanel(taskId: model.inlineCalendarTaskId) { _ in }
             }
         }
         """
         #expect(violations(in: goodCalBody, spec: calendarBodyInspectorSpec).isEmpty)
-        // 4a: only gates inspector on Platform.isMac
-        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "if isRegular, let id = model.inlineCalendarTaskId", with: "if Platform.isMac, let id = model.inlineCalendarTaskId"), spec: calendarBodyInspectorSpec).isEmpty)
-        // 4b: only mounts directly from calendarInspectorTaskId
-        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "model.inlineCalendarTaskId", with: "model.calendarInspectorTaskId"), spec: calendarBodyInspectorSpec).isEmpty)
-        // 4c: only duplicates TaskDetailContent instead of InlineDetailPane
-        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "InlineDetailPane(", with: "TaskDetailContent("), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4a: only drops iPad PadDetailPanel overlay
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "PadDetailPanel(taskId: model.inlineCalendarTaskId) { _ in }", with: "EmptyView()"), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4b: only mounts iPad overlay directly from calendarInspectorTaskId
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "PadDetailPanel(taskId: model.inlineCalendarTaskId)", with: "PadDetailPanel(taskId: model.calendarInspectorTaskId)"), spec: calendarBodyInspectorSpec).isEmpty)
+        // 4c: only mounts Mac inspector directly from calendarInspectorTaskId
+        #expect(!violations(in: goodCalBody.replacingOccurrences(of: "if Platform.isMac, let id = model.inlineCalendarTaskId", with: "if Platform.isMac, let id = model.calendarInspectorTaskId"), spec: calendarBodyInspectorSpec).isEmpty)
         // 4d: only re-adds old iPad navigationBar toolbar
         #expect(!violations(in: goodCalBody.replacingOccurrences(of: "padHeader", with: "padHeader\nToolbarItem(placement: .topBarLeading) {}"), spec: calendarBodyInspectorSpec).isEmpty)
 
@@ -1987,15 +2044,6 @@ private let guards: [Guard] = [
         #expect(violations(in: goodFullHeightMonth, spec: fullHeightEventMonthSpec).isEmpty)
         // 5c: only drops inlineOverflow: true from CalendarScreen.fullHeightEventMonth
         #expect(!violations(in: goodFullHeightMonth.replacingOccurrences(of: ", inlineOverflow: true", with: ""), spec: fullHeightEventMonthSpec).isEmpty)
-
-        let goodInspectorMetrics = """
-        private var inspectorMetrics: PadInlineDetailLayout.Metrics {
-            return PadInlineDetailLayout.resolve(availableWidth: canvasWidth, preferredDetailWidth: 380, hasSelection: true)
-        }
-        """
-        #expect(violations(in: goodInspectorMetrics, spec: inspectorMetricsSpec).isEmpty)
-        // 5d: only bypasses PadInlineDetailLayout.resolve in CalendarScreen.inspectorMetrics
-        #expect(!violations(in: "private var inspectorMetrics: PadInlineDetailLayout.Metrics { PadInlineDetailLayout.Metrics(canShowSideBySide: true, presentation: .sideBySide, detailWidth: 380, reservedTrailingWidth: 381) }", spec: inspectorMetricsSpec).isEmpty)
 
         let goodWidgetDeepLink = """
         private func showCalendarFromWidget(day: LocalDay?, dayView: Bool) {
@@ -2058,7 +2106,6 @@ private let guards: [Guard] = [
             calendarCompactBodySpec,
             openTaskCalendarSpec,
             fullHeightEventMonthSpec,
-            inspectorMetricsSpec,
             widgetDayDeepLinkSpec,
             openCalendarTaskModelSpec,
             inlineCalendarIdSpec,
