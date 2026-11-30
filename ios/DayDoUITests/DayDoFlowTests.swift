@@ -305,6 +305,23 @@ final class DayDoFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneMonthBarsShowTitleOnly() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
+        dismissNotificationPrompt()
+        app.buttons["日曆"].tap()
+        XCTAssertTrue(app.buttons["calendarMode"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["calendarMode"].tap()
+        let month = app.buttons["月"].firstMatch
+        XCTAssertTrue(month.waitForExistence(timeout: 3))
+        month.tap()
+        // The demo's timed 18:00 brief shows as its title, without a "[18:00] " prefix.
+        let bar = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '準備週一產品會議簡報'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '['")).firstMatch.exists, "Phone month bars must not carry a time prefix")
+        shot("iphone-calendar-month")
+    }
+
+    @MainActor
     func testCalendarAgendaRowsSkipDayAndListAlreadyShown() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
         dismissNotificationPrompt()

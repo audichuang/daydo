@@ -350,6 +350,13 @@ final class DayDoIPadTests: XCTestCase {
         app.buttons["rail.settings"].tap()
         let appearanceBtn = app.buttons["外觀"]
         XCTAssertTrue(appearanceBtn.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["主題色"].waitForExistence(timeout: 3), "Two-column settings show the 外觀 page beside the groups")
+        // A row swaps the right page and keeps the groups column.
+        app.buttons["資料"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '匯出所有任務'")).firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["主題色"].exists)
+        XCTAssertTrue(appearanceBtn.exists, "Groups column stays beside the 資料 page")
+        shot("ipad-landscape-settings-data")
         XCTAssertFalse(sidebarSmartButton("inbox").exists, "Settings tab must not show the task sidebar")
         appearanceBtn.tap()
         XCTAssertTrue(app.staticTexts["主題色"].waitForExistence(timeout: 3), app.debugDescription)
@@ -370,8 +377,10 @@ final class DayDoIPadTests: XCTestCase {
 
         // Verify Portrait mode keeps the icon rail visible and Settings/Calendar navigation works.
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(appearanceBtn.waitForExistence(timeout: 3), "Portrait keeps the settings groups column")
         appearanceBtn.tap()
         XCTAssertTrue(app.staticTexts["主題色"].waitForExistence(timeout: 3))
+        XCTAssertTrue(appearanceBtn.exists, "Portrait shows groups and page side by side")
         XCTAssertTrue(app.buttons["rail.calendar"].waitForExistence(timeout: 3), app.debugDescription)
         app.buttons["rail.calendar"].tap()
         XCTAssertTrue(app.buttons["calendarMode"].waitForExistence(timeout: 3))
@@ -662,13 +671,12 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(searchResultA.waitForExistence(timeout: 4), app.debugDescription)
         searchResultA.tap()
 
-        // On iPad Search, PadTaskColumns is unmounted so tapping A opens a single sheet over Search.
+        // On iPad Search, PadTaskColumns is unmounted so A opens in Search's own right-side pane: one editor.
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertEqual(titleFields.count, 1, "Expected exactly one editor when opening task A from Search")
+        XCTAssertTrue(app.buttons["taskDetailClose"].exists, "Search opens the inline pane, not a sheet")
 
-        // Dismiss the Search sheet, return to Tasks while narrow, tap A, then rotate back to landscape: still one editor.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).tap()
-        XCTAssertTrue(titleFields.firstMatch.waitForNonExistence(timeout: 3), app.debugDescription)
+        // Return to Tasks while narrow (Search drops its pane), tap A, then rotate back to landscape: still one editor.
         app.buttons["rail.tasks"].tap()
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertEqual(titleFields.count, 1)
@@ -682,6 +690,35 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3))
         XCTAssertEqual(titleFields.count, 1, "Widening back to landscape must keep exactly one editor")
         XCTAssertFalse(app.buttons["展開為全屏"].exists)
+    }
+
+    @MainActor
+    func testIPadSearchEmptyStateAndInlineDetail() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        app.buttons["rail.search"].tap()
+        let searchField = app.textFields["搜尋任務、描述、標籤、子任務"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), app.debugDescription)
+        // Before typing, the page lists recently modified tasks instead of staying blank.
+        XCTAssertTrue(app.staticTexts["最近修改"].waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-landscape-search-empty")
+
+        searchField.tap()
+        searchField.typeText("簡報")
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(result.waitForExistence(timeout: 4), app.debugDescription)
+        result.tap()
+
+        let titleFields = app.descendants(matching: .any).matching(identifier: "taskTitleField")
+        XCTAssertTrue(titleFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(titleFields.count, 1)
+        XCTAssertTrue(searchField.exists, "Results stay on the left while the detail is open")
+        XCTAssertTrue(result.isHittable, "Results stay tappable beside the detail")
+        shot("ipad-landscape-search-detail")
+
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleFields.firstMatch.waitForNonExistence(timeout: 3))
     }
 
     @MainActor

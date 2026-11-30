@@ -57,7 +57,7 @@ struct ArchivedProjectsView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .navigationTitle("已封存的清單")
+        .navigationTitle(SettingsRoute.archivedProjects.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.revision) {
             do {

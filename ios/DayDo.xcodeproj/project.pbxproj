@@ -72,6 +72,7 @@
 		BA3665B45AB6639B842BBA89 /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769FB898F8CB816D3209FD16 /* WidgetSnapshotTests.swift */; };
 		BA526A6B810BD3379EC9BA14 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6984AFAE49745EDDDFF3BDB4 /* AppModel.swift */; };
 		BABF96BD75248ED5E02BEC1C /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35063E5639F4810CDFBA25C0 /* AppearanceSettingsView.swift */; };
+		BACB767BA637B44B59A7980E /* PadSearchColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */; };
 		BC5594FC32F4382FEE4F72FC /* RegularSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C038E45BB88A3510D7E5246F /* RegularSplitView.swift */; };
 		BDD15A414FD598146CD533F2 /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C17EE455749BDAE0363034 /* MacRootView.swift */; };
 		BFF09BE6812E50910B5D6829 /* ComposerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D61E72DC8230A89B6E82FE3 /* ComposerSheet.swift */; };
@@ -218,8 +219,9 @@
 		EDC36FD5853DC2385FA65F35 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		F1112DAD84AE32741FD7EFAA /* DebugStubTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugStubTransport.swift; sourceTree = "<group>"; };
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
+		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_21DCD810-6E0F-490C-BEEF-18CABF20846D" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -357,6 +359,7 @@
 				04C17EE455749BDAE0363034 /* MacRootView.swift */,
 				A4D1E070C3D52697E182FF79 /* MacTaskColumns.swift */,
 				D091DE10DF7F8BA5E190F203 /* PadIconRail.swift */,
+				FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */,
 				7212AB56F396C297AD484AC1 /* PadTaskColumns.swift */,
 				C038E45BB88A3510D7E5246F /* RegularSplitView.swift */,
 				27AA2C60EB1CC6E0C424AA06 /* RootView.swift */,
@@ -510,10 +513,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_D76FE169-9897-4C48-8BF9-FABA8EF67FF7" /* ios */ = {
+		"TEMP_A6CAC0E2-80C3-48B6-8607-F2D55AA5EF4D" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_21DCD810-6E0F-490C-BEEF-18CABF20846D" /* Config.xcconfig */,
+				"TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -750,6 +753,7 @@
 				C489DC89CB12A648E9090F08 /* MeProfileSheet.swift in Sources */,
 				C71F91C87DBE76BFE8A2BC0C /* Motion.swift in Sources */,
 				16A81357976B1446AD579D34 /* PadIconRail.swift in Sources */,
+				BACB767BA637B44B59A7980E /* PadSearchColumns.swift in Sources */,
 				05358EC4577074CBAA6B680A /* PadTaskColumns.swift in Sources */,
 				D080D648D0DDD7A1F8E7FE68 /* Platform.swift in Sources */,
 				BC5594FC32F4382FEE4F72FC /* RegularSplitView.swift in Sources */,
@@ -852,7 +856,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_21DCD810-6E0F-490C-BEEF-18CABF20846D" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -969,7 +973,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_21DCD810-6E0F-490C-BEEF-18CABF20846D" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_337CBB90-548C-4E87-B8A3-BF6C8137557B" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;

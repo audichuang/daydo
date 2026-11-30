@@ -31,9 +31,7 @@ struct RegularSplitView: View {
                 CalendarScreen()
             }
         case .search:
-            NavigationStack(path: $searchPath) {
-                SearchScreen()
-            }
+            PadSearchColumns(path: $searchPath)
         case .settings:
             SettingsScreen()
         }

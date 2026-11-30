@@ -5,6 +5,14 @@ enum SettingsRoute: Hashable {
     case appearance
     case archivedProjects
     case data
+
+    var title: String {
+        switch self {
+        case .appearance: "外觀"
+        case .archivedProjects: "已封存的清單"
+        case .data: "資料"
+        }
+    }
 }
 
 /// Appearance and data settings.
@@ -13,6 +21,8 @@ struct SettingsScreen: View {
     @Environment(\.accent) private var accent
     @Environment(\.isRegularWindow) private var isRegular
     @State private var path: [SettingsRoute] = []
+    /// Both columns stay up in iPad portrait too; the detail hides the bar that would hold a toggle.
+    @State private var splitVisibility: NavigationSplitViewVisibility = .all
     @State private var archivedProjects: [Project] = []
     @State private var confirmSignOut = false
     @State private var unsyncedCount = 0
@@ -49,18 +59,32 @@ struct SettingsScreen: View {
         }
     }
 
+    /// Mac and iPad two-column detail: a leading page title instead of the centered nav bar.
+    private func splitDetail(_ route: SettingsRoute) -> some View {
+        routeView(route)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Text(route.title).txt(22, .bold).foregroundStyle(Palette.text)
+                    .frame(maxWidth: 680, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .frame(maxWidth: .infinity)
+                    .background(Palette.background)
+            }
+    }
+
     var body: some View {
         Group {
-            if Platform.isMac {
-                // Mac: categories on the left, the chosen page on the right (desktop
-                // preferences), instead of drilling into one full-width page at a time.
-                NavigationSplitView {
+            if isRegular {
+                // Mac and iPad (regular width; Mac windows always are): categories on the left, the chosen page on the
+                // right (desktop preferences), instead of drilling into one page at a time.
+                NavigationSplitView(columnVisibility: $splitVisibility) {
                     settingsContent
-                        .navigationDestination(for: SettingsRoute.self) { routeView($0) }
+                        .navigationDestination(for: SettingsRoute.self) { splitDetail($0) }
                         .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
                         .toolbar(.hidden, for: .navigationBar)
                 } detail: {
-                    AppearanceSettingsView()
+                    splitDetail(.appearance)
                 }
                 .navigationSplitViewStyle(.balanced)
             } else {
@@ -68,7 +92,7 @@ struct SettingsScreen: View {
                     settingsContent
                         .navigationTitle("設定")
                         .navigationBarTitleDisplayMode(.inline)
-                        .toolbar(isRegular ? .visible : .hidden, for: .navigationBar)
+                        .toolbar(.hidden, for: .navigationBar)
                         .navigationDestination(for: SettingsRoute.self) { routeView($0) }
                 }
             }

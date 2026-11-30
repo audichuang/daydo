@@ -55,8 +55,6 @@ struct WeekRowBar: Equatable {
     var title: String
     var colorHex: String?
     var isCompleted: Bool
-    /// Phone month prefix ("[10:00] ").
-    var timedPrefix: String
     /// Regular (iPad/Mac) leading time prefix ("10:00 ") for single-day timed events.
     var leadingTimePrefix: String
     var startColumn: Int
@@ -261,7 +259,6 @@ final class CalendarDerivedCache {
                     title: bar.task.title,
                     colorHex: map[bar.task.projectId],
                     isCompleted: bar.task.isCompleted,
-                    timedPrefix: startTimeText.map { "[\($0)] " } ?? "",
                     leadingTimePrefix: leadingPrefix,
                     startColumn: bar.startColumn,
                     endColumn: bar.endColumn,
@@ -593,9 +590,8 @@ struct WeekRow: View, Equatable {
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
                     let done = bar.isCompleted
                     let barWidth = max(0, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 3)
-                    let timePrefix = style == .phone
-                        ? (bar.startColumn == bar.endColumn ? bar.timedPrefix : "")
-                        : bar.leadingTimePrefix
+                    // Phone cells are too narrow for a time; the title alone fits ("[17:00…" did not).
+                    let timePrefix = style == .phone ? "" : bar.leadingTimePrefix
                     let titleText = Text((bar.continues ? "‹ " : "") + timePrefix + bar.title)
                         .font(.system(size: barFontSize, weight: .medium))
                         .foregroundStyle(Palette.eventBarText(bar.colorHex, completed: done))

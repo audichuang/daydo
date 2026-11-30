@@ -16,10 +16,17 @@ struct SearchScreen: View {
             return loaded?.text == next.text ? .zero : .milliseconds(180)
         }
     )
+    @State private var suggestions: (overdue: [TodoTask], recent: [TodoTask]) = ([], [])
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @FocusState private var focused: Bool
 
     private var results: [TodoTask] { query.value }
+
+    /// iPad (regular width) fills the empty query with overdue and recently modified tasks;
+    /// iPhone and the Mac panel keep the plain prompt.
+    private var showsSuggestions: Bool { isRegular && !Platform.isMac }
+
+    private var suggestionsKey: Int? { showsSuggestions && isActive ? model.revision : nil }
 
     private var activeSearchKey: SearchKey? {
         isActive ? SearchKey(text: text, activeOnly: activeOnly, revision: model.revision) : nil
@@ -72,8 +79,13 @@ struct SearchScreen: View {
                     .opacity(results.isEmpty ? 0 : 1)
                     .enclosingScrollsToTop(isActive)
                     if results.isEmpty {
-                        Text(text.isEmpty ? (model.tags.isEmpty ? "輸入關鍵字開始搜尋" : "") : "找不到「\(text)」")
-                            .txt(14).foregroundStyle(Palette.textSecondary).padding(.top, 30)
+                        if text.isEmpty && showsSuggestions && !(suggestions.overdue.isEmpty && suggestions.recent.isEmpty) {
+                            suggestionSection("已逾期", suggestions.overdue, kind: .overdue)
+                            suggestionSection("最近修改", suggestions.recent, kind: .other("recent"))
+                        } else {
+                            Text(text.isEmpty ? (model.tags.isEmpty ? "輸入關鍵字開始搜尋" : "") : "找不到「\(text)」")
+                                .txt(14).foregroundStyle(Palette.textSecondary).padding(.top, 30)
+                        }
                         if text.isEmpty && !model.tags.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("標籤").txt(12, .semibold).foregroundStyle(Palette.textTertiary)
@@ -119,6 +131,18 @@ struct SearchScreen: View {
                 model.errorMessage = error.localizedDescription
             }
         }
+        .task(id: suggestionsKey) {
+            guard suggestionsKey != nil else { return }
+            do {
+                let all = try await model.api.listTasks(TaskQuery())
+                guard !Task.isCancelled else { return }
+                suggestions = TaskGrouping.searchSuggestions(all, today: model.today)
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { model.errorMessage = error.localizedDescription }
+            }
+        }
         .onAppear { if isActive && text.isEmpty { focused = true } }
         .onChange(of: isActive) { _, active in
             if active {
@@ -136,6 +160,26 @@ struct SearchScreen: View {
             }
         }
         .onChange(of: model.searchFocusTrigger) { _, _ in focused = true }
+    }
+}
+
+extension SearchScreen {
+    @ViewBuilder
+    fileprivate func suggestionSection(_ title: String, _ tasks: [TodoTask], kind: TaskSection.Kind) -> some View {
+        if !tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeader(title: title)
+                LazyVStack(spacing: 0) {
+                    ForEach(tasks) { t in
+                        TaskRow(task: t, separator: t.id != tasks.first?.id, sectionKind: kind)
+                    }
+                }
+                .card()
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 12)
+        }
     }
 }
 

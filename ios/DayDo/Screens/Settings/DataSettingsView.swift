@@ -72,7 +72,7 @@ struct DataSettingsView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .navigationTitle("資料")
+        .navigationTitle(SettingsRoute.data.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 

@@ -299,6 +299,23 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         #expect(s[1].tasks.map(\.id) == ["allday", "late"])
     }
 
+    @Test func searchSuggestionsSplitOverdueAndRecent() {
+        let today = day("2026-11-15")
+        var old = task("old", .allDay(today.adding(days: -3)))
+        old.updatedAt = 9
+        let newer = task("newer", .allDay(today.adding(days: -1)))
+        var touched = task("touched", .allDay(today.adding(days: 2)))
+        touched.updatedAt = 5
+        var stale = task("stale", .allDay(today))
+        stale.updatedAt = 1
+        var done = task("done", .allDay(today.adding(days: -2)))
+        done.status = 2
+        done.updatedAt = 99
+        let s = TaskGrouping.searchSuggestions([newer, stale, done, touched, old], today: today, recentLimit: 1)
+        #expect(s.overdue.map(\.id) == ["old", "newer"])
+        #expect(s.recent.map(\.id) == ["touched"])
+    }
+
     @Test func sectionKindParsingCoversAllGroupingIdsAndUnknown() throws {
         let today = day("2026-11-15")
         let undated = TodoTask(

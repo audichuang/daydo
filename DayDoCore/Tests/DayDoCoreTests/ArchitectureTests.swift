@@ -499,6 +499,7 @@ private let guards: [Guard] = [
             "ios/DayDo/Screens/Root/RegularSplitView.swift",
             "ios/DayDo/Screens/Root/PadIconRail.swift",
             "ios/DayDo/Screens/Root/PadTaskColumns.swift",
+            "ios/DayDo/Screens/Root/PadSearchColumns.swift",
         ] {
             let code = try codeLines(rel)
             #expect(!code.isEmpty, "\(rel) moved or empty; re-point this guard")
@@ -601,6 +602,63 @@ private let guards: [Guard] = [
         #expect(macRoot.contains("model.mountedWorkspaceTab"), "MacRootView must read model.mountedWorkspaceTab")
         #expect(macRoot.contains("model.tabBehindSearch"), "MacRootView must read model.tabBehindSearch")
         #expect(!macRoot.contains("@State private var behindSearch"), "MacRootView must not duplicate behindSearch state")
+    }
+
+    /// Big-screen T1: iPad settings shares the Mac two-column layout (one implementation, gated
+    /// on regular width), and iPad search opens results through `AppModel.openTask` into the
+    /// search tab's own inline pane (mounted from the single-editor `inlineSearchTaskId`).
+    @Test func iPadSettingsAndSearchShareBigScreenPaths() throws {
+        struct Rule {
+            var file: String
+            var check: (String) -> Bool
+            var bad: String
+            var message: String
+        }
+        let rules = [
+            Rule(
+                file: "ios/DayDo/Screens/Settings/SettingsScreen.swift",
+                check: { $0.contains("if isRegular {\n                NavigationSplitView(") && $0.components(separatedBy: "NavigationSplitView(").count == 2 },
+                bad: "if Platform.isMac {\n                NavigationSplitView(",
+                message: "iPad regular settings must reuse the Mac NavigationSplitView branch (one copy, gated on isRegular)"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Settings/SettingsScreen.swift",
+                check: { $0.contains(".navigationDestination(for: SettingsRoute.self) { splitDetail($0) }") && $0.contains("splitDetail(.appearance)") },
+                bad: ".navigationDestination(for: SettingsRoute.self) { routeView($0) }\nAppearanceSettingsView()",
+                message: "Two-column settings pages must go through splitDetail (leading title, no centered nav bar)"
+            ),
+            Rule(
+                file: "ios/DayDo/App/AppModel.swift",
+                check: { (try? self.functionBody(named: "openTask", in: $0))?.contains("if supportsInlineTaskDetail && mountedTab == .search {\n            searchInspectorTaskId = id") ?? false },
+                bad: "func openTask(_ id: String) { detailTaskId = id }",
+                message: "AppModel.openTask must route iPad search results to searchInspectorTaskId"
+            ),
+            Rule(
+                file: "ios/DayDo/App/AppModel.swift",
+                check: { $0.contains("var inlineSearchTaskId: String? { inlineEditable(searchInspectorTaskId) }") },
+                bad: "var inlineSearchTaskId: String? { searchInspectorTaskId }",
+                message: "inlineSearchTaskId must share the inlineEditable single-editor rule"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/PadSearchColumns.swift",
+                check: { $0.contains("if let id = model.inlineSearchTaskId {") && $0.contains("InlineDetailPane(") && !$0.contains("searchInspectorTaskId = id") },
+                bad: "if let id = model.searchInspectorTaskId { InlineDetailPane(",
+                message: "PadSearchColumns must mount the shared InlineDetailPane from model.inlineSearchTaskId and never select directly"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Search/SearchScreen.swift",
+                check: { !$0.contains("searchInspectorTaskId") && !$0.contains(".sheet(") && !$0.contains("TaskDetailContent(") },
+                bad: "Button { model.searchInspectorTaskId = t.id } label: {}",
+                message: "SearchScreen opens tasks only through TaskRow -> model.openTask, never its own editor or selection"
+            ),
+        ]
+        for rule in rules {
+            let code = try codeLines(rule.file)
+            #expect(rule.check(code), "\(rule.file): \(rule.message)")
+            #expect(!rule.check(rule.bad), "negative example passed: \(rule.message)")
+        }
+        let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
+        #expect(regular.contains("PadSearchColumns(") && regular.contains("SettingsScreen()"), "iPad shell must host PadSearchColumns and the shared SettingsScreen")
     }
 
     /// A UIUserInterfaceStyle key in the generated Info.plist pins the app to one appearance and
@@ -1643,10 +1701,12 @@ private let guards: [Guard] = [
                 "padDayCell(",
                 "phoneDayCell(",
                 "bar.leadingTimePrefix",
-                "bar.timedPrefix",
+                "style == .phone ? \"\" : bar.leadingTimePrefix",
                 "week.overflowBadges",
             ],
             forbiddenTokens: [
+                // Compact (phone) month bars show the title only; the time prefix ate the width.
+                "timedPrefix",
                 "if fillHeight",
                 "showTrailingTime",
                 "eventBarSecondaryText",
@@ -1794,7 +1854,7 @@ private let guards: [Guard] = [
             case .pad: padDayCell(d)
             case .phone: phoneDayCell(d)
             }
-            let p = style == .phone ? bar.timedPrefix : bar.leadingTimePrefix
+            let p = style == .phone ? "" : bar.leadingTimePrefix
             ForEach(week.overflowBadges, id: \\.column) { _ in }
         }
         """
@@ -1809,6 +1869,11 @@ private let guards: [Guard] = [
         #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "bar.leadingTimePrefix", with: "\"\""), spec: weekRowBodySpec).isEmpty)
         // 1e: only drops week.overflowBadges
         #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "week.overflowBadges", with: "[]"), spec: weekRowBodySpec).isEmpty)
+        // 1g: only drops the phone branch (phone bars would get "10:00 " back)
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "style == .phone ? \"\" : bar.leadingTimePrefix", with: "bar.leadingTimePrefix"), spec: weekRowBodySpec).isEmpty)
+        // 1f: only brings back a time prefix on compact (phone) bars
+        #expect(!violations(in: goodWeekRow.replacingOccurrences(of: "style == .phone ? \"\"", with: "style == .phone ? bar.timedPrefix"), spec: weekRowBodySpec).isEmpty)
+        #expect(!(try codeLines("ios/DayDo/Screens/Calendar/CalendarMonth.swift")).contains("timedPrefix"), "WeekRowBar must not carry a phone time prefix again")
 
         let goodPadDayCell = """
         private func padDayCell(_ d: LocalDay) -> some View {

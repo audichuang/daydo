@@ -89,6 +89,8 @@ final class AppModel {
         didSet {
             if tab != .search {
                 tabBehindSearch = tab
+                // The iPad search pane is rebuilt empty on return; drop its detail with it.
+                searchInspectorTaskId = nil
             }
         }
     }
@@ -130,6 +132,17 @@ final class AppModel {
     /// Task the calendar side inspector may edit inline. Nil while the same task is open in the
     /// root sheet, so no navigation path (widget, search, notification) can mount a second editor.
     var inlineCalendarTaskId: String? { inlineEditable(calendarInspectorTaskId) }
+    /// Regular-width iPad search: task open in the search tab's right-side detail pane.
+    var searchInspectorTaskId: String? {
+        didSet {
+            if oldValue != searchInspectorTaskId {
+                inlineDetailSubpageTaskId = nil
+                inlineDetailFocusedTaskId = nil
+            }
+        }
+    }
+    /// Task the iPad search pane may edit inline; nil while the same task is open in the root sheet.
+    var inlineSearchTaskId: String? { inlineEditable(searchInspectorTaskId) }
     private func inlineEditable(_ id: String?) -> String? {
         guard let id, detailTaskId != id else { return nil }
         return id
@@ -202,13 +215,17 @@ final class AppModel {
         if !supported {
             let activeTasksId = selectedTaskId
             let activeCalendarId = calendarInspectorTaskId
+            let activeSearchId = searchInspectorTaskId
             selectedTaskId = nil
             calendarInspectorTaskId = nil
+            searchInspectorTaskId = nil
             if !hasActiveRootSheet {
                 if tab == .tasks, let activeTasksId {
                     detailTaskId = activeTasksId
                 } else if tab == .calendar, let activeCalendarId {
                     detailTaskId = activeCalendarId
+                } else if tab == .search, let activeSearchId {
+                    detailTaskId = activeSearchId
                 }
             }
         }
@@ -227,12 +244,18 @@ final class AppModel {
     ///   - On Mac floating `.search` over `.tasks`, only dismiss search back to `.tasks`
     ///     when `id` matches the live `selectedTaskId`; other results keep search's sheet.
     ///   - On `.tasks`, select `id` inline (or focus it if already selected).
+    /// - On regular-width iPad `.search` (Mac search floats, so it never mounts `.search`),
+    ///   open `id` in the search tab's right-side pane.
     /// - Otherwise, present `TaskDetailSheet` via `detailTaskId`.
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
         guard !hasActiveRootSheet else { return }
         let mountedTab = mountedWorkspaceTab
         if supportsInlineTaskDetail && mountedTab == .calendar && calendarInspectorTaskId == id {
             if tab == .search { tab = .calendar }
+            return
+        }
+        if supportsInlineTaskDetail && mountedTab == .search {
+            searchInspectorTaskId = id
             return
         }
         if supportsInlineTaskDetail && mountedTab == .tasks {
@@ -440,6 +463,9 @@ final class AppModel {
             }
             if calendarInspectorTaskId == id {
                 calendarInspectorTaskId = nil
+            }
+            if searchInspectorTaskId == id {
+                searchInspectorTaskId = nil
             }
         }
         return deleted
@@ -1239,6 +1265,7 @@ final class AppModel {
         selectedTaskRow = nil
         selectedTaskId = nil
         calendarInspectorTaskId = nil
+        searchInspectorTaskId = nil
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetDeepLink = nil

@@ -77,7 +77,7 @@ struct AppearanceSettingsView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .navigationTitle("外觀")
+        .navigationTitle(SettingsRoute.appearance.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 

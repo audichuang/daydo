@@ -36,6 +36,19 @@ public enum TaskGrouping {
         return s.lastDay < today
     }
 
+    /// Overdue among `tasks`, oldest last day first (the 已逾期 order everywhere).
+    private static func overdueOldestFirst(_ tasks: [TodoTask], today: LocalDay) -> [TodoTask] {
+        tasks.filter { isOverdue($0, today: today) }.sorted { ($0.schedule!.lastDay, $0.sortKey) < ($1.schedule!.lastDay, $1.sortKey) }
+    }
+
+    /// What iPad search lists before anything is typed: overdue tasks, then the other
+    /// active tasks most recently modified.
+    public static func searchSuggestions(_ tasks: [TodoTask], today: LocalDay, recentLimit: Int = 10) -> (overdue: [TodoTask], recent: [TodoTask]) {
+        let active = tasks.filter { !$0.isCompleted }
+        let recent = active.filter { !isOverdue($0, today: today) }.sorted { $0.updatedAt > $1.updatedAt }
+        return (overdueOldestFirst(active, today: today), Array(recent.prefix(recentLimit)))
+    }
+
     /// Sections for a list screen. `smart(.today)` mirrors design 1b:
     /// 已逾期 / 今天 / 明天 / 已完成 (completed today).
     public static func sections(for scope: TaskScope, tasks: [TodoTask], completed: [TodoTask], today: LocalDay) -> [TaskSection] {
@@ -44,7 +57,7 @@ public enum TaskGrouping {
         func on(_ day: LocalDay) -> [TodoTask] {
             sortForDay(active.filter { t in t.schedule.map { $0.occurs(on: day) && !isOverdue(t, today: today) } ?? false })
         }
-        let overdue = active.filter { isOverdue($0, today: today) }.sorted { ($0.schedule!.lastDay, $0.sortKey) < ($1.schedule!.lastDay, $1.sortKey) }
+        let overdue = overdueOldestFirst(active, today: today)
         var out: [TaskSection] = []
         func add(_ kind: TaskSection.Kind, _ title: String, _ list: [TodoTask]) {
             if !list.isEmpty { out.append(TaskSection(kind: kind, title: title, tasks: list)) }
