@@ -87,10 +87,8 @@ struct PadIconRail: View {
     ) -> some View {
         let on = model.tab == tab
         return Button {
+            // Entering search does not focus the field: the software keyboard would cover the suggestions.
             model.tab = tab
-            if tab == .search {
-                model.searchFocusTrigger += 1
-            }
         } label: {
             Image(systemName: on ? (selectedIcon ?? icon) : icon)
                 .font(.system(size: 22, weight: on ? .semibold : .regular))

@@ -311,9 +311,12 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         var done = task("done", .allDay(today.adding(days: -2)))
         done.status = 2
         done.updatedAt = 99
-        let s = TaskGrouping.searchSuggestions([newer, stale, done, touched, old], today: today, recentLimit: 1)
+        let s = TaskGrouping.searchSuggestions([newer, stale, done, touched, old], today: today, recentLimit: 2)
+        // A completed task is never overdue, but counts as recently modified when passed in (「全部」).
         #expect(s.overdue.map(\.id) == ["old", "newer"])
-        #expect(s.recent.map(\.id) == ["touched"])
+        #expect(s.recent.map(\.id) == ["done", "touched"])
+        let activeOnly = TaskGrouping.searchSuggestions([newer, stale, touched, old], today: today, recentLimit: 2)
+        #expect(activeOnly.recent.map(\.id) == ["touched", "stale"])
     }
 
     @Test func sectionKindParsingCoversAllGroupingIdsAndUnknown() throws {

@@ -288,15 +288,16 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertNil(model.detailTaskId)
 
         model.tab = .search
-        // On iPad Search, PadTaskColumns is unmounted so tapping A opens a single sheet over Search.
+        // On iPad Search, PadTaskColumns is unmounted so A opens in Search's own pane (one mounted editor).
         model.openTask("task-A")
         XCTAssertEqual(model.tab, .search)
-        XCTAssertEqual(model.detailTaskId, "task-A")
+        XCTAssertNil(model.detailTaskId)
+        XCTAssertEqual(model.searchInspectorTaskId, "task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")
 
-        // Dismissing the Search sheet, returning to Tasks at narrow-regular width, and opening A keeps one editor.
-        model.detailTaskId = nil
+        // Returning to Tasks at narrow-regular width clears Search's pane; opening A keeps one editor.
         model.tab = .tasks
+        XCTAssertNil(model.searchInspectorTaskId)
         model.openTask("task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")
         XCTAssertNil(model.detailTaskId)
@@ -330,6 +331,23 @@ final class KanbanDropTests: XCTestCase {
         model.openTask("task-B")
         XCTAssertEqual(model.detailTaskId, "task-A")
         XCTAssertNil(model.selectedTaskId)
+
+        // 3b. Narrowing to compact while editing in Search's pane hands off to one sheet; widening
+        // again does not bring back a second (inline) editor.
+        model.detailTaskId = nil
+        model.tab = .search
+        model.openTask("task-B")
+        XCTAssertEqual(model.searchInspectorTaskId, "task-B")
+        model.setInlineTaskDetailSupported(false)
+        XCTAssertNil(model.searchInspectorTaskId)
+        XCTAssertEqual(model.detailTaskId, "task-B")
+        model.setInlineTaskDetailSupported(true)
+        XCTAssertNil(model.searchInspectorTaskId)
+        XCTAssertNil(model.inlineSearchTaskId)
+        XCTAssertEqual(model.detailTaskId, "task-B")
+        model.openTask("task-B")
+        XCTAssertNil(model.searchInspectorTaskId, "openTask behind the open sheet must not mount an inline editor")
+        model.tab = .tasks
 
         // 4. Narrowing to compact while actively editing on Tasks hands off to a single sheet editor.
         model.detailTaskId = nil

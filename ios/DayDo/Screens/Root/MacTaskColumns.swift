@@ -33,7 +33,7 @@ struct MacTaskColumns: View {
                     Group {
                         if let taskId = model.inlineTaskId {
                             TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: !showsPlaceholder) {
-                                model.selectedTaskId = nil
+                                model.closeInlineDetail(\.selectedTaskId, showing: taskId)
                             }
                             .id(taskId)
                         } else {

@@ -542,8 +542,9 @@ private let guards: [Guard] = [
         #expect(widthFormulaCount == 1, "PadInlineDetailLayout.canShowSideBySide must hold the single width formula")
         let canShowCalls = padColumns.components(separatedBy: "canShowInlineDetail(").count - 1
         #expect(canShowCalls >= 2, "Expected canShowInlineDetail definition + call inside PadTasksLayout.resolve")
-        let clearSelectionCount = padColumns.components(separatedBy: "model.selectedTaskId = nil").count - 1
+        let clearSelectionCount = padColumns.components(separatedBy: "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)").count - 1
         #expect(clearSelectionCount == 1, "PadTaskColumns may only clear selectedTaskId from the explicit close button, never on width changes")
+        #expect(!padColumns.contains("model.selectedTaskId = nil"), "PadTaskColumns clears selection only through closeInlineDetail (explicit close button)")
 
         let iosFiles = swiftFiles(in: ["ios/DayDo"])
         var setSupportFiles: [String] = []
@@ -614,6 +615,23 @@ private let guards: [Guard] = [
             var bad: String
             var message: String
         }
+        // Inline panes close only while still showing their task, so an async delete of A that
+        // finishes after B was opened cannot close B.
+        for (file, call) in [
+            ("ios/DayDo/Screens/Root/PadTaskColumns.swift", "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)"),
+            ("ios/DayDo/Screens/Root/MacTaskColumns.swift", "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)"),
+            ("ios/DayDo/Screens/Root/PadSearchColumns.swift", "model.closeInlineDetail(\\.searchInspectorTaskId, showing: id)"),
+            ("ios/DayDo/Screens/Calendar/CalendarScreen.swift", "model.closeInlineDetail(\\.calendarInspectorTaskId, showing: id)"),
+        ] {
+            let code = try codeLines(file)
+            #expect(code.contains(call), "\(file): inline detail close must go through \(call)")
+        }
+        let model = try codeLines("ios/DayDo/App/AppModel.swift")
+        let closeBody = try functionBody(named: "closeInlineDetail", in: model)
+        let closeRule: (String) -> Bool = { $0.contains("if self[keyPath: pane] == id") }
+        #expect(closeRule(closeBody), "closeInlineDetail must check the pane still shows the closing task")
+        #expect(!closeRule("func closeInlineDetail(_ pane: ReferenceWritableKeyPath<AppModel, String?>, showing id: String) { self[keyPath: pane] = nil }"))
+
         let rules = [
             Rule(
                 file: "ios/DayDo/Screens/Settings/SettingsScreen.swift",

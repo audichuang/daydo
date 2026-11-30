@@ -697,12 +697,26 @@ final class DayDoIPadTests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
         launchDemo(orientation: .landscapeLeft)
 
+        // Complete a task first so it is the most recently modified one.
+        let groceries = app.buttons["完成：去全聯買菜"]
+        XCTAssertTrue(groceries.waitForExistence(timeout: 5), app.debugDescription)
+        groceries.tap()
+
         app.buttons["rail.search"].tap()
         let searchField = app.textFields["搜尋任務、描述、標籤、子任務"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 3), app.debugDescription)
-        // Before typing, the page lists recently modified tasks instead of staying blank.
+        // Before typing, the page lists recently modified tasks instead of staying blank, and the
+        // field waits for a tap so the software keyboard does not cover them.
         XCTAssertTrue(app.staticTexts["最近修改"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Entering iPad search must not raise the keyboard")
+        // 「全部」 includes the just-completed task; 「只看未完成」 leaves it out.
+        let completedSuggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS '去全聯買菜'")).firstMatch
+        XCTAssertTrue(completedSuggestion.waitForExistence(timeout: 3), app.debugDescription)
         shot("ipad-landscape-search-empty")
+        app.buttons["只看未完成"].tap()
+        XCTAssertTrue(completedSuggestion.waitForNonExistence(timeout: 3), "只看未完成 must drop completed tasks from 最近修改")
+        app.buttons["全部"].tap()
+        XCTAssertTrue(completedSuggestion.waitForExistence(timeout: 3))
 
         searchField.tap()
         searchField.typeText("簡報")
@@ -715,6 +729,8 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertEqual(titleFields.count, 1)
         XCTAssertTrue(searchField.exists, "Results stay on the left while the detail is open")
         XCTAssertTrue(result.isHittable, "Results stay tappable beside the detail")
+        let selectedRow = app.descendants(matching: .any).matching(NSPredicate(format: "selected == true AND label CONTAINS '準備週一產品會議簡報'")).firstMatch
+        XCTAssertTrue(selectedRow.waitForExistence(timeout: 3), "The row open in the pane is highlighted as selected: \(app.debugDescription)")
         shot("ipad-landscape-search-detail")
 
         app.buttons["taskDetailClose"].tap()

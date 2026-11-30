@@ -26,7 +26,9 @@ struct SearchScreen: View {
     /// iPhone and the Mac panel keep the plain prompt.
     private var showsSuggestions: Bool { isRegular && !Platform.isMac }
 
-    private var suggestionsKey: Int? { showsSuggestions && isActive ? model.revision : nil }
+    private var suggestionsKey: SuggestionsKey? {
+        showsSuggestions && isActive ? SuggestionsKey(activeOnly: activeOnly, revision: model.revision) : nil
+    }
 
     private var activeSearchKey: SearchKey? {
         isActive ? SearchKey(text: text, activeOnly: activeOnly, revision: model.revision) : nil
@@ -70,7 +72,7 @@ struct SearchScreen: View {
                     let firstId = results.first?.id
                     LazyVStack(spacing: 0) {
                         ForEach(results) { t in
-                            TaskRow(task: t, separator: t.id != firstId, sectionKind: .other("search"))
+                            TaskRow(task: t, separator: t.id != firstId, sectionKind: .other("search"), selectsInline: showsSuggestions)
                                 .transition(Motion.rowTransition(reduceMotion))
                         }
                     }
@@ -132,9 +134,10 @@ struct SearchScreen: View {
             }
         }
         .task(id: suggestionsKey) {
-            guard suggestionsKey != nil else { return }
+            guard let key = suggestionsKey else { return }
             do {
-                let all = try await model.api.listTasks(TaskQuery())
+                // 「全部」 lets completed tasks into 最近修改; 「只看未完成」 keeps them out.
+                let all = try await model.api.listTasks(TaskQuery(includeCompleted: !key.activeOnly))
                 guard !Task.isCancelled else { return }
                 suggestions = TaskGrouping.searchSuggestions(all, today: model.today)
             } catch is CancellationError {
@@ -143,7 +146,8 @@ struct SearchScreen: View {
                 if !Task.isCancelled { model.errorMessage = error.localizedDescription }
             }
         }
-        .onAppear { if isActive && text.isEmpty { focused = true } }
+        // iPad waits for a tap: the software keyboard would cover the suggestions.
+        .onAppear { if isActive && text.isEmpty && !showsSuggestions { focused = true } }
         .onChange(of: isActive) { _, active in
             if active {
                 if !text.isEmpty { text = "" }
@@ -171,7 +175,7 @@ extension SearchScreen {
                 SectionHeader(title: title)
                 LazyVStack(spacing: 0) {
                     ForEach(tasks) { t in
-                        TaskRow(task: t, separator: t.id != tasks.first?.id, sectionKind: kind)
+                        TaskRow(task: t, separator: t.id != tasks.first?.id, sectionKind: kind, selectsInline: showsSuggestions)
                     }
                 }
                 .card()
@@ -184,3 +188,4 @@ extension SearchScreen {
 }
 
 struct SearchKey: Hashable { var text: String; var activeOnly: Bool; var revision: Int }
+struct SuggestionsKey: Hashable { var activeOnly: Bool; var revision: Int }

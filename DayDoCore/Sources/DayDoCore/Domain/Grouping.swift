@@ -41,12 +41,11 @@ public enum TaskGrouping {
         tasks.filter { isOverdue($0, today: today) }.sorted { ($0.schedule!.lastDay, $0.sortKey) < ($1.schedule!.lastDay, $1.sortKey) }
     }
 
-    /// What iPad search lists before anything is typed: overdue tasks, then the other
-    /// active tasks most recently modified.
+    /// What iPad search lists before anything is typed: overdue tasks, then the other tasks
+    /// most recently modified (completed ones included when the caller passed them in).
     public static func searchSuggestions(_ tasks: [TodoTask], today: LocalDay, recentLimit: Int = 10) -> (overdue: [TodoTask], recent: [TodoTask]) {
-        let active = tasks.filter { !$0.isCompleted }
-        let recent = active.filter { !isOverdue($0, today: today) }.sorted { $0.updatedAt > $1.updatedAt }
-        return (overdueOldestFirst(active, today: today), Array(recent.prefix(recentLimit)))
+        let recent = tasks.filter { !isOverdue($0, today: today) }.sorted { $0.updatedAt > $1.updatedAt }
+        return (overdueOldestFirst(tasks, today: today), Array(recent.prefix(recentLimit)))
     }
 
     /// Sections for a list screen. `smart(.today)` mirrors design 1b:

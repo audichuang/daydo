@@ -307,12 +307,27 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.detailTaskId)
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
-        // On Search on iPad, neither PadTaskColumns nor CalendarScreen is mounted, so opening a task
-        // presents a single sheet without yanking back to Tasks or Calendar.
+        // On Search on iPad, neither PadTaskColumns nor CalendarScreen is mounted: the task opens in
+        // the search tab's own right-side pane, without a sheet or a yank back to Tasks or Calendar.
         model.tab = .search
         model.openTask("task-2")
         XCTAssertEqual(model.tab, .search)
-        XCTAssertEqual(model.detailTaskId, "task-2")
+        XCTAssertNil(model.detailTaskId)
+        XCTAssertEqual(model.searchInspectorTaskId, "task-2")
+        XCTAssertEqual(model.inlineSearchTaskId, "task-2")
+        XCTAssertEqual(model.calendarInspectorTaskId, "task-2")
+        XCTAssertEqual(model.selectedTaskId, "task-1")
+
+        // An async delete of task-1 finishing after task-2 was opened must not close task-2's pane.
+        model.closeInlineDetail(\.searchInspectorTaskId, showing: "task-1")
+        XCTAssertEqual(model.searchInspectorTaskId, "task-2")
+        model.closeInlineDetail(\.searchInspectorTaskId, showing: "task-2")
+        XCTAssertNil(model.searchInspectorTaskId)
+        model.openTask("task-2")
+
+        // Leaving Search drops its pane (the search tab is rebuilt empty on return).
+        model.tab = .calendar
+        XCTAssertNil(model.searchInspectorTaskId)
 
         // Leaving regular width clears stale selections; on Calendar it hands off the active inspector to a sheet.
         model.detailTaskId = nil

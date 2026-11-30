@@ -28,7 +28,7 @@ struct PadSearchColumns: View {
                 if let id = model.inlineSearchTaskId {
                     InlineDetailPane(taskId: id, presentation: layout.presentation, width: layout.detailWidth) {
                         withAnimation(Motion.layout(reduceMotion)) {
-                            model.searchInspectorTaskId = nil
+                            model.closeInlineDetail(\.searchInspectorTaskId, showing: id)
                         }
                     }
                 }

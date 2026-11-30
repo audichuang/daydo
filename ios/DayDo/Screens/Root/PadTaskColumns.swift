@@ -252,7 +252,7 @@ struct PadTaskColumns: View {
                 if let taskId = model.inlineTaskId {
                     InlineDetailPane(taskId: taskId, presentation: layout.detailPresentation, width: layout.detailWidth) {
                         withAnimation(Motion.layout(reduceMotion)) {
-                            model.selectedTaskId = nil
+                            model.closeInlineDetail(\.selectedTaskId, showing: taskId)
                         }
                     }
                     .allowsHitTesting(!layout.showOverlaySidebar)

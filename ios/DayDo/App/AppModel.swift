@@ -281,6 +281,12 @@ final class AppModel {
         detailTaskId = id
     }
 
+    /// Closes an inline detail pane only while it still shows `id`: an async delete of A that
+    /// finishes after B was opened in the same pane must not close B.
+    func closeInlineDetail(_ pane: ReferenceWritableKeyPath<AppModel, String?>, showing id: String) {
+        if self[keyPath: pane] == id { self[keyPath: pane] = nil }
+    }
+
     /// Opens a task tapped inside `CalendarScreen`: Mac and regular-width iPad open it in the
     /// right-side calendar inspector (`calendarInspectorTaskId`), while compact width opens a sheet.
     func openCalendarTask(_ id: String) {

@@ -232,7 +232,7 @@ struct CalendarScreen: View {
                 // inline pane so the calendar stays visible, using AppModel's single-editor guard.
                 InlineDetailPane(taskId: id, presentation: inspector.presentation, width: inspector.detailWidth) {
                     withAnimation(Motion.layout(reduceMotion)) {
-                        model.calendarInspectorTaskId = nil
+                        model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
                     }
                 }
             }

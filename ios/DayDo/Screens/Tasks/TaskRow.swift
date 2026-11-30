@@ -19,6 +19,7 @@ struct TaskRow: View {
 
     private var isSelected: Bool {
         guard selectsInline && model.supportsInlineTaskDetail else { return false }
+        if model.mountedWorkspaceTab == .search { return model.searchInspectorTaskId == task.id }
         if let sectionId, let selectedRow = model.selectedTaskRow {
             return selectedRow == TaskRowSelection(sectionId: sectionId, taskId: task.id)
         }
