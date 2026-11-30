@@ -47,7 +47,7 @@ Mac: drive with lcu (load the `lcu-desktop` skill for general technique). DayDo 
 - Keys: `pressKey('Escape')`, `pressKey('cmd+f')`. Lowercase `escape`/`end`/`right` are rejected.
 - Text focus: clicking a field by AX index does not give it real first-responder focus; click its coordinates, then `typeText`. `typeText` bypasses the input method, so Zhuyin composition cannot be driven.
 - Task rows: clicking a row by AX index can hit the completion checkbox and complete the task. Click the title text by coordinates.
-- Drag: lcu drag does not fire in Catalyst. Use `swift ios/scripts/mac-drag.swift <x1> <y1> <x2> <y2>` (screen points).
+- Drag: lcu drag does not fire in Catalyst. Use `swift ios/scripts/mac-drag.swift <x1> <y1> <x2> <y2>` (screen points). `launch` and `size` put the window at (0,30) and `mac.sh shot` is 2x, so a point at (px, py) in a shot is screen (px/2, 30 + py/2).
 - Resize mid-run: `$S/mac.sh size 900x640`.
 
 iPhone/iPad: drive through XCUITest. Set `TEST_RUNNER_DAYDO_SHOTS=<dir>` and the `shot()` helper in `DayDoUITests` writes screenshots there. List views are `LazyVStack`: scroll an off-screen row into view before querying it.
