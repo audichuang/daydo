@@ -11,11 +11,14 @@ struct PadSearchColumns: View {
         let hasDetail = model.inlineSearchTaskId != nil
         ZStack {
             NavigationStack(path: $path) {
-                SearchScreen()
+                SearchScreen(isObscured: hasDetail)
+                    .enclosingNavigationAccessibilityHidden(hasDetail)
+                    .accessibilityElement(children: hasDetail ? .ignore : .contain)
                     .accessibilityHidden(hasDetail)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(!hasDetail)
+            .accessibilityElement(children: hasDetail ? .ignore : .contain)
             .accessibilityHidden(hasDetail)
 
             PadDetailPanel(taskId: model.inlineSearchTaskId) { id in

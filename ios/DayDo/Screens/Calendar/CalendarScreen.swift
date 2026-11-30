@@ -139,9 +139,7 @@ struct CalendarScreen: View {
 
     private var regularBody: some View {
         let padHasDetail = !Platform.isMac && model.inlineCalendarTaskId != nil
-        return ZStack {
-            Palette.background.ignoresSafeArea()
-            HStack(spacing: 0) {
+        let workspace = HStack(spacing: 0) {
                 if Platform.isMac && macSidebarVisible {
                     CalendarMacSidebar(
                         shownMonth: shownMonth,
@@ -214,8 +212,24 @@ struct CalendarScreen: View {
                     .frame(maxHeight: .infinity)
                 }
             }
-            .allowsHitTesting(!padHasDetail)
-            .accessibilityHidden(padHasDetail)
+        return ZStack {
+            Palette.background.ignoresSafeArea()
+            if Platform.isMac {
+                workspace
+            } else {
+                NavigationStack {
+                    workspace
+                        .background(Palette.background.ignoresSafeArea())
+                        .toolbar(.hidden, for: .navigationBar)
+                        .enclosingNavigationAccessibilityHidden(padHasDetail)
+                        .accessibilityElement(children: padHasDetail ? .ignore : .contain)
+                        .accessibilityHidden(padHasDetail)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(!padHasDetail)
+                .accessibilityElement(children: padHasDetail ? .ignore : .contain)
+                .accessibilityHidden(padHasDetail)
+            }
 
             if !Platform.isMac {
                 // iPad calendar: shared right slide-in detail panel; the calendar stays full width.

@@ -25,6 +25,8 @@ struct PadTaskColumns: View {
         ZStack(alignment: .leading) {
             NavigationStack {
                 TaskListScreen(scope: model.scope)
+                    .enclosingNavigationAccessibilityHidden(hasOverlay)
+                    .accessibilityElement(children: hasOverlay ? .ignore : .contain)
                     .accessibilityHidden(hasOverlay)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,6 +34,7 @@ struct PadTaskColumns: View {
                 toggleSidebar()
             })
             .allowsHitTesting(!hasOverlay)
+            .accessibilityElement(children: hasOverlay ? .ignore : .contain)
             .accessibilityHidden(hasOverlay)
 
             PadSidebarPanel(isOpen: sidebarOpen, onClose: closeSidebar)
@@ -118,7 +121,10 @@ private struct PadSidebarPanel: View {
                         }
                         .shadow(color: Palette.navShadow, radius: 20, x: 4, y: 0)
                         .offset(x: dragX)
-                        .gesture(leftSwipeGesture(sidebarWidth: sidebarWidth))
+                        .simultaneousGesture(
+                            leftSwipeGesture(sidebarWidth: sidebarWidth),
+                            isEnabled: !rowDragging
+                        )
                         .transition(reduceMotion ? .opacity : .move(edge: .leading))
                         .zIndex(2)
                 }
@@ -145,7 +151,7 @@ private struct PadSidebarPanel: View {
     }
 
     private func leftSwipeGesture(sidebarWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
             .updating($isDragging) { _, state, _ in
                 state = true
             }

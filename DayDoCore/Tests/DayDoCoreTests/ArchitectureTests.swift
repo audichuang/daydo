@@ -457,6 +457,19 @@ private let guards: [Guard] = [
         allow: [],
         bad: [##"Color(hex: "#F7B500")"##]
     ),
+    Guard(
+        name: "DragGesture in screens specifies an explicit stable coordinateSpace (default .local fights .offset on slide-in panels)",
+        directories: ["ios/DayDo/Screens"],
+        pattern: #"\bDragGesture\s*\((?![^)]*coordinateSpace:)[^)]*\)"#,
+        allow: [
+            // Existing iPhone drawer overlay; do not add new local-space drag gestures.
+            "ios/DayDo/Screens/Drawer/DrawerView.swift",
+        ],
+        bad: [
+            "DragGesture(minimumDistance: 24)",
+            "DragGesture()",
+        ]
+    ),
 ]
 
 @Suite struct ArchitectureTests {
@@ -549,13 +562,17 @@ private let guards: [Guard] = [
                         && !$0.contains("reservedTrailingWidth")
                         && !$0.contains("showDockedSidebar")
                         && $0.contains("@State private var sidebarOpen = false")
+                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
+                        && $0.contains(".enclosingNavigationAccessibilityHidden(hasOverlay)")
+                        && $0.contains(".accessibilityElement(children: hasOverlay ? .ignore : .contain)")
                 },
                 bad: """
                 @State private var sidebarOpen = true
                 NavigationStack { TaskListScreen(scope: model.scope) }.padding(.trailing, 420)
                 PadDetailPanel(taskId: model.selectedTaskId) { _ in }
+                DragGesture(minimumDistance: 24)
                 """,
-                message: "PadTaskColumns must overlay PadDetailPanel from model.inlineTaskId without reserving list width and keep sidebar hidden by default"
+                message: "PadTaskColumns must overlay PadDetailPanel from model.inlineTaskId without reserving list width, keep sidebar hidden by default, use global drag coordinates, and isolate background accessibility"
             ),
             Rule(
                 file: "ios/DayDo/Screens/Root/PadTaskColumns.swift",
@@ -571,12 +588,36 @@ private let guards: [Guard] = [
                 check: {
                     $0.contains("struct PadDetailPanel")
                         && $0.contains("PadPanelLayout.detailWidth(for:")
+                        && $0.contains("PadPanelLayout.allowsDetailSwipeDismiss(")
+                        && $0.contains("focusedTaskId: model.inlineDetailFocusedTaskId")
+                        && $0.contains("subpageTaskId: model.inlineDetailSubpageTaskId")
+                        && $0.contains("isEnabled: swipeDismissEnabled")
+                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
                         && $0.contains("Motion.drawer(reduceMotion)")
                         && $0.contains("reduceMotion ? .opacity : .move(edge: .trailing)")
                         && !$0.contains("Platform.isMac")
                 },
-                bad: "struct PadDetailPanel { var body: some View { if Platform.isMac { EmptyView() } } }",
-                message: "PadDetailPanel must use PadPanelLayout.detailWidth, Motion.drawer with reduceMotion fallback, and stay iPad-only"
+                bad: """
+                struct PadDetailPanel {
+                    var body: some View {
+                        EmptyView().gesture(DragGesture(minimumDistance: 24))
+                    }
+                }
+                """,
+                message: "PadDetailPanel must disable swipe-dismiss before recognition during text focus/subpages, use global drag coordinates, flush active text saves on dismiss, and stay iPad-only"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+                check: {
+                    $0.contains(".enclosingNavigationAccessibilityHidden(padHasDetail)")
+                        && $0.contains(".accessibilityElement(children: padHasDetail ? .ignore : .contain)")
+                        && $0.contains(".accessibilityHidden(padHasDetail)")
+                },
+                bad: """
+                .allowsHitTesting(!padHasDetail)
+                .accessibilityHidden(padHasDetail)
+                """,
+                message: "CalendarScreen regularBody must isolate background descendants (including CalendarDateGrid cells) with enclosingNavigationAccessibilityHidden + accessibilityElement(children: .ignore) when PadDetailPanel is open"
             ),
             Rule(
                 file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
@@ -716,18 +757,28 @@ private let guards: [Guard] = [
                 file: "ios/DayDo/Screens/Root/PadSearchColumns.swift",
                 check: {
                     $0.contains("PadDetailPanel(taskId: model.inlineSearchTaskId)")
+                        && $0.contains("SearchScreen(isObscured: hasDetail)")
+                        && $0.contains(".enclosingNavigationAccessibilityHidden(hasDetail)")
+                        && $0.contains(".accessibilityElement(children: hasDetail ? .ignore : .contain)")
                         && !$0.contains("PadDetailPanel(taskId: model.searchInspectorTaskId)")
                         && !$0.contains(".padding(.trailing")
                         && !$0.contains("searchInspectorTaskId = id")
                 },
-                bad: "PadDetailPanel(taskId: model.searchInspectorTaskId) { _ in }",
-                message: "PadSearchColumns must overlay the shared PadDetailPanel from model.inlineSearchTaskId without reserving width and never select directly"
+                bad: "SearchScreen()\n.accessibilityHidden(hasDetail)\nPadDetailPanel(taskId: model.inlineSearchTaskId) { _ in }",
+                message: "PadSearchColumns must overlay PadDetailPanel from model.inlineSearchTaskId, pass isObscured to drop search focus, and isolate background accessibility"
             ),
             Rule(
                 file: "ios/DayDo/Screens/Search/SearchScreen.swift",
-                check: { !$0.contains("searchInspectorTaskId") && !$0.contains(".sheet(") && !$0.contains("TaskDetailContent(") },
-                bad: "Button { model.searchInspectorTaskId = t.id } label: {}",
-                message: "SearchScreen opens tasks only through TaskRow -> model.openTask, never its own editor or selection"
+                check: {
+                    !$0.contains("searchInspectorTaskId")
+                        && !$0.contains(".sheet(")
+                        && !$0.contains("TaskDetailContent(")
+                        && $0.contains("var isObscured: Bool = false")
+                        && $0.contains(".accessibilityHidden(!isActive || isObscured)")
+                        && $0.contains(".onChange(of: isObscured)")
+                },
+                bad: "TextField(\"搜尋\", text: $text).accessibilityHidden(!isActive)",
+                message: "SearchScreen opens tasks only through TaskRow -> model.openTask, drops focus without clearing results when isObscured, and hides its TextField from accessibility while obscured"
             ),
         ]
         for rule in rules {

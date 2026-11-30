@@ -204,6 +204,14 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: -60, predictedEndTranslationX: -90, panelWidth: 280))
         XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -110, predictedEndTranslationX: -120, panelWidth: 280))
         XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -30, predictedEndTranslationX: -160, panelWidth: 280))
+
+        // Right-swipe dismiss must be disabled before recognition starts while text is focused
+        // or a date/time subpage is active for the same task.
+        XCTAssertTrue(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: nil, subpageTaskId: nil))
+        XCTAssertFalse(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: "t1", subpageTaskId: nil))
+        XCTAssertFalse(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: nil, subpageTaskId: "t1"))
+        XCTAssertFalse(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: "t1", subpageTaskId: "t1"))
+        XCTAssertTrue(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: "t2", subpageTaskId: "t2"))
     }
 
     @MainActor

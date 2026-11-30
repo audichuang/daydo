@@ -7,6 +7,7 @@ struct SearchScreen: View {
     @Environment(\.isRegularWindow) private var isRegular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var isActive: Bool = true
+    var isObscured: Bool = false
     @State private var text = ""
     @State private var activeOnly = false
     @State private var query = ResidentQuery<SearchKey, [TodoTask]>(
@@ -43,12 +44,24 @@ struct SearchScreen: View {
                 HStack(spacing: 10) {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Palette.textSecondary)
-                        TextField("搜尋任務、描述、標籤、子任務", text: $text)
-                            .txt(15).foregroundStyle(Palette.text)
-                            .focused($focused)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .accessibilityHidden(!isActive)
+                        if isObscured {
+                            // Swap out UITextField while obscured by a scrim: UIKit text fields can stay
+                            // exposed to VoiceOver and keyboard input behind a SwiftUI overlay even with
+                            // accessibilityHidden(true), while `@State text` and results stay intact.
+                            Text(text.isEmpty ? "搜尋任務、描述、標籤、子任務" : text)
+                                .txt(15)
+                                .foregroundStyle(text.isEmpty ? Palette.textTertiary : Palette.text)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityHidden(true)
+                        } else {
+                            TextField("搜尋任務、描述、標籤、子任務", text: $text)
+                                .txt(15).foregroundStyle(Palette.text)
+                                .focused($focused)
+                                .submitLabel(.search)
+                                .autocorrectionDisabled()
+                                .accessibilityHidden(!isActive || isObscured)
+                        }
                         if !text.isEmpty {
                             Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.textTertiary) }
                                 .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel("清除搜尋")
@@ -111,6 +124,8 @@ struct SearchScreen: View {
                 .scrollDismissesKeyboard(.immediately)
             }
             .frame(maxWidth: isRegular ? 760 : .infinity)
+            .accessibilityElement(children: isObscured ? .ignore : .contain)
+            .accessibilityHidden(isObscured)
         }
         .navigationTitle("搜尋")
         .navigationBarTitleDisplayMode(.inline)
@@ -147,7 +162,17 @@ struct SearchScreen: View {
             }
         }
         // iPad waits for a tap: the software keyboard would cover the suggestions.
-        .onAppear { if isActive && text.isEmpty && !showsSuggestions { focused = true } }
+        .onAppear { if isActive && !isObscured && text.isEmpty && !showsSuggestions { focused = true } }
+        .onChange(of: isObscured) { _, obscured in
+            if obscured && focused {
+                focused = false
+            }
+        }
+        .onChange(of: focused) { _, isFocused in
+            if isFocused && isObscured {
+                focused = false
+            }
+        }
         .onChange(of: isActive) { _, active in
             if active {
                 if !text.isEmpty { text = "" }
@@ -158,12 +183,16 @@ struct SearchScreen: View {
                 if scrollPosition.isPositionedByUser || scrollPosition.edge != .top {
                     scrollPosition.scrollTo(edge: .top)
                 }
-                if !focused { focused = true }
+                if !isObscured && !focused { focused = true }
             } else if focused {
                 focused = false
             }
         }
-        .onChange(of: model.searchFocusTrigger) { _, _ in focused = true }
+        .onChange(of: model.searchFocusTrigger) { _, _ in
+            if isActive && !isObscured {
+                focused = true
+            }
+        }
     }
 }
 

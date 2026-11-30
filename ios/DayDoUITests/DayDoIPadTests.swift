@@ -1203,6 +1203,205 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(alignedAgendaHeading.waitForExistence(timeout: 3), "Agenda heading should match aligned day 1, not previous year's day")
     }
 
+    @MainActor
+    func testIPadPanelSwipeCoordinateSpaceAndDisabledWhileEditingOrOnSubpages() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        let window = app.windows.firstMatch
+        let windowFrame = window.frame
+        let gentleVelocity = XCUIGestureVelocity(80)
+
+        // 1. Left slide-in sidebar (280pt): a slow 50pt left drag held at rest (< 35% = 98pt)
+        //    stays open; a slow 155pt left drag held at rest (> 35% = 98pt, zero flick velocity)
+        //    dismisses cleanly in global coordinates.
+        openSidebar()
+        let inboxRow = sidebarSmartButton("inbox")
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 3), app.debugDescription)
+        let listsHeader = app.staticTexts["清單"].firstMatch
+        XCTAssertTrue(listsHeader.waitForExistence(timeout: 3), app.debugDescription)
+        let sidebarMidY = listsHeader.frame.midY
+        let sidebarStartX = inboxRow.frame.midX + 40
+
+        let sidebarShortStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: sidebarStartX, dy: sidebarMidY))
+        let sidebarShortEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: sidebarStartX - 50, dy: sidebarMidY))
+        sidebarShortStart.press(forDuration: 0.05, thenDragTo: sidebarShortEnd, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 2), "Short slow drag (< 35%) should snap sidebar back open")
+
+        let sidebarDismissEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: sidebarStartX - 155, dy: sidebarMidY))
+        sidebarShortStart.press(forDuration: 0.05, thenDragTo: sidebarDismissEnd, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3), "Slow drag past 35% of 280pt sidebar must dismiss cleanly")
+
+        // 2. Right slide-in detail (420pt in landscape): slow 80pt right drag held at rest
+        //    (< 35% = 147pt) stays open; slow 210pt right drag held at rest (> 35% = 147pt)
+        //    dismisses cleanly in global coordinates.
+        let taskRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 4), app.debugDescription)
+        taskRow.tap()
+
+        let titleField = app.descendants(matching: .any)["taskTitleField"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        let panelStartX = titleField.frame.minX + 24
+        let panelMidY = windowFrame.height * 0.55
+
+        let detailShortStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: panelStartX, dy: panelMidY))
+        let detailShortEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: panelStartX + 80, dy: panelMidY))
+        detailShortStart.press(forDuration: 0.05, thenDragTo: detailShortEnd, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(titleField.exists, "Short slow drag (< 35% of 420pt) should keep detail panel open")
+
+        let detailDismissEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: panelStartX + 210, dy: panelMidY))
+        detailShortStart.press(forDuration: 0.05, thenDragTo: detailDismissEnd, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Slow drag past 35% of 420pt detail panel must dismiss cleanly")
+
+        // 3. While editing text (focused field), right-swipe dismiss is disabled before recognition.
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3), app.debugDescription)
+        taskRow.tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        titleField.tap()
+        let textDragStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: titleField.frame.minX + 12, dy: titleField.frame.midY))
+        let textDragEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: titleField.frame.maxX - 12, dy: titleField.frame.midY))
+        textDragStart.press(forDuration: 0.05, thenDragTo: textDragEnd)
+        XCTAssertTrue(titleField.exists, "Horizontal drag while title field is focused must not dismiss detail panel")
+
+        // 4. On DatePanel subpage, right-swipe dismiss is disabled before recognition.
+        let dateButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '設定日期與時間：'")).firstMatch
+        XCTAssertTrue(dateButton.waitForExistence(timeout: 3), app.debugDescription)
+        dateButton.tap()
+        let confirmBtn = app.buttons["確定"]
+        XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3), app.debugDescription)
+
+        let subpageSwipeStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: windowFrame.width * 0.68, dy: windowFrame.height * 0.5))
+        let subpageSwipeEnd = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: windowFrame.width * 0.98, dy: windowFrame.height * 0.5))
+        subpageSwipeStart.press(forDuration: 0.05, thenDragTo: subpageSwipeEnd)
+        XCTAssertTrue(confirmBtn.exists, "Swiping right on DatePanel must not dismiss detail panel")
+
+        // 5. On TimeBlockEditor subpage, right-swipe is disabled and dragging handles adjusts time cleanly.
+        let durationTab = app.buttons["durationTab"]
+        XCTAssertTrue(durationTab.waitForExistence(timeout: 3), app.debugDescription)
+        durationTab.tap()
+        let allDayToggle = app.switches["allDayToggle"]
+        if allDayToggle.waitForExistence(timeout: 2), (allDayToggle.value as? String) == "1" {
+            allDayToggle.tap()
+        }
+        let openTimelineBtn = app.buttons["在時間軸上拖曳調整"]
+        XCTAssertTrue(openTimelineBtn.waitForExistence(timeout: 3), app.debugDescription)
+        openTimelineBtn.tap()
+
+        let endHandle = app.descendants(matching: .any).matching(NSPredicate(format: "label == '拖曳調整結束時間'")).firstMatch
+        XCTAssertTrue(endHandle.waitForExistence(timeout: 4), app.debugDescription)
+        let beforeEndTime = (endHandle.value as? String) ?? ""
+        XCTAssertFalse(beforeEndTime.isEmpty, "Expected TimeBlockEditor end handle to report a time value")
+
+        subpageSwipeStart.press(forDuration: 0.05, thenDragTo: subpageSwipeEnd)
+        XCTAssertTrue(endHandle.exists, "Swiping right on TimeBlockEditor must not dismiss detail panel")
+
+        let handleStart = endHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let handleEnd = handleStart.withOffset(CGVector(dx: 0, dy: 60))
+        handleStart.press(forDuration: 0.05, thenDragTo: handleEnd)
+        let afterEndTime = (endHandle.value as? String) ?? ""
+        XCTAssertNotEqual(afterEndTime, beforeEndTime, "Dragging TimeBlockEditor end handle should adjust end time (was \(beforeEndTime))")
+
+        // Return cleanly to detail and close.
+        app.buttons["取消"].tap()
+        XCTAssertTrue(confirmBtn.waitForExistence(timeout: 3))
+        app.buttons["取消"].tap()
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3))
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testIPadScrimIsolatesSearchAndCalendarAccessibilityAndSearchFocus() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        // 1. Search tab: opening slide-in detail drops search focus, isolates background
+        //    controls from VoiceOver/accessibility, and preserves query + results on close.
+        app.buttons["rail.search"].tap()
+        let searchField = app.textFields["搜尋任務、描述、標籤、子任務"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), app.debugDescription)
+        searchField.tap()
+        searchField.typeText("簡報")
+
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
+        XCTAssertTrue(result.waitForExistence(timeout: 4), app.debugDescription)
+        result.tap()
+
+        let titleField = app.descendants(matching: .any)["taskTitleField"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(detailScrim().waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(searchField.waitForNonExistence(timeout: 2), "Background search field must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["只看未完成"].exists, "Background search filter chip must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["全部"].exists, "Background search filter chip must be hidden from VoiceOver behind scrim")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Opening detail panel must dismiss background search keyboard focus")
+        XCTAssertTrue(app.buttons["rail.tasks"].exists, "Icon rail beside the workspace should remain accessible while detail panel is open")
+
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), "Closing detail restores search field")
+        XCTAssertEqual(searchField.value as? String, "簡報", "Closing detail must preserve search query")
+        XCTAssertTrue(result.waitForExistence(timeout: 3) && result.isHittable, "Closing detail must preserve search results")
+
+        // 2. Calendar tab (清單 mode with CalendarDateGrid): opening detail hides header and
+        //    CalendarDateGrid day cells from VoiceOver behind the scrim.
+        app.buttons["rail.calendar"].tap()
+        let modeButton = app.buttons["calendarMode"]
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 4), app.debugDescription)
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        let todayPrefix = "\(comps.month!) 月 \(comps.day!) 日"
+        let todayDateGridCell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", todayPrefix)).firstMatch
+        XCTAssertTrue(todayDateGridCell.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.buttons["calendarCollapseToggle"].exists)
+
+        let agendaRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報' AND NOT (label BEGINSWITH '完成：')")).firstMatch
+        XCTAssertTrue(agendaRow.waitForExistence(timeout: 4), app.debugDescription)
+        agendaRow.tap()
+
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(detailScrim().waitForExistence(timeout: 3))
+        XCTAssertTrue(modeButton.waitForNonExistence(timeout: 2), "Calendar mode button must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["calendarToday"].exists, "Calendar today button must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["calendarCollapseToggle"].exists, "Calendar collapse control must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+        XCTAssertFalse(todayDateGridCell.exists, "CalendarDateGrid day cells must be hidden from VoiceOver behind scrim\n\(app.debugDescription)")
+
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 3))
+        XCTAssertTrue(todayDateGridCell.waitForExistence(timeout: 3))
+
+        // 3. Calendar tab (月 mode): opening detail hides month grid cells behind the scrim too.
+        modeButton.tap()
+        XCTAssertTrue(app.buttons["月"].waitForExistence(timeout: 3))
+        app.buttons["月"].tap()
+        let todayStr = String(format: "%04d-%02d-%02d", comps.year!, comps.month!, comps.day!)
+        let monthTodayCell = app.buttons["monthDay.\(todayStr)"]
+        XCTAssertTrue(monthTodayCell.waitForExistence(timeout: 3), app.debugDescription)
+
+        let matchingBars = app.buttons.matching(NSPredicate(format: "label CONTAINS '花蓮小旅行'"))
+        XCTAssertTrue(matchingBars.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        let eventBar = matchingBars.count > 1 && matchingBars.element(boundBy: 1).frame.width > matchingBars.element(boundBy: 0).frame.width
+            ? matchingBars.element(boundBy: 1)
+            : matchingBars.firstMatch
+        eventBar.tap()
+
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(modeButton.waitForNonExistence(timeout: 2))
+        XCTAssertFalse(monthTodayCell.exists, "Month day cells must be hidden from VoiceOver behind scrim")
+        app.buttons["taskDetailClose"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(monthTodayCell.waitForExistence(timeout: 3))
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch

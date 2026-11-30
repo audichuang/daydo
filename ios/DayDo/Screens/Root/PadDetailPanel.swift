@@ -25,6 +25,14 @@ enum PadPanelLayout {
         max(0, min(sidebarWidth, availableWidth))
     }
 
+    static func allowsDetailSwipeDismiss(
+        taskId: String,
+        focusedTaskId: String?,
+        subpageTaskId: String?
+    ) -> Bool {
+        focusedTaskId != taskId && subpageTaskId != taskId
+    }
+
     static func shouldDismissRightPanel(
         translationX: CGFloat,
         predictedEndTranslationX: CGFloat,
@@ -68,6 +76,13 @@ struct PadDetailPanel: View {
 
     var body: some View {
         let isPresented = taskId != nil
+        let swipeDismissEnabled = taskId.map {
+            PadPanelLayout.allowsDetailSwipeDismiss(
+                taskId: $0,
+                focusedTaskId: model.inlineDetailFocusedTaskId,
+                subpageTaskId: model.inlineDetailSubpageTaskId
+            )
+        } ?? false
         GeometryReader { geo in
             let workspaceSize = fullWorkspaceSize.width > 0 ? fullWorkspaceSize : geo.size
             let panelWidth = PadPanelLayout.detailWidth(for: workspaceSize)
@@ -117,7 +132,10 @@ struct PadDetailPanel: View {
                     }
                     .shadow(color: Palette.navShadow, radius: 20, x: -4, y: 0)
                     .offset(x: dragX)
-                    .gesture(rightSwipeGesture(taskId: taskId, panelWidth: panelWidth))
+                    .simultaneousGesture(
+                        rightSwipeGesture(taskId: taskId, panelWidth: panelWidth),
+                        isEnabled: swipeDismissEnabled
+                    )
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(2)
                 }
@@ -139,6 +157,14 @@ struct PadDetailPanel: View {
                 dragAxis = nil
             }
         }
+        .onChange(of: swipeDismissEnabled) { _, enabled in
+            if !enabled && drag.offset != 0 {
+                dragAxis = nil
+                withAnimation(Motion.rowSwipe(reduceMotion)) {
+                    drag.offset = 0
+                }
+            }
+        }
         .onChange(of: isDragging) { _, active in
             if !active && drag.offset != 0 && taskId != nil {
                 dragAxis = nil
@@ -150,12 +176,16 @@ struct PadDetailPanel: View {
     }
 
     private func rightSwipeGesture(taskId: String, panelWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
             .updating($isDragging) { _, state, _ in
                 state = true
             }
             .onChanged { value in
-                guard model.inlineDetailSubpageTaskId != taskId else { return }
+                guard PadPanelLayout.allowsDetailSwipeDismiss(
+                    taskId: taskId,
+                    focusedTaskId: model.inlineDetailFocusedTaskId,
+                    subpageTaskId: model.inlineDetailSubpageTaskId
+                ) else { return }
                 if dragAxis == nil {
                     if value.translation.width > 0 && value.translation.width > abs(value.translation.height) * 1.2 {
                         dragAxis = .horizontal
@@ -170,7 +200,12 @@ struct PadDetailPanel: View {
             .onEnded { value in
                 let wasHorizontal = dragAxis == .horizontal
                 dragAxis = nil
-                guard wasHorizontal, model.inlineDetailSubpageTaskId != taskId else {
+                guard wasHorizontal,
+                      PadPanelLayout.allowsDetailSwipeDismiss(
+                          taskId: taskId,
+                          focusedTaskId: model.inlineDetailFocusedTaskId,
+                          subpageTaskId: model.inlineDetailSubpageTaskId
+                      ) else {
                     if drag.offset != 0 {
                         withAnimation(Motion.rowSwipe(reduceMotion)) {
                             drag.offset = 0
