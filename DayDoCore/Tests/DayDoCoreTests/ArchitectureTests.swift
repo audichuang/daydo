@@ -3375,13 +3375,28 @@ private let guards: [Guard] = [
                 message: "MacTodayTimeline must reuse TimeGrid and build dropped schedules with TimeGridDrag.timedSlotSchedule"
             ),
             Rule(
+                file: "ios/DayDo/Screens/Root/MacTodayTimeline.swift",
+                check: {
+                    $0.contains("ResidentQuery<Reload, [TodoTask]>")
+                        && $0.contains("await query.run(activeKey: key)")
+                        && !$0.contains("@State private var tasks")
+                },
+                bad: """
+                @State private var tasks: [TodoTask] = []
+                private func load(_ key: Reload) async {
+                    tasks = try await model.api.listTasks(TaskQuery(from: key.day, to: key.day))
+                }
+                """,
+                message: "MacTodayTimeline must load through one ResidentQuery so a stale fetch cannot overwrite a newer schedule"
+            ),
+            Rule(
                 file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
                 check: {
                     $0.contains(".arrangeDraggable(")
-                        && $0.contains("enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId)")
+                        && $0.contains("enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
                 },
-                bad: "TaskRow(task: t).draggable(CalendarArrangeDragPayload(arrangeTaskId: t.id))",
-                message: "Task list rows are drag sources for the today timeline only on Mac and only for editable lists"
+                bad: ".arrangeDraggable(payload, enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
+                message: "Task list rows are drag sources for the today timeline only on Mac, only for editable lists, and never while completed or completing"
             ),
         ]
 

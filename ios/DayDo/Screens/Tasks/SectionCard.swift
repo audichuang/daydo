@@ -150,7 +150,7 @@ struct SectionCard: View {
                         // Mac: drag a row onto the today timeline (MacTodayTimeline) to schedule it.
                         .arrangeDraggable(
                             CalendarArrangeDragPayload(arrangeTaskId: t.id),
-                            enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId)
+                            enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)
                         ) {
                             Text(t.title)
                                 .txt(14, .medium)

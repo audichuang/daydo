@@ -7,7 +7,7 @@ import DayDoCore
 struct MacTodayTimeline: View {
     @Environment(AppModel.self) private var model
     @AppStorage("calendarShowCompleted") private var showCompleted = true
-    @State private var tasks: [TodoTask] = []
+    @State private var query = ResidentQuery<Reload, [TodoTask]>(initialValue: [])
     @State private var pendingMove: PendingBlockMove?
     @State private var dragLock = GridDragLock()
 
@@ -24,7 +24,7 @@ struct MacTodayTimeline: View {
     var body: some View {
         let today = model.today
         let data = CalendarProjection.timeGridData(
-            tasks: tasks,
+            tasks: query.value,
             days: [today],
             pendingMove: pendingMove.map { CalendarProjection.ScheduleOverride(taskId: $0.taskId, schedule: $0.schedule) },
             minDuration: TimeGrid.blockMinDuration(isRegular: true)
@@ -67,13 +67,14 @@ struct MacTodayTimeline: View {
         }
     }
 
+    /// Auto reloads and post-write reloads share one ResidentQuery, so a superseded fetch
+    /// never overwrites the result of a newer revision.
     private func load(_ key: Reload) async {
-        do {
-            let loaded = try await model.api.listTasks(TaskQuery(from: key.day, to: key.day, includeCompleted: key.completed))
-            guard !Task.isCancelled else { return }
-            tasks = loaded
-        } catch {
-            if !Task.isCancelled { model.errorMessage = error.localizedDescription }
+        let outcome = await query.run(activeKey: key) { key in
+            try await model.api.listTasks(TaskQuery(from: key.day, to: key.day, includeCompleted: key.completed))
+        }
+        if case .failed(let error) = outcome {
+            model.errorMessage = error.localizedDescription
         }
     }
 
