@@ -15,7 +15,7 @@ UI 改動一律同時維護 iPhone、iPad、Mac 三個平台：同一個畫面�
 - 沒有板的：`ComposerSheet` 鍵盤上方的快速新增、`SearchScreen`、`SettingsScreen`、`SignInView`、分享與邀請的幾個 sheet（第二階段新增）。
 
 改動畫、轉場、手勢或觸覺前讀 `ios/MOTION.md`。
-改字級、顏色、圓角前讀 `ios/DESIGN.md`。
+iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角、色碼只用其中列的值，新畫面照它的元件與分組規則；改之前先讀。規範沒涵蓋的新樣式先補進 DESIGN.md 與 `Theme.swift`，再用在畫面上，不在單一畫面自訂。`ArchitectureTests` 會擋規範外的字級、圓角與 hex 字面值。
 找哪個動畫卡、比較改前改後的掉幀：`ios/scripts/perf/README.md`。
 
 ## Widget（`DayDoWidgets/`，板號 6a、6b）

@@ -8,7 +8,7 @@ DayDo 是待辦加日曆的 iPhone／iPad／Mac App，給自己和家人用，�
 2. **同步與多人**（已上線，剩 WebSocket 通知）：Cloudflare Worker + D1 + Durable Objects，註冊登入、多裝置同步、共享清單、成員指派。
 3. **MCP**（已上線）：掛在 Worker 上，讓 AI 讀寫任務，工具沿用 ticktick-mcp 的名稱與欄位。
 
-設計稿在 `design/`（`design/source/*.html` 是原始設計元件，`design/shots/` 是截圖），畫面板號 1a–6b 印在 `design/shots/*.png` 的圖標題上（HTML 檔名與板號無關）；設計稿用的是舊名 Doneday。
+設計稿在 `design/`（`design/source/*.html` 是原始設計元件，`design/shots/` 是截圖），畫面板號 1a–6b 印在 `design/shots/*.png` 的圖標題上（HTML 檔名與板號無關）；設計稿用的是舊名 Doneday。舊板只當版面參考；色彩、字級、圓角、間距以 `ios/DESIGN.md`（規則）與 `design/v3/`（設計板）為準。
 
 ## 結構
 
@@ -27,7 +27,7 @@ design/      設計稿
 - Schema 為同步預留：id 由 client 產生（UUIDv7），時間戳是 epoch ms，刪除用 `deletedAt` 軟刪除，每次寫入在同一 transaction 寫一筆 `change`（outbox，含變更欄位名）。改 schema 用新的 migration，已有的不改。
 - 排序鍵用 `SortKey`（fractional index），不要重新編號。
 - 會顯示其他成員的畫面（共享成員、指派）：名字與頭像取自登入帳號（Google 名字與大頭照、Apple 第一次授權的名字），拿不到才請使用者填；預設值不能人人相同，自己那列標「（你）」，「我」這類佔位名不當成會同步出去的資料。驗收要有兩個帳號並排的截圖或 UI 測試 fixture。
-- 互動照 TickTick，配色與字級照設計稿；兩者衝突時互動跟 TickTick。使用者會貼 TickTick 與 DayDo 的截圖附一句話回饋，先比對 TickTick 截圖的結構與互動再改。
+- 互動照 TickTick，配色與字級照 `ios/DESIGN.md`；兩者衝突時互動跟 TickTick。使用者會貼 TickTick 與 DayDo 的截圖附一句話回饋，先比對 TickTick 截圖的結構與互動再改。
 - 只處理正常使用會碰到的情況：需要異常 client、刻意重用 id、極端並發時序才會發生的，記進 `spec/sync.md`「已知限制」，不加新機制（權限檢查、輸入驗證、防資料遺失不在此限）。功能範圍以家人實際會用到的為準，少用的往後排。
 - 這個 App 目前是測試用：畫面照使用者給的 TickTick 截圖做齊，後端還沒做的功能也保留入口、在本機可操作；不放「尚未開放」「僅存於這台裝置」之類的說明文字。共享掛在清單上，不另開分頁。
 - API 回傳的 `schedule` 已換成裝置時區。更新任務時若送回與回傳值相同的 `schedule`，API 會忽略而不覆寫原本存的時區；真正改了日期、時間或時區才會寫入送來的值。
