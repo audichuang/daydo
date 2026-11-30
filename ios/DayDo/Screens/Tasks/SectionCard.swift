@@ -147,6 +147,19 @@ struct SectionCard: View {
                             showProject: !isProjectScope,
                             flatPadStyle: true
                         )
+                        // Mac: drag a row onto the today timeline (MacTodayTimeline) to schedule it.
+                        .arrangeDraggable(
+                            CalendarArrangeDragPayload(arrangeTaskId: t.id),
+                            enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId)
+                        ) {
+                            Text(t.title)
+                                .txt(14, .medium)
+                                .foregroundStyle(Palette.text)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
                         .id(TaskRowSelection(sectionId: section.id, taskId: t.id))
                         .transition(Motion.rowTransition(reduceMotion))
                     }

@@ -9,11 +9,11 @@ extension EnvironmentValues {
 }
 
 /// Mac tasks tab content: list (or kanban) taking the free width, detail pane on the right
-/// with a draggable divider. List mode keeps the pane open with a placeholder, like a
-/// desktop mail/todo app; kanban opens it only for a selected card.
+/// with a draggable divider. List mode keeps the pane open, showing today's timeline until a
+/// task is selected; kanban opens it only for a selected card.
 struct MacTaskColumns: View {
     @Environment(AppModel.self) private var model
-    var showsPlaceholder: Bool
+    var showsTimeline: Bool
     @AppStorage("macDetailWidth") private var detailWidth: Double = 420
     @State private var dragStart: Double?
 
@@ -28,16 +28,16 @@ struct MacTaskColumns: View {
             HStack(spacing: 0) {
                 TaskListScreen(scope: model.scope)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if showsPlaceholder || model.inlineTaskId != nil {
+                if showsTimeline || model.inlineTaskId != nil {
                     divider(maxForWindow: maxForWindow)
                     Group {
                         if let taskId = model.inlineTaskId {
-                            TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: !showsPlaceholder) {
+                            TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: true) {
                                 model.closeInlineDetail(\.selectedTaskId, showing: taskId)
                             }
                             .id(taskId)
                         } else {
-                            TaskDetailEmptyState()
+                            MacTodayTimeline()
                         }
                     }
                     .frame(width: width)

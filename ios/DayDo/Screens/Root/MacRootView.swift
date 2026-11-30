@@ -84,7 +84,7 @@ struct MacRootView: View {
                 .navigationSplitViewColumnWidth(min: 196, ideal: 220, max: 260)
                 .toolbar(.hidden, for: .navigationBar)
         } detail: {
-            MacTaskColumns(showsPlaceholder: !model.isKanbanScope(model.scope))
+            MacTaskColumns(showsTimeline: !model.isKanbanScope(model.scope))
                 .toolbar(.hidden, for: .navigationBar)
         }
         .navigationSplitViewStyle(.balanced)

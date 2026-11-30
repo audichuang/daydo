@@ -33,22 +33,6 @@ struct TaskDetailSheet: View {
     }
 }
 
-struct TaskDetailEmptyState: View {
-    var body: some View {
-        ZStack {
-            Palette.card.ignoresSafeArea()
-            VStack(spacing: 12) {
-                Image(systemName: "checkmark.square")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(Palette.textFaint)
-                Text("選擇一項任務查看詳情")
-                    .txt(15)
-                    .foregroundStyle(Palette.textSecondary)
-            }
-        }
-    }
-}
-
 /// Coordinates buffered title/description saves for one `TaskDetailContent` instance.
 /// Serializes overlapping saves so edits made while an async save is in flight are
 /// still committed after the running save completes (including after the editor disappears),
