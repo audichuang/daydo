@@ -3225,6 +3225,22 @@ private let guards: [Guard] = [
                 && $0.contains("Motion.drawer(reduceMotion)")
         }
         #expect(regularCheck(regularBody), "CalendarScreen.regularBody must mount the shared CalendarArrangePanel once with PadPanelLayout")
+
+        // The panel must take its width from the calendar (HStack beside `content`), not sit in an
+        // overlay on top of it: an overlay covered Saturday's month cells and time-grid column.
+        let besideCheck: (String) -> Bool = {
+            $0.range(of: #"HStack\(spacing: 0\) \{\s*content\b[\s\S]*?if showArrangePanel \{\s*CalendarArrangePanel\("#, options: .regularExpression) != nil
+                && $0.range(of: #"\.overlay\([^)]*\)\s*\{\s*if showArrangePanel"#, options: .regularExpression) == nil
+        }
+        #expect(besideCheck(regularBody), "CalendarScreen.regularBody must lay the arrange panel out beside the calendar content, never in an overlay over it")
+        #expect(!besideCheck("""
+            content
+                .overlay(alignment: .trailing) {
+                    if showArrangePanel {
+                        CalendarArrangePanel(tasks: arrangeTasks, panelWidth: 300, onClose: {})
+                    }
+                }
+            """), "negative example passed: arrange panel beside-content guard")
         #expect(!regularCheck("if Platform.isMac { MacArrangePanel() } else { PadArrangePanel() }"), "negative example passed: regularBody arrange panel guard")
 
         let compactCheck: (String) -> Bool = {
@@ -3293,23 +3309,24 @@ private let guards: [Guard] = [
                 file: "DayDoCore/Sources/DayDoCore/Domain/TimeGridDrag.swift",
                 check: { code in
                     guard let body = try? self.functionBody(named: "timedSlotSchedule", in: code) else { return false }
-                    return body.contains("DateComponents(")
-                        && body.contains("year: day.year")
-                        && body.contains("hour: clampedStart / 60")
-                        && body.contains("minute: clampedStart % 60")
-                        && body.contains("cal.date(from: startComps)")
-                        && body.contains("cal.date(from: endComps)")
+                    // Start resolves through LocalDay.date(minute:in:); end is elapsed time from the
+                    // resolved start (a second wall-clock end built from the unresolved start gave a
+                    // 30-minute block in Lord_Howe's 30-minute DST gap).
+                    return body.contains("day.date(minute: clampedStart, in: timeZone)")
+                        && body.contains("startDate.addingTimeInterval(TimeInterval(clampedDuration * 60))")
+                        && body.contains("!= elapsedEnd")
                         && !body.contains("startOfDay(")
-                        && !body.contains("addingTimeInterval(")
+                        && !body.contains("endComps")
                 },
                 bad: """
                 public static func timedSlotSchedule(on day: LocalDay, startMinute: Int, durationMinutes: Int = 60, in timeZone: TimeZone) -> Schedule {
-                    let midnight = Calendar.current.startOfDay(for: Date())
-                    let start = midnight.addingTimeInterval(Double(startMinute * 60))
-                    return .allDay(day)
+                    let startDate = cal.date(from: startComps)!
+                    let endComps = DateComponents(year: day.year, month: day.month, day: day.day, hour: (startMinute + 60) / 60)
+                    var endDate = cal.date(from: endComps)!
+                    if endDate <= startDate { endDate = cal.date(byAdding: .minute, value: 60, to: startDate)! }
                 }
                 """,
-                message: "TimeGridDrag.timedSlotSchedule must build wall-clock dates from calendar DateComponents in timeZone, never midnight + offset"
+                message: "TimeGridDrag.timedSlotSchedule must resolve the start via LocalDay.date(minute:in:) and end durationMinutes of elapsed time later, never midnight + offset or a separately built wall-clock end"
             ),
         ]
 

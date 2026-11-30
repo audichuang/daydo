@@ -1525,6 +1525,92 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), app.debugDescription)
     }
 
+    /// The arrange panel sits beside the calendar, so Saturday (the rightmost column) stays a
+    /// drop target in portrait month and landscape week.
+    @MainActor
+    func testIPadCalendarArrangeDropsOnRightmostColumn() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .portrait)
+
+        let cal = Calendar(identifier: .gregorian)
+        let comps = cal.dateComponents([.year, .month], from: Date())
+        let firstOfNextMonth = cal.date(byAdding: .month, value: 1, to: cal.date(from: DateComponents(year: comps.year!, month: comps.month!, day: 1))!)!
+        var saturday = cal.date(byAdding: .day, value: 7, to: firstOfNextMonth)!
+        while cal.component(.weekday, from: saturday) != 7 { // 7 = Saturday
+            saturday = cal.date(byAdding: .day, value: 1, to: saturday)!
+        }
+        let c = cal.dateComponents([.year, .month, .day], from: saturday)
+        let saturdayStr = String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+
+        app.buttons["rail.calendar"].tap()
+        let modeButton = app.buttons["calendarMode"]
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 4), app.debugDescription)
+        modeButton.tap()
+        let monthOption = app.buttons["月"]
+        XCTAssertTrue(monthOption.waitForExistence(timeout: 3), app.debugDescription)
+        monthOption.tap()
+
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.55))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.55)))
+        let saturdayCell = app.buttons["monthDay.\(saturdayStr)"].firstMatch
+        XCTAssertTrue(saturdayCell.waitForExistence(timeout: 4), "Expected next month's Saturday \(saturdayStr)\n\(app.debugDescription)")
+
+        app.buttons["calendarArrange"].tap()
+        let arrangePanel = app.otherElements["calendarArrangePanel"]
+        XCTAssertTrue(arrangePanel.waitForExistence(timeout: 3), app.debugDescription)
+        let coffeeRow = arrangePanel.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '買咖啡豆'")).firstMatch
+        let okrRow = arrangePanel.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '整理 Q1 OKR 草稿'")).firstMatch
+        XCTAssertTrue(coffeeRow.waitForExistence(timeout: 4), app.debugDescription)
+        // Wait out the slide-in before measuring.
+        sleep(1)
+        XCTAssertLessThanOrEqual(saturdayCell.frame.maxX, arrangePanel.frame.minX + 1, "Saturday cell must sit left of the arrange panel in portrait")
+        XCTAssertTrue(saturdayCell.isHittable, app.debugDescription)
+        shot("t3-ipad-arrange-portrait-month-open")
+
+        coffeeRow.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(
+            forDuration: 0.8,
+            thenDragTo: saturdayCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.2
+        )
+        XCTAssertTrue(coffeeRow.waitForNonExistence(timeout: 5), "Dropped task should leave the panel\n\(app.debugDescription)")
+        let coffeeOnMonth = app.buttons.matching(NSPredicate(format: "label CONTAINS '買咖啡豆'")).firstMatch
+        XCTAssertTrue(coffeeOnMonth.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(saturdayCell.frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: coffeeOnMonth.frame.midX, y: coffeeOnMonth.frame.midY)),
+                      "Dropped task should land on Saturday \(saturdayStr): cell \(saturdayCell.frame), task \(coffeeOnMonth.frame)")
+        shot("t3-ipad-arrange-portrait-month-saturday-drop")
+
+        // Landscape week: Saturday's time-grid column must also be beside the panel.
+        saturdayCell.tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        modeButton.tap()
+        let weekOption = app.buttons["週"]
+        XCTAssertTrue(weekOption.waitForExistence(timeout: 3), app.debugDescription)
+        weekOption.tap()
+        let timeGridScroll = app.scrollViews["timeGridScroll"]
+        XCTAssertTrue(timeGridScroll.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(arrangePanel.waitForExistence(timeout: 3), "Arrange panel should stay open across rotation and mode change\n\(app.debugDescription)")
+        XCTAssertTrue(okrRow.waitForExistence(timeout: 4), app.debugDescription)
+        let saturdayCol = app.descendants(matching: .any)["timeGridDay.\(saturdayStr)"].firstMatch
+        XCTAssertTrue(saturdayCol.waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
+        XCTAssertLessThanOrEqual(saturdayCol.frame.maxX, arrangePanel.frame.minX + 1, "Saturday column must sit left of the arrange panel in landscape")
+
+        let slotDrop = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: saturdayCol.frame.midX, dy: timeGridScroll.frame.minY + 180))
+        okrRow.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: slotDrop, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(okrRow.waitForNonExistence(timeout: 5), "Dropped task should leave the panel\n\(app.debugDescription)")
+        let okrBlock = app.buttons.matching(NSPredicate(format: "label CONTAINS '整理 Q1 OKR 草稿' AND label CONTAINS ':'")).firstMatch
+        XCTAssertTrue(okrBlock.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(okrBlock.frame.midX, saturdayCol.frame.minX, "Timed block should land in Saturday's column")
+        XCTAssertLessThanOrEqual(okrBlock.frame.midX, saturdayCol.frame.maxX, "Timed block should land in Saturday's column")
+        shot("t3-ipad-arrange-landscape-week-saturday-drop")
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch

@@ -209,18 +209,21 @@ struct CalendarScreen: View {
                         if model.filterMembers.count > 1 || (projectFilter != nil && !(Platform.isMac && macSidebarVisible)) {
                             filters.padding(.horizontal, 16).padding(.top, !Platform.isMac ? 4 : 0).padding(.bottom, 6)
                         }
-                        content
-                            .overlay(alignment: .trailing) {
-                                if showArrangePanel {
-                                    CalendarArrangePanel(
-                                        tasks: arrangeTasks,
-                                        panelWidth: PadPanelLayout.arrangeWidth(for: canvasWidth),
-                                        onClose: { showArrangePanel = false }
-                                    )
-                                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
-                                }
+                        // The panel sits beside the calendar, not over it, so every column
+                        // (Saturday included) stays a reachable drop target.
+                        HStack(spacing: 0) {
+                            content
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if showArrangePanel {
+                                CalendarArrangePanel(
+                                    tasks: arrangeTasks,
+                                    panelWidth: PadPanelLayout.arrangeWidth(for: canvasWidth),
+                                    onClose: { showArrangePanel = false }
+                                )
+                                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                             }
-                            .animation(Motion.drawer(reduceMotion), value: showArrangePanel)
+                        }
+                        .animation(Motion.drawer(reduceMotion), value: showArrangePanel)
                     }
                     if !Platform.isMac && !showArrangePanel && !model.isViewer(projectId: projectFilter) {
                         VStack {
@@ -353,8 +356,9 @@ struct CalendarScreen: View {
         HStack(spacing: 8) {
             MacCalendarIconButton(systemName: "sidebar.left", label: "顯示／隱藏側欄") {
                 withAnimation(Motion.layout(reduceMotion)) {
-                    // Narrow window with the detail open: bring the sidebar back by closing the detail.
+                    // Narrow window with the detail or arrange panel open: bring the sidebar back by closing it.
                     if !macSidebarVisible && showMacSidebar {
+                        showArrangePanel = false
                         if model.inlineDetailSubpageTaskId == nil { model.calendarInspectorTaskId = nil }
                     } else { showMacSidebar.toggle() }
                 }

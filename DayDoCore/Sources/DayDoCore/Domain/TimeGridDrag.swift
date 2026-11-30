@@ -250,8 +250,11 @@ public enum TimeGridDrag {
         .allDay(day)
     }
 
-    /// Builds a timed schedule when a task is dropped onto a time-grid slot using explicit
-    /// Gregorian calendar components in `timeZone` (DST-safe; never midnight + offset).
+    /// Builds a timed schedule when a task is dropped onto a time-grid slot. The start
+    /// resolves like every stored wall-clock time (`LocalDay.date(minute:in:)`: a time
+    /// skipped by DST moves forward), and the end is `durationMinutes` of elapsed time
+    /// later. When that end falls in a repeated (fall-back) hour, which `Schedule` reads
+    /// as the first occurrence, the block keeps `durationMinutes` on the wall clock instead.
     public static func timedSlotSchedule(
         on day: LocalDay,
         startMinute: Int,
@@ -260,40 +263,23 @@ public enum TimeGridDrag {
     ) -> Schedule {
         let clampedStart = max(0, min(24 * 60 - 1, startMinute))
         let clampedDuration = max(stepMinutes, durationMinutes)
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timeZone
+        let startDate = day.date(minute: clampedStart, in: timeZone)
+        let startDay = LocalDay(date: startDate, in: timeZone)
+        let resolvedStart = minuteOfDay(startDate, timeZone)
 
-        let startComps = DateComponents(
-            year: day.year,
-            month: day.month,
-            day: day.day,
-            hour: clampedStart / 60,
-            minute: clampedStart % 60
-        )
-        let startDate = cal.date(from: startComps)!
-
-        let endTotal = clampedStart + clampedDuration
-        let endTargetDay = day.adding(days: endTotal / 1440)
-        let endMinuteOfDay = endTotal % 1440
-        let endComps = DateComponents(
-            year: endTargetDay.year,
-            month: endTargetDay.month,
-            day: endTargetDay.day,
-            hour: endMinuteOfDay / 60,
-            minute: endMinuteOfDay % 60
-        )
-        var endDate = cal.date(from: endComps)!
-        if endDate <= startDate {
-            endDate = cal.date(byAdding: .minute, value: clampedDuration, to: startDate)!
+        let elapsedEnd = startDate.addingTimeInterval(TimeInterval(clampedDuration * 60))
+        var endDay = LocalDay(date: elapsedEnd, in: timeZone)
+        var endMinute = minuteOfDay(elapsedEnd, timeZone)
+        if endDay.date(minute: endMinute, in: timeZone) != elapsedEnd {
+            let wallEnd = startDay.date(minute: resolvedStart + clampedDuration, in: timeZone)
+            endDay = LocalDay(date: wallEnd, in: timeZone)
+            endMinute = minuteOfDay(wallEnd, timeZone)
         }
-
-        let resolvedStart = cal.dateComponents([.year, .month, .day, .hour, .minute], from: startDate)
-        let resolvedEnd = cal.dateComponents([.year, .month, .day, .hour, .minute], from: endDate)
         return Schedule(
-            startDay: LocalDay(year: resolvedStart.year!, month: resolvedStart.month!, day: resolvedStart.day!),
-            startMinute: resolvedStart.hour! * 60 + resolvedStart.minute!,
-            endDay: LocalDay(year: resolvedEnd.year!, month: resolvedEnd.month!, day: resolvedEnd.day!),
-            endMinute: resolvedEnd.hour! * 60 + resolvedEnd.minute!,
+            startDay: startDay,
+            startMinute: resolvedStart,
+            endDay: endDay,
+            endMinute: endMinute,
             timeZone: timeZone.identifier
         )
     }

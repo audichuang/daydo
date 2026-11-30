@@ -510,4 +510,51 @@ import Testing
         #expect(fallNine.apiStart == "2026-11-01T09:00:00-08:00")
         #expect(fallNine.apiDue == "2026-11-01T10:00:00-08:00")
     }
+
+    @Test func timedSlotScheduleKeepsOneElapsedHourAcrossDSTTransitions() throws {
+        func elapsedMinutes(_ s: Schedule) throws -> Int {
+            let f = ISO8601DateFormatter()
+            let start = try #require(f.date(from: s.apiStart))
+            let apiDue = try #require(s.apiDue)
+            let due = try #require(f.date(from: apiDue))
+            return Int(due.timeIntervalSince(start) / 60)
+        }
+        let la = TimeZone(identifier: "America/Los_Angeles")!
+        let lordHowe = TimeZone(identifier: "Australia/Lord_Howe")!
+
+        // Lord Howe springs forward 30 minutes (02:00 -> 02:30) on 2026-10-04.
+        let lhSpring = day("2026-10-04")
+        let lhGap = TimeGridDrag.timedSlotSchedule(on: lhSpring, startMinute: 2 * 60, in: lordHowe)
+        #expect(lhGap.apiStart == "2026-10-04T02:30:00+11:00")
+        #expect(lhGap.apiDue == "2026-10-04T03:30:00+11:00")
+        #expect(lhGap.durationMinutes == 60)
+        #expect(try elapsedMinutes(lhGap) == 60)
+
+        let lhBefore = TimeGridDrag.timedSlotSchedule(on: lhSpring, startMinute: 90, in: lordHowe)
+        #expect(lhBefore.apiStart == "2026-10-04T01:30:00+10:30")
+        #expect(lhBefore.apiDue == "2026-10-04T03:00:00+11:00")
+        #expect(lhBefore.durationMinutes == 90)
+        #expect(try elapsedMinutes(lhBefore) == 60)
+
+        // LA 2026-03-08: 01:30 + 1 elapsed hour crosses the skipped 02:00-03:00 hour.
+        let laSpring = TimeGridDrag.timedSlotSchedule(on: day("2026-03-08"), startMinute: 90, in: la)
+        #expect(laSpring.apiStart == "2026-03-08T01:30:00-08:00")
+        #expect(laSpring.apiDue == "2026-03-08T03:30:00-07:00")
+        #expect(laSpring.durationMinutes == 120)
+        #expect(try elapsedMinutes(laSpring) == 60)
+
+        // LA 2026-11-01 falls back 02:00 -> 01:00: an end inside the repeated hour is
+        // unambiguous only on the wall clock, so the block keeps one hour on the clock.
+        let fallDay = day("2026-11-01")
+        let laFallBefore = TimeGridDrag.timedSlotSchedule(on: fallDay, startMinute: 30, in: la)
+        #expect(laFallBefore.apiStart == "2026-11-01T00:30:00-07:00")
+        #expect(laFallBefore.apiDue == "2026-11-01T01:30:00-07:00")
+        #expect(laFallBefore.durationMinutes == 60)
+        #expect(try elapsedMinutes(laFallBefore) == 60)
+
+        let laFallRepeated = TimeGridDrag.timedSlotSchedule(on: fallDay, startMinute: 90, in: la)
+        #expect(laFallRepeated.apiStart == "2026-11-01T01:30:00-07:00")
+        #expect(laFallRepeated.apiDue == "2026-11-01T02:30:00-08:00")
+        #expect(laFallRepeated.durationMinutes == 60)
+    }
 }

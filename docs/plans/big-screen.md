@@ -38,3 +38,5 @@ Mac 視窗依寬度再加欄、⌘K 指令選單、全域快速新增、批次�
 
 - T1：8b0022f＋修正 commit（Claude Opus 子代理實作，agy 額度用完；Codex 一輪 3 項全修，另加搜尋選取列高亮、iPad 進搜尋不自動彈鍵盤；順手修 Mac 詳情同類的非同步關閉）。
 - T2：3edd368＋修正 commit（agy；Codex 一輪 4 項：右滑關閉在編輯文字／日期子頁時停用、拖曳改 global 座標、暗幕後方搜尋焦點與 VoiceOver 隔離已修；「關閉立刻重開同一任務的存檔競爭」屬毫秒級時序，agy 加的全域存檔登記機制撤掉，改記 spec/sync.md 已知限制）。
+- T3：ea079ad＋修正 commit（agy 做到最後額度用完，Claude 子代理修 Codex 一輪 3 項：面板改在日曆旁邊、日曆用剩下寬度；拖到時段以 LocalDay.date(minute:in:) 建開始、經過 60 分鐘為結束（倒退的重複時段維持牆鐘一小時）；Mac 側欄鈕同時收起安排任務面板）。
+- T4：在 worktree big-screen-t4（分支 big-screen-t4，從 ea079ad 開），Claude 子代理實作；待合併。
