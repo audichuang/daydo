@@ -423,11 +423,18 @@ private let guards: [Guard] = [
         ]
     ),
     Guard(
-        name: "TaskDetailEmptyState is Mac-only (MacTaskColumns); iPad shows detail only when a task is selected",
-        directories: ["ios/DayDo/Screens"],
-        pattern: #"\bTaskDetailEmptyState\s*\("#,
-        allow: ["ios/DayDo/Screens/Root/MacTaskColumns.swift"],
+        name: "the empty-detail placeholder stays deleted; Mac's empty detail column shows the today timeline",
+        directories: ["ios/DayDo"],
+        pattern: #"\bTaskDetailEmptyState\b"#,
+        allow: [],
         bad: ["TaskDetailEmptyState()"]
+    ),
+    Guard(
+        name: "MacTodayTimeline is mounted only by MacTaskColumns; the iPad shell and shared screens never reference it",
+        directories: ["ios/DayDo"],
+        pattern: #"\bMacTodayTimeline\s*\("#,
+        allow: ["ios/DayDo/Screens/Root/MacTaskColumns.swift"],
+        bad: ["MacTodayTimeline()"]
     ),
     Guard(
         name: "font sizes in screens/components use the 8-step type scale (30/22/17/15/14/13/12/11) or a named constant; see ios/DESIGN.md",
@@ -625,7 +632,7 @@ private let guards: [Guard] = [
                     $0.contains("HStack(spacing: 0)")
                         && $0.contains("if let taskId = model.inlineTaskId")
                         && $0.contains("TaskDetailContent(")
-                        && $0.contains("TaskDetailEmptyState()")
+                        && $0.contains("MacTodayTimeline()")
                         && !$0.contains("PadDetailPanel")
                         && !$0.contains("PadPanelLayout")
                 },
@@ -1959,11 +1966,11 @@ private let guards: [Guard] = [
             file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
             anchor: "var body: some View",
             requiredTokens: [
-                "showsPlaceholder || model.inlineTaskId != nil",
+                "showsTimeline || model.inlineTaskId != nil",
                 "if let taskId = model.inlineTaskId",
             ],
             forbiddenTokens: [
-                "showsPlaceholder || model.selectedTaskId != nil",
+                "showsTimeline || model.selectedTaskId != nil",
                 "if let taskId = model.selectedTaskId",
             ]
         )
@@ -2137,7 +2144,7 @@ private let guards: [Guard] = [
 
         let goodMacCols = """
         var body: some View {
-            if showsPlaceholder || model.inlineTaskId != nil {
+            if showsTimeline || model.inlineTaskId != nil {
                 if let taskId = model.inlineTaskId { _ = taskId }
             }
         }
@@ -3327,6 +3334,86 @@ private let guards: [Guard] = [
                 }
                 """,
                 message: "TimeGridDrag.timedSlotSchedule must resolve the start via LocalDay.date(minute:in:) and end durationMinutes of elapsed time later, never midnight + offset or a separately built wall-clock end"
+            ),
+        ]
+
+        for rule in rules {
+            let code = try codeLines(rule.file)
+            #expect(rule.check(code), "\(rule.file): \(rule.message)")
+            #expect(!rule.check(rule.bad), "negative example passed: \(rule.message)")
+        }
+    }
+
+    /// Mac tasks tab today timeline (big-screen T4):
+    /// - `MacTaskColumns` shows `MacTodayTimeline()` while no task is selected and always offers × on the detail.
+    /// - The timeline reuses `TimeGrid` and schedules drops with DayDoCore's `TimeGridDrag.timedSlotSchedule`
+    ///   (wall-clock components), not a second date rule.
+    /// - List rows become drag sources only on Mac and only when the list is editable.
+    @Test func macTodayTimelineGuards() throws {
+        struct Rule {
+            var file: String
+            var check: (String) -> Bool
+            var bad: String
+            var message: String
+        }
+
+        let rules = [
+            Rule(
+                file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
+                check: {
+                    $0.contains("} else {\n                            MacTodayTimeline()")
+                        && $0.contains("showCloseButton: true")
+                        && !$0.contains("TaskDetailEmptyState")
+                },
+                bad: """
+                if let taskId = model.inlineTaskId {
+                    TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: !showsTimeline) {}
+                } else {
+                    TaskDetailEmptyState()
+                }
+                """,
+                message: "MacTaskColumns must show MacTodayTimeline in the empty detail column and keep × to return to it"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/MacTodayTimeline.swift",
+                check: {
+                    $0.contains("TimeGrid(days: [today]")
+                        && $0.contains("onDropTask: dropTask")
+                        && $0.contains("TimeGridDrag.timedSlotSchedule(on: day, startMinute: startMinute, in: model.timeZone)")
+                        && !$0.contains("startOfDay(")
+                        && !$0.contains("addingTimeInterval(")
+                },
+                bad: """
+                private func dropTask(_ taskId: String, day: LocalDay, startMinute: Int) -> Bool {
+                    let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double(startMinute * 60))
+                    return true
+                }
+                """,
+                message: "MacTodayTimeline must reuse TimeGrid and build dropped schedules with TimeGridDrag.timedSlotSchedule"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Root/MacTodayTimeline.swift",
+                check: {
+                    $0.contains("ResidentQuery<Reload, [TodoTask]>")
+                        && $0.contains("await query.run(activeKey: key)")
+                        && !$0.contains("@State private var tasks")
+                },
+                bad: """
+                @State private var tasks: [TodoTask] = []
+                private func load(_ key: Reload) async {
+                    tasks = try await model.api.listTasks(TaskQuery(from: key.day, to: key.day))
+                }
+                """,
+                message: "MacTodayTimeline must load through one ResidentQuery so a stale fetch cannot overwrite a newer schedule"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
+                check: {
+                    $0.contains(".arrangeDraggable(")
+                        && $0.contains("enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
+                },
+                bad: ".arrangeDraggable(payload, enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
+                message: "Task list rows are drag sources for the today timeline only on Mac, only for editable lists, and never while completed or completing"
             ),
         ]
 

@@ -134,7 +134,7 @@ final class DayDoIPadTests: XCTestCase {
 
         // Navigate via slide-in sidebar to list 工作.
         openListWorkFromSidebar()
-        XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists, "Unselected iPad tasks list must not show empty detail column")
+        XCTAssertFalse(app.descendants(matching: .any)["macTodayTimeline"].exists, "Unselected iPad tasks list must not show empty detail column")
         XCTAssertFalse(app.staticTexts["已顯示全部"].exists, "iPad task list should not show 已顯示全部 footer")
         shot("ipad-landscape-list-work")
 
@@ -451,7 +451,7 @@ final class DayDoIPadTests: XCTestCase {
         // Tasks unselected: no empty right column, sidebar hidden by default, list spans full width.
         let inboxRow = sidebarSmartButton("inbox")
         XCTAssertFalse(inboxRow.exists, "iPad sidebar must be hidden by default in landscape")
-        XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["macTodayTimeline"].exists)
         XCTAssertFalse(app.buttons["sidebar.calendar"].exists, "Tabs must not appear in the task sidebar")
         let windowWidth = app.windows.firstMatch.frame.width
         let taskRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '準備週一產品會議簡報'")).element(boundBy: 1)
@@ -490,7 +490,7 @@ final class DayDoIPadTests: XCTestCase {
         // 1. Close detail with ×.
         closeBtn.tap()
         XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), "Closing detail with × should dismiss panel")
-        XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["macTodayTimeline"].exists)
 
         // 2. Re-open and close detail by tapping the dimmed scrim.
         XCTAssertTrue(taskRow.waitForExistence(timeout: 3))
@@ -513,7 +513,7 @@ final class DayDoIPadTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(app.buttons["rail.tasks"].waitForExistence(timeout: 3))
         XCTAssertFalse(inboxRow.exists, "iPad sidebar must remain hidden by default in portrait")
-        XCTAssertFalse(app.staticTexts["選擇一項任務查看詳情"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["macTodayTimeline"].exists)
         shot("ipad-portrait-tasks-unselected")
     }
 
