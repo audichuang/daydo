@@ -56,11 +56,13 @@
 		89B94B87A61D72EF1CFA46D5 /* CalendarSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E18632D4E873102B5682175 /* CalendarSupport.swift */; };
 		8B10563B736513F0781C4C32 /* Kanban.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EF2F09AD6C9E56FD3D1D59 /* Kanban.swift */; };
 		9382E944C83C370BBFA5B6A9 /* MacIconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6133FAA132BD71F91058784C /* MacIconRail.swift */; };
+		949CB20CD768FA1F37260E4E /* CalendarPinchGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C1A618860D3E8D8A5E7F811 /* CalendarPinchGesture.swift */; };
 		971DBD236D629470649D00B3 /* NextWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4977F811E6EBE5878C8AC687 /* NextWidgetView.swift */; };
 		9803CD51FA1D1364EDA06C05 /* AuthHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79993C7D027C693E1C9C59F6 /* AuthHelpers.swift */; };
 		9DE13837DFEF598B194246BF /* EmailCodeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ADEC473BDFFAA8532008340 /* EmailCodeSheet.swift */; };
 		A087FC82AD3BEED279F6F0D4 /* DayDoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4148E35FBA61D1882A2ED98F /* DayDoCore */; };
 		A09DD300D30621E6BB76E532 /* CalendarScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 191CAB9AC23B63A11798C608 /* CalendarScreen.swift */; };
+		A37CCFC36870F8B160636E28 /* CalendarArrangePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01D49B723B310AA5902E3C1 /* CalendarArrangePanel.swift */; };
 		A76CA81AB7C79056C7BBF883 /* WidgetTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A02351805458F23E7DB226 /* WidgetTheme.swift */; };
 		A9A163BCA2F8C530E2BB886F /* InviteConfirmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E972CA08F300535959331DF9 /* InviteConfirmSheet.swift */; };
 		ABABD37BC1A84C1520D677C0 /* BottomNav.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A51AA0A1C2D956AC2F3DAD3 /* BottomNav.swift */; };
@@ -151,6 +153,7 @@
 		27AA2C60EB1CC6E0C424AA06 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		27AE9AE733071F3B645C0DE2 /* DayDoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DayDoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		294FD769F03D3E501F35CB42 /* DatePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatePanel.swift; sourceTree = "<group>"; };
+		2C1A618860D3E8D8A5E7F811 /* CalendarPinchGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarPinchGesture.swift; sourceTree = "<group>"; };
 		2E477F2C75D83F9691F85C75 /* DayDoIPadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoIPadTests.swift; sourceTree = "<group>"; };
 		30D1D6ECFB182EB98781B8A8 /* TimeGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeGrid.swift; sourceTree = "<group>"; };
 		3169730DAA2FAB58744EC60A /* DayDoPerfTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoPerfTests.swift; sourceTree = "<group>"; };
@@ -191,6 +194,7 @@
 		97A90D02BCBCF71D04D4C5C8 /* DataSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSettingsView.swift; sourceTree = "<group>"; };
 		9D61E72DC8230A89B6E82FE3 /* ComposerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerSheet.swift; sourceTree = "<group>"; };
 		9E77D7DE04212613A85FC8CC /* ShareListSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareListSheet.swift; sourceTree = "<group>"; };
+		A01D49B723B310AA5902E3C1 /* CalendarArrangePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarArrangePanel.swift; sourceTree = "<group>"; };
 		A03E4F4F2382B3778BBF551C /* MeProfileSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeProfileSheet.swift; sourceTree = "<group>"; };
 		A07DB7FD00AA715AC5164F20 /* KeychainSyncTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainSyncTokenStore.swift; sourceTree = "<group>"; };
 		A4D1E070C3D52697E182FF79 /* MacTaskColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTaskColumns.swift; sourceTree = "<group>"; };
@@ -223,7 +227,7 @@
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
 		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_BE5B0C7B-378F-4FA5-9057-6E76B886D0AD" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -482,10 +486,12 @@
 			isa = PBXGroup;
 			children = (
 				7985BDC3ACD3D4C995BE2920 /* CalendarAgenda.swift */,
+				A01D49B723B310AA5902E3C1 /* CalendarArrangePanel.swift */,
 				076F0CB347C1471723C264E0 /* CalendarDateGrid.swift */,
 				41454F9766D50CA52E79A11C /* CalendarMacSidebar.swift */,
 				E6DED1A0319AAD185C8B69A5 /* CalendarMonth.swift */,
 				94550FCCDD97961EE2C5FBC9 /* CalendarPanGesture.swift */,
+				2C1A618860D3E8D8A5E7F811 /* CalendarPinchGesture.swift */,
 				191CAB9AC23B63A11798C608 /* CalendarScreen.swift */,
 				0E18632D4E873102B5682175 /* CalendarSupport.swift */,
 				E1D318061459C18F785F97EC /* CalendarYear.swift */,
@@ -516,10 +522,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_3D75F542-F4D9-4F16-8F8D-07C85F2C00F4" /* ios */ = {
+		"TEMP_FF436338-19B3-45BD-85AD-6374927652C7" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */,
+				"TEMP_BE5B0C7B-378F-4FA5-9057-6E76B886D0AD" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -727,10 +733,12 @@
 				9803CD51FA1D1364EDA06C05 /* AuthHelpers.swift in Sources */,
 				ABABD37BC1A84C1520D677C0 /* BottomNav.swift in Sources */,
 				736A4492BF6E20CF309F350C /* CalendarAgenda.swift in Sources */,
+				A37CCFC36870F8B160636E28 /* CalendarArrangePanel.swift in Sources */,
 				F2B81DC6BB1F2AA3D44AF157 /* CalendarDateGrid.swift in Sources */,
 				79E6E97454FDE458251D1B9F /* CalendarMacSidebar.swift in Sources */,
 				46BCE06D5F739C6CC8B33D6C /* CalendarMonth.swift in Sources */,
 				368E73D7B1D136FF7E32B8CA /* CalendarPanGesture.swift in Sources */,
+				949CB20CD768FA1F37260E4E /* CalendarPinchGesture.swift in Sources */,
 				A09DD300D30621E6BB76E532 /* CalendarScreen.swift in Sources */,
 				89B94B87A61D72EF1CFA46D5 /* CalendarSupport.swift in Sources */,
 				63B2EFBBF12C03FD2604F4CA /* CalendarYear.swift in Sources */,
@@ -860,7 +868,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_BE5B0C7B-378F-4FA5-9057-6E76B886D0AD" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -977,7 +985,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_4922A10B-031E-4601-BF6C-A4E41CDA400C" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_BE5B0C7B-378F-4FA5-9057-6E76B886D0AD" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;

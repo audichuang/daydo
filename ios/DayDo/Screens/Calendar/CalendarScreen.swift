@@ -24,6 +24,11 @@ struct CalendarScreen: View {
         initialValue: [],
         isSameQuery: { $0.queryKey == $1.queryKey }
     )
+    @State private var arrangeQuery = ResidentQuery<ArrangeReload, [TodoTask]>(
+        initialValue: [],
+        isSameQuery: { $0.queryKey == $1.queryKey }
+    )
+    @State private var showArrangePanel = false
     @State private var drag = CalendarDragState()
     @State private var cache = CalendarDerivedCache()
     @State private var shiftDir = 0
@@ -46,11 +51,12 @@ struct CalendarScreen: View {
     /// In a narrow Mac window the sidebar steps aside while the detail pane is open, so the
     /// grid keeps a readable width.
     private var macSidebarVisible: Bool {
-        showMacSidebar && (canvasWidth >= 1100 || model.inlineCalendarTaskId == nil)
+        showMacSidebar && (canvasWidth >= 1100 || (model.inlineCalendarTaskId == nil && !showArrangePanel))
     }
 
     private var tasks: [TodoTask] { query.value }
     private var tasksVersion: Int { query.version }
+    private var arrangeTasks: [TodoTask] { arrangeQuery.value }
 
     private var currentReload: CalReload {
         CalReload(range: range, member: effectiveMemberFilter, completed: showCompleted, revision: model.revision)
@@ -58,6 +64,14 @@ struct CalendarScreen: View {
 
     private var activeReload: CalReload? {
         isActive ? currentReload : nil
+    }
+
+    private var currentArrangeReload: ArrangeReload {
+        ArrangeReload(project: projectFilter, member: effectiveMemberFilter, revision: model.revision)
+    }
+
+    private var activeArrangeReload: ArrangeReload? {
+        (isActive && isRegular && showArrangePanel) ? currentArrangeReload : nil
     }
 
     /// Mac has no 清單 mode (small month beside a day agenda is a tablet layout); a stored
@@ -99,6 +113,9 @@ struct CalendarScreen: View {
         .task(id: activeReload) {
             await load(for: activeReload)
         }
+        .task(id: activeArrangeReload) {
+            await loadArrange(for: activeArrangeReload)
+        }
         .onAppear { applyPendingCalendarDay() }
         .onChange(of: model.calendarCommandTrigger) { _, _ in
             guard isActive, let action = model.calendarCommandAction else { return }
@@ -111,6 +128,18 @@ struct CalendarScreen: View {
                 if mode != targetMode {
                     setMode(targetMode)
                 }
+            case .closeArrange:
+                closeArrangePanel()
+            }
+        }
+        .onChange(of: model.inlineCalendarTaskId) { _, newId in
+            if newId != nil && showArrangePanel {
+                closeArrangePanel()
+            }
+        }
+        .onChange(of: isRegular) { _, regular in
+            if !regular && showArrangePanel {
+                showArrangePanel = false
             }
         }
         .onChange(of: CalActivation(isActive: isActive, navTrigger: model.calendarNavigationTrigger)) { old, new in
@@ -181,8 +210,19 @@ struct CalendarScreen: View {
                             filters.padding(.horizontal, 16).padding(.top, !Platform.isMac ? 4 : 0).padding(.bottom, 6)
                         }
                         content
+                            .overlay(alignment: .trailing) {
+                                if showArrangePanel {
+                                    CalendarArrangePanel(
+                                        tasks: arrangeTasks,
+                                        panelWidth: PadPanelLayout.arrangeWidth(for: canvasWidth),
+                                        onClose: { showArrangePanel = false }
+                                    )
+                                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                                }
+                            }
+                            .animation(Motion.drawer(reduceMotion), value: showArrangePanel)
                     }
-                    if !Platform.isMac && !model.isViewer(projectId: projectFilter) {
+                    if !Platform.isMac && !showArrangePanel && !model.isViewer(projectId: projectFilter) {
                         VStack {
                             Spacer(minLength: 0)
                             HStack {
@@ -268,6 +308,7 @@ struct CalendarScreen: View {
         if memberFilter != nil { memberFilter = nil }
         if projectFilter != nil { projectFilter = nil }
         if returnModeFromDay != nil { returnModeFromDay = nil }
+        if showArrangePanel { showArrangePanel = false }
         if shiftDir != 0 { shiftDir = 0 }
         switch mode {
         case .list:
@@ -423,6 +464,25 @@ struct CalendarScreen: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 6) {
+                Button { toggleArrangePanel() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: 15, weight: .medium))
+                        Text("安排任務")
+                            .txt(15, .medium)
+                    }
+                    .foregroundStyle(showArrangePanel ? accent.text : Palette.text)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(Capsule().fill(showArrangePanel ? accent.soft : Palette.control))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.press)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("安排任務")
+                .accessibilityAddTraits(showArrangePanel ? .isSelected : [])
+                .accessibilityIdentifier("calendarArrange")
+
                 Button { goToday() } label: {
                     Text("今天")
                         .txt(15, .medium)
@@ -652,6 +712,17 @@ struct CalendarScreen: View {
 
     @ViewBuilder
     private var moreMenuContent: some View {
+        if Platform.isMac {
+            Button {
+                toggleArrangePanel()
+            } label: {
+                if showArrangePanel {
+                    Label("安排任務", systemImage: "checkmark")
+                } else {
+                    Label("安排任務", systemImage: "tray.and.arrow.down")
+                }
+            }
+        }
         Button("回到今天", systemImage: "arrow.uturn.backward") { goToday() }
         Button(showCompleted ? "隱藏已完成" : "顯示已完成", systemImage: "checkmark.circle") { showCompleted.toggle() }
         Menu("清單篩選", systemImage: "line.3.horizontal.decrease") {
@@ -767,6 +838,75 @@ struct CalendarScreen: View {
         if case .failed(let error) = outcome {
             model.errorMessage = error.localizedDescription
         }
+    }
+
+    private func loadArrange(for reload: ArrangeReload?) async {
+        let outcome = await arrangeQuery.run(activeKey: reload) { key in
+            let q = TaskQuery(projectId: key.project, includeCompleted: false, memberId: key.member)
+            let active = try await model.api.listTasks(q)
+            return TaskGrouping.undatedTasks(active)
+        } apply: { sameQuery, commit in
+            if sameQuery {
+                withAnimation(Motion.layout(reduceMotion)) { commit() }
+            } else {
+                commit()
+            }
+        }
+        if case .failed(let error) = outcome {
+            model.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func toggleArrangePanel() {
+        withAnimation(Motion.drawer(reduceMotion)) {
+            let opening = !showArrangePanel
+            showArrangePanel = opening
+            if opening, model.inlineDetailSubpageTaskId == nil {
+                model.calendarInspectorTaskId = nil
+            }
+        }
+    }
+
+    private func closeArrangePanel() {
+        guard showArrangePanel else { return }
+        withAnimation(Motion.drawer(reduceMotion)) {
+            showArrangePanel = false
+        }
+    }
+
+    private func canScheduleArrangedTask(_ taskId: String) -> Bool {
+        guard let task = arrangeTasks.first(where: { $0.id == taskId }) else { return false }
+        return !model.isViewer(projectId: task.projectId)
+    }
+
+    private func dropArrangedTask(_ taskId: String, onto day: LocalDay) -> Bool {
+        guard canScheduleArrangedTask(taskId) else { return false }
+        let schedule = TimeGridDrag.allDaySchedule(on: day)
+        assignArrangedTask(taskId: taskId, schedule: schedule)
+        return true
+    }
+
+    private func dropArrangedTask(_ taskId: String, onto day: LocalDay, startMinute: Int) -> Bool {
+        guard canScheduleArrangedTask(taskId) else { return false }
+        let schedule = TimeGridDrag.timedSlotSchedule(on: day, startMinute: startMinute, in: model.timeZone)
+        assignArrangedTask(taskId: taskId, schedule: schedule)
+        return true
+    }
+
+    private func assignArrangedTask(taskId: String, schedule: Schedule) {
+        var input = UpdateTaskInput(taskId: taskId)
+        input.schedule = .set(schedule)
+        let finalInput = input
+        Task {
+            _ = await model.perform { try await $0.updateTask(finalInput) }
+            await load(for: currentReload)
+            await loadArrange(for: activeArrangeReload)
+        }
+    }
+
+    private func handlePinchStep(_ direction: CalendarProjection.PinchDirection) {
+        guard let target = CalendarProjection.pinchTarget(from: mode, direction: direction) else { return }
+        setMode(target)
     }
 
     var filtered: [TodoTask] {
@@ -1025,7 +1165,8 @@ struct CalendarScreen: View {
                                     selected = d
                                     month = d.firstOfMonth
                                 }
-                            }
+                            },
+                            onDropTask: isRegular ? { taskId, day in dropArrangedTask(taskId, onto: day) } : nil
                         )
                         .id("week-agenda-\(pageSequence)")
                         .transition(pageTransition)
@@ -1041,7 +1182,8 @@ struct CalendarScreen: View {
                                  tapSlot: { d, m in compose(day: d, minute: m) },
                                  createRange: { d, s, e in compose(day: d, minute: s, endMinute: e) },
                                  moveTask: { task, draft in moveTask(task, to: draft) },
-                                 tapDay: openDayView)
+                                 tapDay: openDayView,
+                                 onDropTask: isRegular ? { taskId, day, startMinute in dropArrangedTask(taskId, onto: day, startMinute: startMinute) } : nil)
                             .id("\(mode.rawValue)-\(pageSequence)")
                             .transition(pageTransition)
                     }
@@ -1051,6 +1193,12 @@ struct CalendarScreen: View {
                 .gesture(horizontalOnlySwipe)
             }
         }
+        .modifier(IPadCalendarPinchModifier(
+            isRegular: isRegular,
+            isEnabled: !gridDragLock.isActive && model.inlineCalendarTaskId == nil && CalendarProjection.canPinch(in: mode),
+            canBegin: { !gridDragLock.isActive && model.inlineCalendarTaskId == nil },
+            onStep: handlePinchStep
+        ))
         .onChange(of: modeRaw) { oldRaw, _ in
             // Non-animated cleanup when mode changes.
             let oldMode = CalMode(rawValue: oldRaw) ?? Self.overviewMode
@@ -1325,7 +1473,8 @@ struct CalendarScreen: View {
                         task: { id in tasks.first { $0.id == id } },
                         create: { d in
                             if canCreate { compose(day: d, minute: nil) }
-                        }
+                        },
+                        onDropTask: { taskId, day in dropArrangedTask(taskId, onto: day) }
                     )
                     .equatable()
                 }

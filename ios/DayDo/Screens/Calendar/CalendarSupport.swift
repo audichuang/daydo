@@ -62,3 +62,18 @@ struct TimeGridScrollKey: Equatable { var days: [LocalDay]; var resetToken: Int 
 struct CalQueryKey: Equatable { var range: ClosedRange<LocalDay>; var member: String?; var completed: Bool }
 
 struct CalAgendaContext: Hashable { var day: LocalDay; var member: String?; var project: String?; var completed: Bool }
+
+struct ArrangeReload: Hashable {
+    var project: String?
+    var member: String?
+    var revision: Int
+
+    var queryKey: ArrangeQueryKey {
+        ArrangeQueryKey(project: project, member: member)
+    }
+}
+
+struct ArrangeQueryKey: Equatable {
+    var project: String?
+    var member: String?
+}

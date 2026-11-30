@@ -10,6 +10,7 @@ enum PadPanelLayout {
     static let landscapeDetailWidth: CGFloat = 420
     static let portraitDetailWidth: CGFloat = 560
     static let sidebarWidth: CGFloat = 280
+    static let arrangeWidth: CGFloat = 300
     static let dividerWidth: CGFloat = 1
 
     /// Width of the right slide-in detail panel for the workspace beside `PadIconRail`:
@@ -23,6 +24,11 @@ enum PadPanelLayout {
     /// Width of the left slide-in list sidebar, never wider than the workspace itself.
     static func sidebarWidth(for availableWidth: CGFloat) -> CGFloat {
         max(0, min(sidebarWidth, availableWidth))
+    }
+
+    /// Width of the right slide-in arrange-tasks panel over the calendar.
+    static func arrangeWidth(for availableWidth: CGFloat) -> CGFloat {
+        max(0, min(arrangeWidth, availableWidth))
     }
 
     static func allowsDetailSwipeDismiss(

@@ -4,9 +4,21 @@ import Foundation
 /// dragging timed blocks and creating ranges on the calendar time grid.
 public enum TimeGridDrag {
     public static let stepMinutes = 15
+    public static let dropSlotStepMinutes = 30
+    public static let arrangeDurationMinutes = 60
     public static let maxStartMinute = 24 * 60 - stepMinutes
     public static let minBlockHeight = 18.0
     public static let blockVerticalGap = 2.0
+
+    public struct DropSlot: Equatable, Sendable {
+        public var day: LocalDay
+        public var startMinute: Int
+
+        public init(day: LocalDay, startMinute: Int) {
+            self.day = day
+            self.startMinute = startMinute
+        }
+    }
 
     /// Minimum visual duration (in minutes) occupied by a timed block at `hourHeight`
     /// so blocks clamped to `minBlockHeight` plus `blockVerticalGap` do not visually
@@ -200,5 +212,89 @@ public enum TimeGridDrag {
     ) -> Int {
         let dm = snap(deltaMinutes, step: step)
         return min(maxEnd, max(end + dm, start + step))
+    }
+
+    /// Maps a vertical coordinate in time-grid content space to a floored `step`-minute slot
+    /// clamped to `0...(24 * 60 - step)`.
+    public static func dropStartMinute(
+        y: Double,
+        hourHeight: Double,
+        step: Int = dropSlotStepMinutes
+    ) -> Int {
+        guard hourHeight > 0, step > 0 else { return 0 }
+        let rawMinutes = y / hourHeight * 60.0
+        let floored = Int(floor(rawMinutes / Double(step))) * step
+        return max(0, min(24 * 60 - step, floored))
+    }
+
+    /// Maps a drop point `(x, y)` in time-grid content space to a target day and start minute,
+    /// returning `nil` when dropped outside the day columns (e.g. in the hour gutter).
+    public static func dropSlot(
+        x: Double,
+        y: Double,
+        days: [LocalDay],
+        gutter: Double,
+        columnWidth: Double,
+        hourHeight: Double,
+        step: Int = dropSlotStepMinutes
+    ) -> DropSlot? {
+        guard columnWidth > 0, hourHeight > 0, !days.isEmpty else { return nil }
+        guard x >= gutter, x < gutter + columnWidth * Double(days.count) else { return nil }
+        let col = columnIndex(x: x, gutter: gutter, columnWidth: columnWidth, columnCount: days.count)
+        let startMinute = dropStartMinute(y: y, hourHeight: hourHeight, step: step)
+        return DropSlot(day: days[col], startMinute: startMinute)
+    }
+
+    /// Builds an all-day schedule when an undated task is dropped onto a calendar day cell.
+    public static func allDaySchedule(on day: LocalDay) -> Schedule {
+        .allDay(day)
+    }
+
+    /// Builds a timed schedule when a task is dropped onto a time-grid slot using explicit
+    /// Gregorian calendar components in `timeZone` (DST-safe; never midnight + offset).
+    public static func timedSlotSchedule(
+        on day: LocalDay,
+        startMinute: Int,
+        durationMinutes: Int = arrangeDurationMinutes,
+        in timeZone: TimeZone
+    ) -> Schedule {
+        let clampedStart = max(0, min(24 * 60 - 1, startMinute))
+        let clampedDuration = max(stepMinutes, durationMinutes)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+
+        let startComps = DateComponents(
+            year: day.year,
+            month: day.month,
+            day: day.day,
+            hour: clampedStart / 60,
+            minute: clampedStart % 60
+        )
+        let startDate = cal.date(from: startComps)!
+
+        let endTotal = clampedStart + clampedDuration
+        let endTargetDay = day.adding(days: endTotal / 1440)
+        let endMinuteOfDay = endTotal % 1440
+        let endComps = DateComponents(
+            year: endTargetDay.year,
+            month: endTargetDay.month,
+            day: endTargetDay.day,
+            hour: endMinuteOfDay / 60,
+            minute: endMinuteOfDay % 60
+        )
+        var endDate = cal.date(from: endComps)!
+        if endDate <= startDate {
+            endDate = cal.date(byAdding: .minute, value: clampedDuration, to: startDate)!
+        }
+
+        let resolvedStart = cal.dateComponents([.year, .month, .day, .hour, .minute], from: startDate)
+        let resolvedEnd = cal.dateComponents([.year, .month, .day, .hour, .minute], from: endDate)
+        return Schedule(
+            startDay: LocalDay(year: resolvedStart.year!, month: resolvedStart.month!, day: resolvedStart.day!),
+            startMinute: resolvedStart.hour! * 60 + resolvedStart.minute!,
+            endDay: LocalDay(year: resolvedEnd.year!, month: resolvedEnd.month!, day: resolvedEnd.day!),
+            endMinute: resolvedEnd.hour! * 60 + resolvedEnd.minute!,
+            timeZone: timeZone.identifier
+        )
     }
 }

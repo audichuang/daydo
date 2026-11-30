@@ -445,4 +445,69 @@ import Testing
         #expect(TimeGridDrag.resizeEnd(start: 600, end: 660, deltaMinutes: -200, step: 15, maxEnd: 1440) == 615)
         #expect(TimeGridDrag.resizeEnd(start: 600, end: 660, deltaMinutes: 2000, step: 15, maxEnd: 1440) == 1440)
     }
+
+    @Test func dropSlotSnapsAndValidatesBounds() {
+        let days = [day("2026-12-06"), day("2026-12-07"), day("2026-12-08")]
+        let gutter = 52.0
+        let colW = 100.0
+        let hourH = 52.0
+
+        // Gutter and right-out-of-bounds reject drops.
+        #expect(TimeGridDrag.dropSlot(x: 10, y: 520, days: days, gutter: gutter, columnWidth: colW, hourHeight: hourH) == nil)
+        #expect(TimeGridDrag.dropSlot(x: gutter + 300, y: 520, days: days, gutter: gutter, columnWidth: colW, hourHeight: hourH) == nil)
+
+        // Inside 10:00..10:30 floors to 10:00; 10:30..11:00 floors to 10:30.
+        let slot1 = TimeGridDrag.dropSlot(x: gutter + 10, y: 10.2 * hourH, days: days, gutter: gutter, columnWidth: colW, hourHeight: hourH)
+        #expect(slot1 == TimeGridDrag.DropSlot(day: days[0], startMinute: 600))
+
+        let slot2 = TimeGridDrag.dropSlot(x: gutter + 150, y: 10.6 * hourH, days: days, gutter: gutter, columnWidth: colW, hourHeight: hourH)
+        #expect(slot2 == TimeGridDrag.DropSlot(day: days[1], startMinute: 630))
+
+        // Clamps negative and past-24:00 drops.
+        #expect(TimeGridDrag.dropStartMinute(y: -20, hourHeight: hourH) == 0)
+        #expect(TimeGridDrag.dropStartMinute(y: 25 * hourH, hourHeight: hourH) == 23 * 60 + 30)
+    }
+
+    @Test func allDayAndTimedSlotSchedulesUseCalendarComponentsAcrossDST() {
+        let target = day("2026-12-07")
+        #expect(TimeGridDrag.allDaySchedule(on: target) == .allDay(target))
+
+        // Standard 1-hour slot in Asia/Taipei.
+        let taipeiSlot = TimeGridDrag.timedSlotSchedule(on: target, startMinute: 10 * 60, in: taipei)
+        #expect(taipeiSlot == Schedule(startDay: target, startMinute: 600, endDay: target, endMinute: 660, timeZone: "Asia/Taipei"))
+
+        // Crossing midnight: 23:30 -> next day 00:30 (1 hour).
+        let overnight = TimeGridDrag.timedSlotSchedule(on: target, startMinute: 23 * 60 + 30, in: taipei)
+        #expect(overnight == Schedule(startDay: target, startMinute: 1410, endDay: target.adding(days: 1), endMinute: 30, timeZone: "Asia/Taipei"))
+        #expect(overnight.durationMinutes == 60)
+
+        // DST spring-forward day in America/Los_Angeles (2026-03-08, 02:00 -> 03:00):
+        // 09:00 must remain 09:00..10:00 wall-clock (midnight + offset would shift to 10:00).
+        let la = TimeZone(identifier: "America/Los_Angeles")!
+        let springForward = day("2026-03-08")
+        let springNine = TimeGridDrag.timedSlotSchedule(on: springForward, startMinute: 9 * 60, in: la)
+        #expect(springNine.startDay == springForward)
+        #expect(springNine.startMinute == 9 * 60)
+        #expect(springNine.endDay == springForward)
+        #expect(springNine.endMinute == 10 * 60)
+        #expect(springNine.timeZone == "America/Los_Angeles")
+        #expect(springNine.apiStart == "2026-03-08T09:00:00-07:00")
+        #expect(springNine.apiDue == "2026-03-08T10:00:00-07:00")
+
+        // Dropping inside the non-existent 02:00 DST gap still yields a valid non-empty 1-hour block.
+        let springGap = TimeGridDrag.timedSlotSchedule(on: springForward, startMinute: 2 * 60, in: la)
+        #expect(springGap.startMinute == 3 * 60)
+        #expect(springGap.endMinute == 4 * 60)
+
+        // DST fall-back day in America/Los_Angeles (2026-11-01):
+        // 09:00 must remain 09:00..10:00 wall-clock (midnight + offset would shift to 08:00).
+        let fallBack = day("2026-11-01")
+        let fallNine = TimeGridDrag.timedSlotSchedule(on: fallBack, startMinute: 9 * 60, in: la)
+        #expect(fallNine.startDay == fallBack)
+        #expect(fallNine.startMinute == 9 * 60)
+        #expect(fallNine.endDay == fallBack)
+        #expect(fallNine.endMinute == 10 * 60)
+        #expect(fallNine.apiStart == "2026-11-01T09:00:00-08:00")
+        #expect(fallNine.apiDue == "2026-11-01T10:00:00-08:00")
+    }
 }

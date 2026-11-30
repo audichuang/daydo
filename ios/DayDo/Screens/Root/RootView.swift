@@ -106,7 +106,11 @@ struct RootView: View {
                             },
                             onEscape: {
                                 if model.tab == .calendar {
-                                    model.calendarInspectorTaskId = nil
+                                    if model.calendarInspectorTaskId != nil {
+                                        model.calendarInspectorTaskId = nil
+                                    } else {
+                                        model.triggerCalendarCommand(.closeArrange)
+                                    }
                                 } else if model.selectedTaskId != nil {
                                     model.selectedTaskId = nil
                                 }

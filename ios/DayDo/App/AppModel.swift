@@ -190,6 +190,7 @@ final class AppModel {
         case next
         case today
         case setMode(CalMode)
+        case closeArrange
     }
     var calendarCommandAction: CalendarCommandAction?
     var calendarCommandTrigger = 0

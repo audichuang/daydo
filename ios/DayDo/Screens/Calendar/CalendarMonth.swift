@@ -334,6 +334,8 @@ struct WeekRow: View, Equatable {
     var task: (String) -> TodoTask? = { _ in nil }
     /// Mac double-click / iPad double-tap or long-press adds a task on that day.
     var create: (LocalDay) -> Void = { _ in }
+    /// Regular (iPad/Mac) drag-and-drop scheduling from `CalendarArrangePanel` onto a day cell.
+    var onDropTask: ((String, LocalDay) -> Bool)? = nil
 
     private var laneH: CGFloat { style.laneHeight }
     private var topInset: CGFloat { style.topInset }
@@ -578,6 +580,12 @@ struct WeekRow: View, Equatable {
                             }
                         }
                         .opacity(fillsHeight ? 1 : (inMonth ? 1 : 0.4))
+                        .modifier(MonthDayDropTargetModifier(
+                            enabled: fillsHeight && onDropTask != nil,
+                            day: d,
+                            reduceMotion: reduceMotion,
+                            onDropTask: { taskId in onDropTask?(taskId, d) ?? false }
+                        ))
                         .overlay(alignment: .leading) {
                             if style == .mac && i > 0 {
                                 Rectangle().fill(Palette.separator).frame(width: 1)
@@ -663,6 +671,12 @@ struct WeekRow: View, Equatable {
                 }
             }
             .clipped()
+            .modifier(WeekRowDropFallbackModifier(
+                enabled: fillsHeight && onDropTask != nil,
+                days: week.days,
+                columnWidth: colW,
+                onDropTask: { taskId, day in onDropTask?(taskId, day) ?? false }
+            ))
         }
         .frame(height: fillsHeight ? nil : week.rowHeight)
         .frame(maxHeight: fillsHeight ? .infinity : nil)
@@ -715,6 +729,58 @@ struct PadDayMarker: View {
             } else if isToday {
                 Circle().strokeBorder(accent.color, lineWidth: 1.5)
             }
+        }
+    }
+}
+
+private struct MonthDayDropTargetModifier: ViewModifier {
+    @Environment(\.accent) private var accent
+    var enabled: Bool
+    var day: LocalDay
+    var reduceMotion: Bool
+    var onDropTask: (String) -> Bool
+
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .background(isTargeted ? accent.soft.opacity(0.45) : .clear)
+                .overlay {
+                    if isTargeted {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(accent.color, lineWidth: 1.5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(Motion.toggle(reduceMotion), value: isTargeted)
+                .dropDestination(for: CalendarArrangeDragPayload.self) { items, _ in
+                    guard let item = items.first else { return false }
+                    return onDropTask(item.arrangeTaskId)
+                } isTargeted: { targeted in
+                    isTargeted = targeted
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private struct WeekRowDropFallbackModifier: ViewModifier {
+    var enabled: Bool
+    var days: [LocalDay]
+    var columnWidth: CGFloat
+    var onDropTask: (String, LocalDay) -> Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.dropDestination(for: CalendarArrangeDragPayload.self) { items, location in
+                guard let item = items.first, columnWidth > 0, !days.isEmpty else { return false }
+                let col = max(0, min(days.count - 1, Int(floor(location.x / columnWidth))))
+                return onDropTask(item.arrangeTaskId, days[col])
+            }
+        } else {
+            content
         }
     }
 }

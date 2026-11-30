@@ -3176,4 +3176,168 @@ private let guards: [Guard] = [
         }
         #expect(offenses.isEmpty, "Phone type / onAccent guards failed:\n\(offenses.joined(separator: "\n"))")
     }
+
+    /// Big-screen T3 guards:
+    /// 1. The 「安排任務」 panel is one shared SwiftUI component (`CalendarArrangePanel`)
+    ///    mounted once in `CalendarScreen.regularBody` (shared by iPad regular & Mac, never iPhone),
+    ///    with iPad's visible top-bar button and Mac's 「⋯」 menu entry.
+    /// 2. Calendar pinch (`CalendarPinchGesture` / `IPadCalendarPinchModifier`) is gated strictly
+    ///    to iPad regular (`isRegular && !Platform.isMac`) and emits at most one step per gesture.
+    /// 3. Dropping a task onto a time-grid slot builds its timed schedule via `TimeGridDrag.timedSlotSchedule`
+    ///    using explicit `DateComponents` in the device time zone (never `startOfDay` or midnight + offset).
+    @Test func calendarArrangePanelAndIPadPinchGuards() throws {
+        struct Rule {
+            var file: String
+            var check: (String) -> Bool
+            var bad: String
+            var message: String
+        }
+
+        let arrangePanelFiles = swiftFiles(in: ["ios/DayDo"]).filter { rel in
+            (try? codeLines(rel).contains("struct CalendarArrangePanel")) == true
+        }
+        #expect(
+            arrangePanelFiles == ["ios/DayDo/Screens/Calendar/CalendarArrangePanel.swift"],
+            "Expected exactly one shared CalendarArrangePanel component; found: \(arrangePanelFiles)"
+        )
+
+        let duplicatePanelNames = swiftFiles(in: ["ios/DayDo"]).filter { rel in
+            let code = (try? codeLines(rel)) ?? ""
+            return code.contains("struct MacArrangePanel")
+                || code.contains("struct PadArrangePanel")
+                || code.contains("struct MacCalendarArrangePanel")
+                || code.contains("struct PadCalendarArrangePanel")
+        }
+        #expect(
+            duplicatePanelNames.isEmpty,
+            "Arrange panel must remain one shared component for iPad and Mac, not platform duplicates: \(duplicatePanelNames)"
+        )
+
+        let calCode = try codeLines("ios/DayDo/Screens/Calendar/CalendarScreen.swift")
+        let regularBody = try propertyBody(named: "regularBody", in: calCode)
+        let compactBody = try propertyBody(named: "compactBody", in: calCode)
+        let padHeader = try propertyBody(named: "padHeader", in: calCode)
+        let moreMenu = try propertyBody(named: "moreMenuContent", in: calCode)
+
+        let regularCheck: (String) -> Bool = {
+            $0.components(separatedBy: "CalendarArrangePanel(").count - 1 == 1
+                && $0.contains("PadPanelLayout.arrangeWidth(for:")
+                && $0.contains("Motion.drawer(reduceMotion)")
+        }
+        #expect(regularCheck(regularBody), "CalendarScreen.regularBody must mount the shared CalendarArrangePanel once with PadPanelLayout")
+        #expect(!regularCheck("if Platform.isMac { MacArrangePanel() } else { PadArrangePanel() }"), "negative example passed: regularBody arrange panel guard")
+
+        let compactCheck: (String) -> Bool = {
+            !$0.contains("CalendarArrangePanel") && !$0.contains("showArrangePanel")
+        }
+        #expect(compactCheck(compactBody), "CalendarScreen.compactBody (iPhone) must never mount CalendarArrangePanel")
+        #expect(!compactCheck("CalendarArrangePanel(tasks: [], panelWidth: 300, onClose: {})"), "negative example passed: compactBody arrange panel guard")
+
+        let entryCheck: (String, String) -> Bool = { header, menu in
+            header.contains("calendarArrange")
+                && header.contains("安排任務")
+                && menu.contains("if Platform.isMac")
+                && menu.contains("安排任務")
+        }
+        #expect(entryCheck(padHeader, moreMenu), "iPad padHeader must expose calendarArrange button and Mac moreMenuContent must gate 安排任務 behind Platform.isMac")
+        #expect(!entryCheck("Text(\"今天\")", "Button(\"安排任務\") {}"), "negative example passed: entry point guard")
+
+        let rules = [
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarArrangePanel.swift",
+                check: {
+                    $0.contains("struct CalendarArrangePanel")
+                        && $0.contains("PadPanelDragState")
+                        && $0.contains("PadPanelLayout.shouldDismissRightPanel")
+                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
+                        && $0.contains("!model.isViewer(projectId: task.projectId)")
+                        && $0.contains(".arrangeDraggable(")
+                },
+                bad: "struct CalendarArrangePanel { var body: some View { Text(\"x\").draggable(payload) } }",
+                message: "CalendarArrangePanel must reuse PadPanelLayout/PadPanelDragState, gate dragging on !isViewer, and use global drag coordinates"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarPinchGesture.swift",
+                check: {
+                    $0.contains("if isRegular && !Platform.isMac")
+                        && $0.contains("CalendarProjection.pinchDirection(forScale:")
+                        && $0.contains("hasStepped = true")
+                        && $0.contains("guard !context.coordinator.hasStepped")
+                },
+                bad: """
+                struct IPadCalendarPinchModifier {
+                    func body(content: Content) -> some View {
+                        if isRegular { content.simultaneousGesture(CalendarPinchGesture()) }
+                    }
+                }
+                """,
+                message: "Calendar pinch must be gated strictly to isRegular && !Platform.isMac and emit at most one step per gesture"
+            ),
+            Rule(
+                file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
+                check: {
+                    $0.contains("IPadCalendarPinchModifier(")
+                        && $0.contains("CalendarProjection.pinchTarget(from: mode, direction: direction)")
+                        && $0.contains("TaskGrouping.undatedTasks(")
+                        && $0.contains("TimeGridDrag.allDaySchedule(on: day)")
+                        && $0.contains("TimeGridDrag.timedSlotSchedule(on: day, startMinute: startMinute, in: model.timeZone)")
+                },
+                bad: """
+                func dropArrangedTask(_ id: String, onto day: LocalDay, startMinute: Int) {
+                    let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double(startMinute * 60))
+                }
+                """,
+                message: "CalendarScreen must delegate undated query, pinch stepping, and drop schedule construction to DayDoCore"
+            ),
+            Rule(
+                file: "DayDoCore/Sources/DayDoCore/Domain/TimeGridDrag.swift",
+                check: { code in
+                    guard let body = try? self.functionBody(named: "timedSlotSchedule", in: code) else { return false }
+                    return body.contains("DateComponents(")
+                        && body.contains("year: day.year")
+                        && body.contains("hour: clampedStart / 60")
+                        && body.contains("minute: clampedStart % 60")
+                        && body.contains("cal.date(from: startComps)")
+                        && body.contains("cal.date(from: endComps)")
+                        && !body.contains("startOfDay(")
+                        && !body.contains("addingTimeInterval(")
+                },
+                bad: """
+                public static func timedSlotSchedule(on day: LocalDay, startMinute: Int, durationMinutes: Int = 60, in timeZone: TimeZone) -> Schedule {
+                    let midnight = Calendar.current.startOfDay(for: Date())
+                    let start = midnight.addingTimeInterval(Double(startMinute * 60))
+                    return .allDay(day)
+                }
+                """,
+                message: "TimeGridDrag.timedSlotSchedule must build wall-clock dates from calendar DateComponents in timeZone, never midnight + offset"
+            ),
+        ]
+
+        for rule in rules {
+            let code = try codeLines(rule.file)
+            #expect(rule.check(code), "\(rule.file): \(rule.message)")
+            #expect(!rule.check(rule.bad), "negative example passed: \(rule.message)")
+        }
+    }
+
+    private func propertyBody(named name: String, in code: String) throws -> String {
+        let marker = "var \(name): some View"
+        let startRange = try #require(code.range(of: marker), "Property \(name) not found")
+        let openBrace = try #require(code[startRange.upperBound...].firstIndex(of: "{"), "Opening brace for \(name) not found")
+        var depth = 0
+        var idx = openBrace
+        while idx < code.endIndex {
+            let ch = code[idx]
+            if ch == "{" { depth += 1 }
+            else if ch == "}" {
+                depth -= 1
+                if depth == 0 {
+                    return String(code[startRange.lowerBound...idx])
+                }
+            }
+            idx = code.index(after: idx)
+        }
+        Issue.record("Unclosed brace in property \(name)")
+        return ""
+    }
 }

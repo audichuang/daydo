@@ -319,6 +319,37 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         #expect(activeOnly.recent.map(\.id) == ["touched", "stale"])
     }
 
+    @Test func undatedTasksFiltersActiveAndSortsByPriorityThenSortKey() {
+        let today = day("2026-11-15")
+        func make(
+            _ id: String,
+            schedule: Schedule? = nil,
+            priority: Priority = .none,
+            sortKey: String = "a",
+            status: Int = 0,
+            deletedAt: EpochMillis? = nil
+        ) -> TodoTask {
+            TodoTask(
+                id: id, projectId: "p", title: id, content: "", priority: priority, status: status,
+                schedule: schedule, start: nil, due: nil, allDay: schedule?.isAllDay ?? false, timeZone: nil,
+                reminders: [], repeat: nil, tags: [], items: [], assigneeId: nil, sortKey: sortKey,
+                completedAt: status == 2 ? 1000 : nil, createdAt: 0, updatedAt: 0, deletedAt: deletedAt,
+                attachments: [], commentCount: 0, sourceRaw: nil, importNote: nil
+            )
+        }
+
+        let lowB = make("lowB", priority: .low, sortKey: "b")
+        let lowA = make("lowA", priority: .low, sortKey: "a")
+        let high = make("high", priority: .high, sortKey: "z")
+        let none = make("none", priority: .none, sortKey: "0")
+        let dated = make("dated", schedule: .allDay(today), priority: .high)
+        let completed = make("completed", priority: .high, status: 2)
+        let deleted = make("deleted", priority: .high, deletedAt: 1234)
+
+        let result = TaskGrouping.undatedTasks([none, lowB, dated, completed, deleted, lowA, high])
+        #expect(result.map(\.id) == ["high", "lowA", "lowB", "none"])
+    }
+
     @Test func sectionKindParsingCoversAllGroupingIdsAndUnknown() throws {
         let today = day("2026-11-15")
         let undated = TodoTask(

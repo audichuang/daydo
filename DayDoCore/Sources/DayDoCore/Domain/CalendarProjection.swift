@@ -21,6 +21,42 @@ public enum CalMode: String, CaseIterable, Identifiable, Hashable, Sendable {
 public enum CalendarProjection {
     public static let fallbackDotColor = "#5B6461"
 
+    /// Direction of an iPad calendar pinch gesture.
+    public enum PinchDirection: Equatable, Sendable {
+        /// Fingers spread apart (scale >= `pinchSpreadThreshold`): month -> week -> day.
+        case spread
+        /// Fingers pinch together (scale <= `pinchInThreshold`): day -> week -> month.
+        case pinchIn
+    }
+
+    public static let pinchSpreadThreshold: Double = 1.25
+    public static let pinchInThreshold: Double = 0.80
+
+    /// Maps a pinch gesture's cumulative scale to a single step direction once it crosses
+    /// the spread or pinch-in threshold.
+    public static func pinchDirection(forScale scale: Double) -> PinchDirection? {
+        if scale >= pinchSpreadThreshold { return .spread }
+        if scale <= pinchInThreshold { return .pinchIn }
+        return nil
+    }
+
+    /// Modes that participate in iPad pinch stepping (`month`, `week`, `day`).
+    public static func canPinch(in mode: CalMode) -> Bool {
+        mode == .month || mode == .week || mode == .day
+    }
+
+    /// Single-step mode transition for iPad calendar pinch gestures:
+    /// spread steps month -> week -> day; pinch-in steps day -> week -> month.
+    public static func pinchTarget(from mode: CalMode, direction: PinchDirection) -> CalMode? {
+        switch (mode, direction) {
+        case (.month, .spread): .week
+        case (.week, .spread): .day
+        case (.day, .pinchIn): .week
+        case (.week, .pinchIn): .month
+        default: nil
+        }
+    }
+
     /// Calendar viewport state (mode, selected day, shown month, collapsed list grid).
     public struct Viewport: Equatable, Sendable {
         public var mode: CalMode

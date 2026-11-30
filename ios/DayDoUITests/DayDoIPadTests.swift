@@ -1402,6 +1402,129 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(monthTodayCell.waitForExistence(timeout: 3))
     }
 
+    @MainActor
+    func testIPadCalendarArrangeDragAndPinch() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        // Compute a deterministic future month (next month) and its second-week Monday & Tuesday
+        // so the test never depends on the current time of day or current week's busyness.
+        let cal = Calendar(identifier: .gregorian)
+        let now = Date()
+        let todayComps = cal.dateComponents([.year, .month], from: now)
+        let firstOfThisMonth = cal.date(from: DateComponents(year: todayComps.year!, month: todayComps.month!, day: 1))!
+        let firstOfNextMonth = cal.date(byAdding: .month, value: 1, to: firstOfThisMonth)!
+        var targetMonday = cal.date(byAdding: .day, value: 7, to: firstOfNextMonth)!
+        while cal.component(.weekday, from: targetMonday) != 2 { // 2 = Monday
+            targetMonday = cal.date(byAdding: .day, value: 1, to: targetMonday)!
+        }
+        let targetTuesday = cal.date(byAdding: .day, value: 1, to: targetMonday)!
+
+        func ymd(_ date: Date) -> String {
+            let c = cal.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+        }
+        let mondayStr = ymd(targetMonday)
+        let tuesdayStr = ymd(targetTuesday)
+
+        // 1. Switch to Calendar -> 月 mode and swipe left once to next month.
+        app.buttons["rail.calendar"].tap()
+        let modeButton = app.buttons["calendarMode"]
+        XCTAssertTrue(modeButton.waitForExistence(timeout: 4), app.debugDescription)
+        modeButton.tap()
+        let monthOption = app.buttons["月"]
+        XCTAssertTrue(monthOption.waitForExistence(timeout: 3), app.debugDescription)
+        monthOption.tap()
+
+        let window = app.windows.firstMatch
+        let swipeRight = window.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.55))
+        let swipeLeft = window.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.55))
+        swipeRight.press(forDuration: 0.05, thenDragTo: swipeLeft)
+
+        let mondayCell = app.buttons["monthDay.\(mondayStr)"].firstMatch
+        XCTAssertTrue(mondayCell.waitForExistence(timeout: 4), "Expected next month's Monday cell \(mondayStr)\n\(app.debugDescription)")
+
+        // 2. Open 「安排任務」 panel from iPad calendar top bar.
+        let arrangeButton = app.buttons["calendarArrange"]
+        XCTAssertTrue(arrangeButton.waitForExistence(timeout: 3), app.debugDescription)
+        arrangeButton.tap()
+
+        let arrangePanel = app.otherElements["calendarArrangePanel"]
+        XCTAssertTrue(arrangePanel.waitForExistence(timeout: 3), app.debugDescription)
+        let coffeeRow = arrangePanel.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '買咖啡豆'")).firstMatch
+        let okrRow = arrangePanel.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '整理 Q1 OKR 草稿'")).firstMatch
+        XCTAssertTrue(coffeeRow.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(okrRow.waitForExistence(timeout: 3), app.debugDescription)
+        shot("t3-ipad-arrange-month-open")
+
+        // 3. Drag 「買咖啡豆」 onto next month's Monday cell -> all-day on that date.
+        let coffeeStart = coffeeRow.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        let mondayDrop = mondayCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        coffeeStart.press(forDuration: 0.8, thenDragTo: mondayDrop, withVelocity: .slow, thenHoldForDuration: 0.2)
+
+        XCTAssertTrue(coffeeRow.waitForNonExistence(timeout: 5), "Dropped task should disappear from 安排任務 panel\n\(app.debugDescription)")
+        let coffeeOnMonth = app.buttons.matching(NSPredicate(format: "label CONTAINS '買咖啡豆'")).firstMatch
+        XCTAssertTrue(coffeeOnMonth.waitForExistence(timeout: 4), "Dropped task should appear on month calendar\n\(app.debugDescription)")
+        shot("t3-ipad-arrange-month-after-drop")
+
+        // 4. Close the arrange panel via × and select that future Monday before pinching.
+        let closeArrange = app.buttons["calendarArrangeClose"]
+        XCTAssertTrue(closeArrange.waitForExistence(timeout: 3), app.debugDescription)
+        closeArrange.tap()
+        XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        mondayCell.tap()
+
+        // 5. Pinch-out (spread) from Month -> Week (one step per gesture).
+        window.pinch(withScale: 1.8, velocity: 1.5)
+
+        let timeGridScroll = app.scrollViews["timeGridScroll"]
+        XCTAssertTrue(timeGridScroll.waitForExistence(timeout: 4), "Pinch-out from month must enter week view\n\(app.debugDescription)")
+        XCTAssertTrue(modeButton.label.contains("週"), "Expected mode button to reflect 週 after pinch-out, got: \(modeButton.label)")
+        shot("t3-ipad-calendar-week-after-pinch")
+
+        // 6. Pinch-out from Week -> Day, then pinch-in from Day -> Week (one step each).
+        timeGridScroll.pinch(withScale: 1.8, velocity: 1.5)
+        let dayPredicate = NSPredicate(format: "label CONTAINS '日'")
+        let dayExpectation = expectation(for: dayPredicate, evaluatedWith: modeButton)
+        wait(for: [dayExpectation], timeout: 4)
+        XCTAssertTrue(timeGridScroll.waitForExistence(timeout: 3), app.debugDescription)
+
+        timeGridScroll.pinch(withScale: 0.45, velocity: -1.5)
+        let weekPredicate = NSPredicate(format: "label CONTAINS '週'")
+        let weekExpectation = expectation(for: weekPredicate, evaluatedWith: modeButton)
+        wait(for: [weekExpectation], timeout: 4)
+        XCTAssertTrue(timeGridScroll.waitForExistence(timeout: 4), app.debugDescription)
+
+        // 7. Re-open 「安排任務」 over Week view and drag 「整理 Q1 OKR 草稿」 onto Tuesday's time grid.
+        arrangeButton.tap()
+        XCTAssertTrue(arrangePanel.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(okrRow.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertFalse(coffeeRow.exists, "Already-scheduled task must stay out of 安排任務 panel")
+
+        let tuesdayCol = app.descendants(matching: .any)["timeGridDay.\(tuesdayStr)"].firstMatch
+        XCTAssertTrue(tuesdayCol.waitForExistence(timeout: 4), "Expected time grid column for \(tuesdayStr)\n\(app.debugDescription)")
+
+        let okrStart = okrRow.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        let dropX = tuesdayCol.frame.midX
+        let dropY = timeGridScroll.frame.minY + 180
+        let slotDrop = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: dropX, dy: dropY))
+        okrStart.press(forDuration: 0.8, thenDragTo: slotDrop, withVelocity: .slow, thenHoldForDuration: 0.2)
+
+        XCTAssertTrue(okrRow.waitForNonExistence(timeout: 5), "Dropped task should disappear from 安排任務 panel\n\(app.debugDescription)")
+        let emptyLabel = app.staticTexts["calendarArrangeEmpty"]
+        XCTAssertTrue(emptyLabel.waitForExistence(timeout: 4), "Panel should show empty state once all undated tasks are scheduled\n\(app.debugDescription)")
+        let okrTimedBlock = app.buttons.matching(NSPredicate(format: "label CONTAINS '整理 Q1 OKR 草稿' AND label CONTAINS ':'")).firstMatch
+        XCTAssertTrue(okrTimedBlock.waitForExistence(timeout: 4), "Dropped task should appear as a timed block on the week time grid\n\(app.debugDescription)")
+        shot("t3-ipad-arrange-week-after-drop")
+
+        // 8. Tapping 「安排任務」 button again toggles the panel closed.
+        arrangeButton.tap()
+        XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), app.debugDescription)
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch

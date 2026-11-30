@@ -21,6 +21,10 @@ struct WeekAgendaGrid: View {
     var tapEmpty: (LocalDay) -> Void
     var openDay: (LocalDay) -> Void
     var pickMiniDay: (LocalDay) -> Void
+    /// Regular (iPad/Mac) drag-and-drop scheduling from `CalendarArrangePanel` onto a day cell.
+    var onDropTask: ((String, LocalDay) -> Bool)? = nil
+
+    @State private var targetedDropDay: LocalDay?
 
     var body: some View {
         GeometryReader { geo in
@@ -260,7 +264,26 @@ struct WeekAgendaGrid: View {
             .padding(.bottom, vPadBot)
         }
         .frame(width: width, height: height, alignment: .topLeading)
+        .background(targetedDropDay == d ? accent.soft.opacity(0.45) : .clear)
+        .overlay {
+            if targetedDropDay == d {
+                Rectangle()
+                    .strokeBorder(accent.color, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
         .clipped()
+        .modifier(WeekAgendaDayDropModifier(
+            enabled: isRegular && onDropTask != nil,
+            onTargeted: { targeted in
+                if targeted {
+                    targetedDropDay = d
+                } else if targetedDropDay == d {
+                    targetedDropDay = nil
+                }
+            },
+            onDropTask: { taskId in onDropTask?(taskId, d) ?? false }
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("weekAgendaDay-\(d)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -324,5 +347,24 @@ struct WeekAgendaGrid: View {
             parts.append("已完成")
         }
         return parts.joined(separator: "，")
+    }
+}
+
+private struct WeekAgendaDayDropModifier: ViewModifier {
+    var enabled: Bool
+    var onTargeted: (Bool) -> Void
+    var onDropTask: (String) -> Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.dropDestination(for: CalendarArrangeDragPayload.self) { items, _ in
+                guard let item = items.first else { return false }
+                return onDropTask(item.arrangeTaskId)
+            } isTargeted: { targeted in
+                onTargeted(targeted)
+            }
+        } else {
+            content
+        }
     }
 }

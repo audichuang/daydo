@@ -40,8 +40,11 @@ struct TimeGrid: View {
     var createRange: (LocalDay, Int, Int) -> Void
     var moveTask: (TodoTask, DateDraft) -> Void
     var tapDay: (LocalDay) -> Void
+    /// Regular (iPad/Mac) drag-and-drop scheduling from `CalendarArrangePanel` onto a time slot.
+    var onDropTask: ((String, LocalDay, Int) -> Bool)? = nil
 
     @State private var dragMode: DragMode?
+    @State private var targetedDropDay: LocalDay?
     @State private var moveStartHaptic = 0
     @State private var snapHaptic = 0
     @State private var suppressTapUntil: ContinuousClock.Instant?
@@ -255,11 +258,12 @@ struct TimeGrid: View {
                                     .id(HourRowID(hour: h))
                                 }
                             }
-                            // Column separators + tap-to-create
+                            // Column separators + tap-to-create + arrange drop target
                             HStack(spacing: 0) {
                                 Spacer().frame(width: gutter)
                                 ForEach(days, id: \.self) { d in
                                     Color.clear
+                                        .background(targetedDropDay == d ? accent.soft.opacity(0.35) : .clear)
                                         .contentShape(Rectangle())
                                         .frame(width: colW, height: hourH * 24)
                                         .overlay(alignment: .leading) { Rectangle().fill(Palette.gridColumnLine).frame(width: 1) }
@@ -269,7 +273,22 @@ struct TimeGrid: View {
                                             let m = Int(p.y / hourH * 60) / 30 * 30
                                             tapSlot(d, min(m, 23 * 60 + 30))
                                         }
+                                        .modifier(TimeGridColumnDropModifier(
+                                            enabled: isRegular && onDropTask != nil,
+                                            hourHeight: hourH,
+                                            onTargeted: { targeted in
+                                                if targeted {
+                                                    targetedDropDay = d
+                                                } else if targetedDropDay == d {
+                                                    targetedDropDay = nil
+                                                }
+                                            },
+                                            onDropTask: { taskId, startMinute in
+                                                onDropTask?(taskId, d, startMinute) ?? false
+                                            }
+                                        ))
                                         .accessibilityLabel("\(DateText.full(d)) 空白時段，點兩下新增")
+                                        .accessibilityIdentifier("timeGridDay.\(d.description)")
                                 }
                             }
                             ForEach(Array(days.enumerated()), id: \.offset) { i, d in
@@ -287,6 +306,16 @@ struct TimeGrid: View {
                             }
                         }
                         .frame(height: hourH * 24 + 10, alignment: .topLeading)
+                        .modifier(TimeGridFallbackDropModifier(
+                            enabled: isRegular && onDropTask != nil,
+                            days: days,
+                            gutter: gutter,
+                            columnWidth: colW,
+                            hourHeight: hourH,
+                            onDropTask: { taskId, day, startMinute in
+                                onDropTask?(taskId, day, startMinute) ?? false
+                            }
+                        ))
                         .gesture(
                             TimeGridLongPressGesture(
                                 dragLock: dragLock,
@@ -748,6 +777,58 @@ struct TimeGridLongPressGesture: UIGestureRecognizerRepresentable {
             dragLock.isActive = false
             lockedPan?.isEnabled = true
             lockedPan = nil
+        }
+    }
+}
+
+private struct TimeGridColumnDropModifier: ViewModifier {
+    var enabled: Bool
+    var hourHeight: CGFloat
+    var onTargeted: (Bool) -> Void
+    var onDropTask: (String, Int) -> Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.dropDestination(for: CalendarArrangeDragPayload.self) { items, location in
+                guard let item = items.first else { return false }
+                let startMinute = TimeGridDrag.dropStartMinute(
+                    y: Double(location.y),
+                    hourHeight: Double(hourHeight)
+                )
+                return onDropTask(item.arrangeTaskId, startMinute)
+            } isTargeted: { targeted in
+                onTargeted(targeted)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct TimeGridFallbackDropModifier: ViewModifier {
+    var enabled: Bool
+    var days: [LocalDay]
+    var gutter: CGFloat
+    var columnWidth: CGFloat
+    var hourHeight: CGFloat
+    var onDropTask: (String, LocalDay, Int) -> Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.dropDestination(for: CalendarArrangeDragPayload.self) { items, location in
+                guard let item = items.first,
+                      let slot = TimeGridDrag.dropSlot(
+                          x: Double(location.x),
+                          y: Double(location.y),
+                          days: days,
+                          gutter: Double(gutter),
+                          columnWidth: Double(columnWidth),
+                          hourHeight: Double(hourHeight)
+                      ) else { return false }
+                return onDropTask(item.arrangeTaskId, slot.day, slot.startMinute)
+            }
+        } else {
+            content
         }
     }
 }

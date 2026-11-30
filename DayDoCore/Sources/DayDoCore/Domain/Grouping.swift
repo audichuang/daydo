@@ -48,6 +48,16 @@ public enum TaskGrouping {
         return (overdueOldestFirst(tasks, today: today), Array(recent.prefix(recentLimit)))
     }
 
+    /// Active (not completed, not deleted) tasks without a schedule, ordered by
+    /// priority descending then manual `sortKey` ascending (the standard task order).
+    public static func undatedTasks(_ tasks: [TodoTask]) -> [TodoTask] {
+        tasks
+            .filter { !$0.isCompleted && $0.deletedAt == nil && $0.schedule == nil }
+            .sorted { a, b in
+                a.priority != b.priority ? a.priority > b.priority : a.sortKey < b.sortKey
+            }
+    }
+
     /// Sections for a list screen. `smart(.today)` mirrors design 1b:
     /// 已逾期 / 今天 / 明天 / 已完成 (completed today).
     public static func sections(for scope: TaskScope, tasks: [TodoTask], completed: [TodoTask], today: LocalDay) -> [TaskSection] {
@@ -83,9 +93,7 @@ public enum TaskGrouping {
         case .smart(.all), .smart(.inbox), .smart(.assigned), .project, .tag:
             let later = sortForDay(active.filter { t in t.schedule.map { $0.startDay > tomorrow } ?? false })
                 .sorted { ($0.schedule!.startDay, $0.schedule!.startMinute ?? -1) < ($1.schedule!.startDay, $1.schedule!.startMinute ?? -1) }
-            let noDate = active.filter { $0.schedule == nil }.sorted { a, b in
-                a.priority != b.priority ? a.priority > b.priority : a.sortKey < b.sortKey
-            }
+            let noDate = undatedTasks(active)
             add(.overdue, "已逾期", overdue)
             add(.today, "今天", on(today))
             add(.tomorrow, "明天", on(tomorrow))

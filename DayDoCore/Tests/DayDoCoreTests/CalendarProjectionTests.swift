@@ -515,4 +515,29 @@ import Testing
             #expect(plain.shownMonth == day("2026-12-01"))
         }
     }
+
+    @Test func iPadPinchSteppingMonthWeekDayAndThresholds() {
+        #expect(CalendarProjection.pinchTarget(from: .month, direction: .spread) == .week)
+        #expect(CalendarProjection.pinchTarget(from: .week, direction: .spread) == .day)
+        #expect(CalendarProjection.pinchTarget(from: .day, direction: .spread) == nil)
+
+        #expect(CalendarProjection.pinchTarget(from: .day, direction: .pinchIn) == .week)
+        #expect(CalendarProjection.pinchTarget(from: .week, direction: .pinchIn) == .month)
+        #expect(CalendarProjection.pinchTarget(from: .month, direction: .pinchIn) == nil)
+
+        for nonPinchMode in [CalMode.list, .year, .threeDay] {
+            #expect(!CalendarProjection.canPinch(in: nonPinchMode))
+            #expect(CalendarProjection.pinchTarget(from: nonPinchMode, direction: .spread) == nil)
+            #expect(CalendarProjection.pinchTarget(from: nonPinchMode, direction: .pinchIn) == nil)
+        }
+        for pinchMode in [CalMode.month, .week, .day] {
+            #expect(CalendarProjection.canPinch(in: pinchMode))
+        }
+
+        #expect(CalendarProjection.pinchDirection(forScale: 1.0) == nil)
+        #expect(CalendarProjection.pinchDirection(forScale: 1.24) == nil)
+        #expect(CalendarProjection.pinchDirection(forScale: 1.25) == .spread)
+        #expect(CalendarProjection.pinchDirection(forScale: 0.81) == nil)
+        #expect(CalendarProjection.pinchDirection(forScale: 0.80) == .pinchIn)
+    }
 }
