@@ -5,7 +5,7 @@ description: "Drive the DayDo app like a user and capture proof: the Mac (Cataly
 
 # Verify the DayDo app
 
-Surfaces: the Mac app (Mac Catalyst, same target as iOS) and the iPhone/iPad app on the `DD` simulators. The Mac has no UI tests, so Mac proof is always a driven run plus screenshots. iPhone/iPad proof is the XCUITest suites. Read [features/README.md](features/README.md) first, then the feature file you are proving.
+Surfaces: the Mac app (Mac Catalyst, same target as iOS) and the iPhone/iPad app on the `DD` simulators. The Mac has no UI tests, so Mac proof is always a driven run plus screenshots. iPhone/iPad regression proof is the XCUITest suites; the actual size-class handoff is driven separately when relevant. Read [features/README.md](features/README.md) first, then the feature file you are proving.
 
 ```bash
 S="$(git rev-parse --show-toplevel)/ios/.claude/skills/verify/scripts"
@@ -24,7 +24,7 @@ $S/mac.sh launch [calendar|events|week|day|search|settings|detail|...] [1400x900
 - `launch` starts with `-DayDoReset -DayDoSkipLogin -DayDoDemo` (empty data + the design-board demo tasks). Without `-DayDoReset` the demo data is seeded twice.
 - Ready = the window exists and has been sized; `launch` waits for both.
 - Screen names come from the `-DayDoScreen` switch in `ios/DayDo/App/Debug/DebugLaunch.swift`.
-- Window sizes that matter: `1400x900` (wide), `900x640` (narrow; the calendar sidebar steps aside below 1100 pt when the detail pane is open).
+- Window sizes that matter: `1400x900` (wide), `900x640` (narrow); for calendar multi-pane changes use the breakpoint journey in [features/mac-calendar.md](features/mac-calendar.md).
 - `launch signin` starts on the sign-in page (only `-DayDoReset`, no skip-login, no demo data).
 - Only one DayDo Debug build may run on the machine: every worktree's Debug build shares `~/Library/Application Support/DayDo-Debug` and one preference suite, so `-DayDoReset` would wipe the other one. `launch` refuses while another runs.
 
@@ -54,7 +54,7 @@ iPhone/iPad: drive through XCUITest. Set `TEST_RUNNER_DAYDO_SHOTS=<dir>` and the
 
 ## Evidence
 
-- `$S/mac.sh shot <step-name>` captures just the app window into the evidence dir. Take one after each action that changes the screen, not only at the end.
+- `$S/mac.sh shot <step-name>` crops the desktop to the app window rectangle, not the app surface. Other apps' system dialogs can appear in that shot and intercept the real pointer even when the app-scoped CUA screenshot is clean. Inspect the desktop crop before coordinate drags; use an unobstructed source/target and do not interact with unrelated dialogs. Capture evidence after each state-changing action, not only at the end.
 - For state changes, also read the AX state (`getAXState`) and quote the line that proves it (`calendarTitle` value, `taskTitleField` value, `(selected)` row).
 - A write (complete, delete, edit) is proven by reopening the item from a second view (list ↔ calendar), not by the button state.
 - Name the feature ID and window size with every artifact. Report anything not driven (IME, notifications, sign-in) as not verified, with the reason.
@@ -67,6 +67,8 @@ $S/mac.sh cleanup
 
 Stops only the pid `launch` recorded (verified by executable path) and prints where the evidence was kept. `uitest.sh` already restores the `DayDoCore/Package.resolved` drift a build causes when the file was clean before. Evidence is never deleted. Simulator runs: `ios/scripts/uitest.sh down` for any `up` you did.
 
-## When a UI test run hangs or reports nothing
+## When a UI test fails or hangs
 
-Read the last `t = …` step in the log. Stuck on `Wait for com.audichuang.daydo to idle` means the app never goes idle, a code problem. A log ending at `Resolve Package Graph` does not mean it hung resolving packages. Run the same test on `main` on the same simulator; if `main` passes, `git bisect run` that single test (with a `timeout` per step). Do not blame the simulator first: that misdiagnosis once hid a deleted tab reset.
+For a meaningful assertion failure, inspect the failing `.xcresult` recording/screenshots and AX hierarchy before changing code. A visible collapse can still leave hidden date buttons in AX; a missing context-menu button can mean the press opened a different screen, not a slow menu. Reproduce the same input on the baseline (same date/size and simulator if possible); a historical green run with a different selected week is not equivalent. If the baseline is unavailable, record the limitation and get a direct failing reproduction with the current build. For a calendar collapse verify both month edges (`testIPadCollapsedCalendarHidesWeeksAtEitherEndOfMonth`). After a fix, first run the failing test plus neighboring affected paths, then the required full suite; don't relax the assertion merely to obtain a green run.
+
+For a hang, read the last `t = …` step in the log. Stuck on `Wait for com.audichuang.daydo to idle` means the app never goes idle, a code problem. A log ending at `Resolve Package Graph` does not mean it hung resolving packages. Run the same test in a baseline worktree from `main` on the same simulator; if the baseline passes, `git bisect run` that single test (with a `timeout` per step). Do not blame the simulator first: that misdiagnosis once hid a deleted tab reset.

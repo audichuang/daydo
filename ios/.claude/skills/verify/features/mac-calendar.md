@@ -11,7 +11,7 @@ On the Mac the calendar is the screen the user lives in: a full-width month grid
 - `cal-inspector` clicking a task opens it in the right pane; Esc closes it.
 - `cal-dblclick-add` double-clicking empty space in a cell opens the composer on that date.
 - `cal-context-menu` right-clicking a task offers 完成, priority, move, date and delete.
-- `cal-narrow` at 900x640 with the pane open the sidebar steps aside; the sidebar button brings it back by closing the pane, except while the pane's date page has an unconfirmed edit.
+- `cal-narrow` the sidebar yields when columns do not fit; opening another pane or resizing must not truncate the active date editor or discard its unconfirmed draft.
 
 ## How to get to it (user POV)
 
@@ -30,7 +30,7 @@ Preconditions:
 - **Inspector.** Click a task button; `taskTitleField` appears with its title. `pressKey('Escape')`; `taskTitleField` is gone.
 - **Double-click add.** `click([x,y], {clickCount: 2})` on empty space inside a cell; the composer opens with that date.
 - **Context menu.** `click(<task>, {mouseButton: 'right'})`, screenshot the menu, choose `完成`; reopen from the task list to confirm it is completed (a repeating task moves to its next date instead).
-- **Narrow.** `$S/mac.sh size 900x640`, open a task: the sidebar is hidden. Open the date row, pick another date without confirming, click `顯示／隱藏側欄`: the pane and the picked date stay.
+- **Narrow and multiple panes.** At `900x640`, hide the sidebar manually, open a task date row, pick another day without confirming, and open 「安排任務」 using the calendar's more menu. Check that 「日期」「持續時間」、cancel and confirm are visibly readable and all seven date columns remain reachable. Resize at 1099/1100pt and 1400pt while both panes are open: widening must not squeeze the editor below its usable width. Return to 1100x640: one click on `顯示／隱藏側欄` must restore the sidebar by closing Arrange, not the date draft; at 900pt the draft may prevent showing the sidebar. Confirm the date and reopen the task from another view to prove the change. Capture before/after shots at each distinct width; an AX label alone does not prove the text fits.
 
 ## Gotchas
 

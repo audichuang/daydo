@@ -31,4 +31,5 @@ cd ios && ./scripts/mac-release.sh
 - 版號 `<MARKETING_VERSION>.<main 的 commit 數>`，tag `mac-v<版號>`，與 TestFlight 的 build 號無關。腳本要求 `HEAD` 等於 `origin/main`；同一版重跑會跳過已完成的步驟（Release 已上傳就只補 cask）。
 - Developer ID 私鑰在 `codexbar-signing` 鑰匙圈（密碼在 1Password Agent），鎖著時 codesign 會跳密碼視窗、xcodebuild 無聲卡住；腳本會先解鎖。公證用 notarytool profile `codexbar-notary`。
 - Release 是公開的，zip 裡含 Access service token（`spec/sync.md` 已接受 token 拆得出來）。
-- 發完在使用者實際用的 MacBook Pro 上升級（`ssh macbookpro 'zsh -lc "brew update && brew upgrade --cask audichuang/tap/daydo"'`，先 `brew update`，否則 tap 是舊的、看不到新版），開得了並登入成功才算發出去；Mac mini 不裝正式版（新裝會跳 Gatekeeper 確認視窗，使用者也不在那台用）。
+- 發完在使用者實際用的 MacBook Pro 上升級（`ssh macbookpro 'zsh -lc "brew update && brew upgrade --cask audichuang/tap/daydo"'`，先 `brew update`，否則 tap 是舊的、看不到新版），Mac mini 不裝正式版（新裝會跳 Gatekeeper 確認視窗，使用者也不在那台用）。
+- Homebrew 換掉 App 檔案不會保證執行中的程序已更新：核對安裝的 `CFBundleVersion` 與 DayDo 程序啟動時間，舊程序先正常退出再開新版，不強制殺掉。確認新版視窗開啟、登入後工作區能操作才算 Mac UI 驗收完成；遠端鎖屏時只回報已安裝／新版程序已啟動，登入畫面未實測，不能以程序存活、帳戶記錄或同步游標存在代替登入驗收。
