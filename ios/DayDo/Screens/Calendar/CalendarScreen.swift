@@ -257,28 +257,19 @@ struct CalendarScreen: View {
             }
         return ZStack {
             Palette.background.ignoresSafeArea()
-            if Platform.isMac {
-                workspace
-            } else {
-                NavigationStack {
+            if !Platform.isMac {
+                PadModalWorkspace(isObscured: padHasDetail) {
                     workspace
                         .background(Palette.background.ignoresSafeArea())
                         .toolbar(.hidden, for: .navigationBar)
-                        .enclosingNavigationAccessibilityHidden(padHasDetail)
-                        .accessibilityElement(children: padHasDetail ? .ignore : .contain)
-                        .accessibilityHidden(padHasDetail)
+                } overlays: {
+                    // iPad calendar: shared right slide-in detail panel; the calendar stays full width.
+                    PadDetailPanel(taskId: model.inlineCalendarTaskId) { id in
+                        model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(!padHasDetail)
-                .accessibilityElement(children: padHasDetail ? .ignore : .contain)
-                .accessibilityHidden(padHasDetail)
-            }
-
-            if !Platform.isMac {
-                // iPad calendar: shared right slide-in detail panel; the calendar stays full width.
-                PadDetailPanel(taskId: model.inlineCalendarTaskId) { id in
-                    model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
-                }
+            } else {
+                workspace
             }
         }
     }

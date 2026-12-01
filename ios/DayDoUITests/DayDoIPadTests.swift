@@ -466,9 +466,14 @@ final class DayDoIPadTests: XCTestCase {
         XCTAssertTrue(inboxRow.waitForExistence(timeout: 3), "Tapping sidebar toggle should slide in the list panel")
         let sScrim = sidebarScrim()
         XCTAssertTrue(sScrim.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(sidebarToggle.waitForNonExistence(timeout: 2), "Task toolbar must be isolated behind the sidebar")
+        XCTAssertTrue(taskRow.waitForNonExistence(timeout: 2), "Task rows must be isolated behind the sidebar")
+        XCTAssertTrue(app.buttons["rail.calendar"].exists, "Modal workspace must not hide the icon rail")
         shot("ipad-landscape-sidebar-open")
         sScrim.tap()
         XCTAssertTrue(inboxRow.waitForNonExistence(timeout: 3), "Tapping sidebar scrim should slide out the list panel")
+        XCTAssertTrue(sidebarToggle.waitForExistence(timeout: 3) && sidebarToggle.isHittable)
+        XCTAssertTrue(taskRow.waitForExistence(timeout: 3) && taskRow.isHittable)
 
         // Open sidebar and pick a list: sidebar slides out automatically.
         selectSidebarSmart("inbox")
@@ -485,6 +490,8 @@ final class DayDoIPadTests: XCTestCase {
         let dScrim = detailScrim()
         XCTAssertTrue(dScrim.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertGreaterThan(titleField.frame.minX, windowWidth * 0.5, "Detail panel should sit on the right")
+        XCTAssertTrue(sidebarToggle.waitForNonExistence(timeout: 2), "Task toolbar must be isolated behind detail")
+        XCTAssertTrue(taskRow.waitForNonExistence(timeout: 2), "Task rows must be isolated behind detail")
         shot("ipad-landscape-task-selected")
 
         // 1. Close detail with ×.
@@ -1523,6 +1530,22 @@ final class DayDoIPadTests: XCTestCase {
         // 8. Tapping 「安排任務」 button again toggles the panel closed.
         arrangeButton.tap()
         XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // 9. Arrange panel uses the same outward swipe mechanics as sidebar/detail.
+        //    A short drag returns it to its side-by-side position; a long slow drag closes it.
+        arrangeButton.tap()
+        XCTAssertTrue(arrangePanel.waitForExistence(timeout: 3))
+        XCTAssertTrue(closeArrange.waitForExistence(timeout: 3))
+        let arrangeStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: arrangePanel.frame.minX + 20, dy: closeArrange.frame.midY))
+        let arrangeShort = arrangeStart.withOffset(CGVector(dx: 60, dy: 0))
+        let arrangeLong = arrangeStart.withOffset(CGVector(dx: 150, dy: 0))
+        let gentleVelocity = XCUIGestureVelocity(80)
+        arrangeStart.press(forDuration: 0.05, thenDragTo: arrangeShort, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(arrangePanel.exists, "Short slow drag should return arrange panel to its original position")
+        arrangeStart.press(forDuration: 0.05, thenDragTo: arrangeLong, withVelocity: gentleVelocity, thenHoldForDuration: 0.25)
+        XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), "Long slow outward drag must dismiss arrange panel")
+        XCTAssertTrue(timeGridScroll.exists, "Closing arrange panel leaves the calendar available")
     }
 
     /// The arrange panel sits beside the calendar, so Saturday (the rightmost column) stays a

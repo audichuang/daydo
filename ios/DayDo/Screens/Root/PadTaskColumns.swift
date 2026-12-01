@@ -22,21 +22,12 @@ struct PadTaskColumns: View {
     var body: some View {
         let hasOverlay = sidebarOpen || model.inlineTaskId != nil
 
-        ZStack(alignment: .leading) {
-            NavigationStack {
-                TaskListScreen(scope: model.scope)
-                    .enclosingNavigationAccessibilityHidden(hasOverlay)
-                    .accessibilityElement(children: hasOverlay ? .ignore : .contain)
-                    .accessibilityHidden(hasOverlay)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.padSidebarToggle, PadSidebarToggle(isVisible: sidebarOpen) {
-                toggleSidebar()
-            })
-            .allowsHitTesting(!hasOverlay)
-            .accessibilityElement(children: hasOverlay ? .ignore : .contain)
-            .accessibilityHidden(hasOverlay)
-
+        PadModalWorkspace(isObscured: hasOverlay) {
+            TaskListScreen(scope: model.scope)
+                .environment(\.padSidebarToggle, PadSidebarToggle(isVisible: sidebarOpen) {
+                    toggleSidebar()
+                })
+        } overlays: {
             PadSidebarPanel(isOpen: sidebarOpen, onClose: closeSidebar)
 
             PadDetailPanel(taskId: model.inlineTaskId) { taskId in
@@ -73,10 +64,6 @@ private struct PadSidebarPanel: View {
 
     @State private var rowDragging = false
     @State private var drag = PadPanelDragState()
-    @State private var dragAxis: DragAxis?
-    @GestureState private var isDragging = false
-
-    private enum DragAxis { case horizontal, vertical }
 
     var body: some View {
         GeometryReader { geo in
@@ -121,9 +108,10 @@ private struct PadSidebarPanel: View {
                         }
                         .shadow(color: Palette.navShadow, radius: 20, x: 4, y: 0)
                         .offset(x: dragX)
-                        .simultaneousGesture(
-                            leftSwipeGesture(sidebarWidth: sidebarWidth),
-                            isEnabled: !rowDragging
+                        .padPanelSwipeDismiss(
+                            drag, direction: .left, panelWidth: sidebarWidth,
+                            canDismiss: { !rowDragging },
+                            onDismiss: dismiss
                         )
                         .transition(reduceMotion ? .opacity : .move(edge: .leading))
                         .zIndex(2)
@@ -135,62 +123,10 @@ private struct PadSidebarPanel: View {
         .allowsHitTesting(isOpen)
         .onChange(of: isOpen) { _, open in
             if open {
-                drag.offset = 0
-                dragAxis = nil
+                drag.reset()
                 rowDragging = false
             }
         }
-        .onChange(of: isDragging) { _, active in
-            if !active && drag.offset != 0 && isOpen {
-                dragAxis = nil
-                withAnimation(Motion.rowSwipe(reduceMotion)) {
-                    drag.offset = 0
-                }
-            }
-        }
-    }
-
-    private func leftSwipeGesture(sidebarWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .updating($isDragging) { _, state, _ in
-                state = true
-            }
-            .onChanged { value in
-                guard !rowDragging else { return }
-                if dragAxis == nil {
-                    if value.translation.width < 0 && abs(value.translation.width) > abs(value.translation.height) * 1.2 {
-                        dragAxis = .horizontal
-                    } else {
-                        dragAxis = .vertical
-                    }
-                }
-                if dragAxis == .horizontal {
-                    drag.offset = min(0, value.translation.width)
-                }
-            }
-            .onEnded { value in
-                let wasHorizontal = dragAxis == .horizontal
-                dragAxis = nil
-                guard wasHorizontal, !rowDragging else {
-                    if drag.offset != 0 {
-                        withAnimation(Motion.rowSwipe(reduceMotion)) {
-                            drag.offset = 0
-                        }
-                    }
-                    return
-                }
-                if PadPanelLayout.shouldDismissLeftPanel(
-                    translationX: value.translation.width,
-                    predictedEndTranslationX: value.predictedEndTranslation.width,
-                    panelWidth: sidebarWidth
-                ) {
-                    dismiss()
-                } else {
-                    withAnimation(Motion.rowSwipe(reduceMotion)) {
-                        drag.offset = 0
-                    }
-                }
-            }
     }
 
     private func dismiss() {

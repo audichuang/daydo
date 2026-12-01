@@ -542,6 +542,75 @@ private let guards: [Guard] = [
         #expect(root.contains("MacRootView("), "RootView must route Mac to MacRootView")
     }
 
+    @Test func ipadModalWorkspaceAndPanelSwipeStayCentralized() throws {
+        let hostFile = "ios/DayDo/Screens/Root/PadDetailPanel.swift"
+        let task = "ios/DayDo/Screens/Root/PadTaskColumns.swift"
+        let search = "ios/DayDo/Screens/Root/PadSearchColumns.swift"
+        let calendar = "ios/DayDo/Screens/Calendar/CalendarScreen.swift"
+        let arrange = "ios/DayDo/Screens/Calendar/CalendarArrangePanel.swift"
+        let host = try codeLines(hostFile)
+
+        let workspaceCheck: (String) -> Bool = {
+            $0.contains("struct PadModalWorkspace")
+                && $0.contains(".enclosingNavigationAccessibilityHidden(isObscured)")
+                && $0.contains(".allowsHitTesting(!isObscured)")
+                && $0.components(separatedBy: ".accessibilityElement(children: isObscured ? .ignore : .contain)").count - 1 == 2
+                && $0.components(separatedBy: ".accessibilityHidden(isObscured)").count - 1 == 2
+        }
+        #expect(workspaceCheck(host))
+        for token in [
+            ".enclosingNavigationAccessibilityHidden(isObscured)",
+            ".allowsHitTesting(!isObscured)",
+            ".accessibilityElement(children: isObscured ? .ignore : .contain)",
+            ".accessibilityHidden(isObscured)",
+        ] {
+            #expect(!workspaceCheck(host.replacingOccurrences(of: token, with: "")), "Removing the inner/outer isolation rule must fail: \(token)")
+        }
+
+        let swipeCheck: (String) -> Bool = {
+            $0.contains("struct PadPanelSwipeDismiss")
+                && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
+                && $0.contains(".simultaneousGesture(swipeGesture, isEnabled: enabled)")
+                && $0.contains("guard canDismiss() else { return }")
+                && $0.contains("enabled: canDismiss()")
+                && $0.contains("if !enabled { resetDrag() }")
+                && $0.contains("drag.cancelIfTracking()")
+                && $0.contains("drag.reset()")
+        }
+        #expect(swipeCheck(host))
+        for token in [
+            "DragGesture(minimumDistance: 24, coordinateSpace: .global)",
+            ".simultaneousGesture(swipeGesture, isEnabled: enabled)",
+            "guard canDismiss() else { return }",
+            "enabled: canDismiss()",
+            "if !enabled { resetDrag() }",
+            "drag.cancelIfTracking()",
+            "drag.reset()",
+        ] {
+            #expect(!swipeCheck(host.replacingOccurrences(of: token, with: "")), "Removing a shared gesture mechanic must fail: \(token)")
+        }
+
+        let adapterCheck: (String, String, String?) -> Bool = { code, call, swipe in
+            code.contains(call)
+                && !code.contains(".enclosingNavigationAccessibilityHidden(")
+                && !code.contains("DragGesture(minimumDistance: 24")
+                && (swipe.map { code.contains($0) } ?? true)
+        }
+        let adapters: [(String, String, String?)] = [
+            (task, "PadModalWorkspace(isObscured: hasOverlay)", ".padPanelSwipeDismiss("),
+            (search, "PadModalWorkspace(isObscured: hasDetail, path: $path)", nil),
+            (calendar, "PadModalWorkspace(isObscured: padHasDetail)", nil),
+            (arrange, ".padPanelSwipeDismiss(", "canDismiss: { !Platform.isMac }"),
+        ]
+        for (file, call, swipe) in adapters {
+            let code = try codeLines(file)
+            #expect(adapterCheck(code, call, swipe), "Use shared modal/gesture seam: \(file)")
+            #expect(!adapterCheck(code.replacingOccurrences(of: call, with: ""), call, swipe))
+            #expect(!adapterCheck(code + "\n.enclosingNavigationAccessibilityHidden(true)", call, swipe))
+            #expect(!adapterCheck(code + "\nDragGesture(minimumDistance: 24)", call, swipe))
+        }
+    }
+
     /// Guards that iPad task detail stays a single shared slide-in overlay (`PadDetailPanel`)
     /// that does not reserve width from the list/calendar/search underneath, while Mac's
     /// `MacTaskColumns` stays an untouched side-by-side column layout:
@@ -569,9 +638,9 @@ private let guards: [Guard] = [
                         && !$0.contains("reservedTrailingWidth")
                         && !$0.contains("showDockedSidebar")
                         && $0.contains("@State private var sidebarOpen = false")
-                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
-                        && $0.contains(".enclosingNavigationAccessibilityHidden(hasOverlay)")
-                        && $0.contains(".accessibilityElement(children: hasOverlay ? .ignore : .contain)")
+                        && $0.contains("PadModalWorkspace(isObscured: hasOverlay)")
+                        && $0.contains(".padPanelSwipeDismiss(")
+                        && $0.contains("canDismiss: { !rowDragging }")
                 },
                 bad: """
                 @State private var sidebarOpen = true
@@ -598,8 +667,7 @@ private let guards: [Guard] = [
                         && $0.contains("PadPanelLayout.allowsDetailSwipeDismiss(")
                         && $0.contains("focusedTaskId: model.inlineDetailFocusedTaskId")
                         && $0.contains("subpageTaskId: model.inlineDetailSubpageTaskId")
-                        && $0.contains("isEnabled: swipeDismissEnabled")
-                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
+                        && $0.contains(".padPanelSwipeDismiss(")
                         && $0.contains("Motion.drawer(reduceMotion)")
                         && $0.contains("reduceMotion ? .opacity : .move(edge: .trailing)")
                         && !$0.contains("Platform.isMac")
@@ -616,15 +684,13 @@ private let guards: [Guard] = [
             Rule(
                 file: "ios/DayDo/Screens/Calendar/CalendarScreen.swift",
                 check: {
-                    $0.contains(".enclosingNavigationAccessibilityHidden(padHasDetail)")
-                        && $0.contains(".accessibilityElement(children: padHasDetail ? .ignore : .contain)")
-                        && $0.contains(".accessibilityHidden(padHasDetail)")
+                    $0.contains("PadModalWorkspace(isObscured: padHasDetail)")
                 },
                 bad: """
                 .allowsHitTesting(!padHasDetail)
                 .accessibilityHidden(padHasDetail)
                 """,
-                message: "CalendarScreen regularBody must isolate background descendants (including CalendarDateGrid cells) with enclosingNavigationAccessibilityHidden + accessibilityElement(children: .ignore) when PadDetailPanel is open"
+                message: "CalendarScreen regularBody must use the shared iPad modal workspace to isolate the background when PadDetailPanel is open"
             ),
             Rule(
                 file: "ios/DayDo/Screens/Root/MacTaskColumns.swift",
@@ -765,8 +831,7 @@ private let guards: [Guard] = [
                 check: {
                     $0.contains("PadDetailPanel(taskId: model.inlineSearchTaskId)")
                         && $0.contains("SearchScreen(isObscured: hasDetail)")
-                        && $0.contains(".enclosingNavigationAccessibilityHidden(hasDetail)")
-                        && $0.contains(".accessibilityElement(children: hasDetail ? .ignore : .contain)")
+                        && $0.contains("PadModalWorkspace(isObscured: hasDetail, path: $path)")
                         && !$0.contains("PadDetailPanel(taskId: model.searchInspectorTaskId)")
                         && !$0.contains(".padding(.trailing")
                         && !$0.contains("searchInspectorTaskId = id")
@@ -1879,6 +1944,7 @@ private let guards: [Guard] = [
                 ".allowsHitTesting(",
                 "macInspectorWidth",
                 "PadDetailPanel(",
+                "PadModalWorkspace(",
                 "ToolbarItem(placement: .topBarLeading)",
             ]
         )
@@ -1912,6 +1978,7 @@ private let guards: [Guard] = [
                 ".allowsHitTesting(",
                 "macInspectorWidth",
                 "PadDetailPanel(",
+                "PadModalWorkspace(",
                 "Platform.isMac",
             ]
         )
@@ -3271,8 +3338,8 @@ private let guards: [Guard] = [
                 check: {
                     $0.contains("struct CalendarArrangePanel")
                         && $0.contains("PadPanelDragState")
-                        && $0.contains("PadPanelLayout.shouldDismissRightPanel")
-                        && $0.contains("DragGesture(minimumDistance: 24, coordinateSpace: .global)")
+                        && $0.contains(".padPanelSwipeDismiss(")
+                        && $0.contains("canDismiss: { !Platform.isMac }")
                         && $0.contains("!model.isViewer(projectId: task.projectId)")
                         && $0.contains(".arrangeDraggable(")
                 },

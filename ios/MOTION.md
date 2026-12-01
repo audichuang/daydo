@@ -7,7 +7,7 @@
 - 動畫曲線的正本是 `DayDo/Components/Motion.swift`，依用途命名（按壓、分頁、抽屜、列表重排、打勾、數字…），每個 token 都含「減少動態效果」時的替代動畫。畫面裡不寫裸的 `.spring(…)`、`.snappy`、`.easeOut(…)`；`DayDoCore/Tests/DayDoCoreTests/ArchitectureTests.swift` 會擋。
 - 新動畫先找用途相同的 token。真的是新用途才在 `Motion.swift` 加一個，不為單一畫面微調數字；要改手感就改 token，全 App 一起變。
 - 非畫面的程式要等動畫做完（例如完成任務的樂觀狀態要保留到列收起）時，等待時間跟著對應的 token 定義在 `Motion.swift`（如 `Motion.layoutSettle`），不在呼叫端寫死毫秒。
-- 手勢的距離門檻、速度判斷、彈回條件留在各畫面，不抽成通用元件；它們只共用 token 的曲線。
+- 手勢的距離門檻、速度判斷、彈回條件留在各畫面，不抽成通用元件；它們只共用 token 的曲線。唯獨 iPad 左側清單、右側詳情與日曆安排任務屬於相同滑出手勢，共用 PadPanelSwipeDismiss 的手勢生命週期與門檻；各畫面仍決定是否能滑出及如何關閉。
 
 ## 每種變化都要有過渡
 
