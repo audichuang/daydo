@@ -496,6 +496,36 @@ private let guards: [Guard] = [
         #expect(hits == g.allow.sorted(), "\(g.name)")
     }
 
+    @Test func macWorkspaceGeometryHasOneSourceOfTruth() throws {
+        let tasks = try codeLines("ios/DayDo/Screens/Root/MacTaskColumns.swift")
+        let calendar = try codeLines("ios/DayDo/Screens/Calendar/CalendarScreen.swift")
+        let root = try codeLines("ios/DayDo/Screens/Root/MacRootView.swift")
+        let sidebar = try codeLines("ios/DayDo/Screens/Calendar/CalendarMacSidebar.swift")
+        let layout = try codeLines("ios/DayDo/Screens/Root/MacWorkspaceLayout.swift")
+        let tasksCheck: (String) -> Bool = {
+            $0.contains("MacWorkspaceLayout.taskDetailRange(availableWidth:") &&
+            $0.contains("MacWorkspaceLayout.detailPreferenceKey") &&
+            $0.contains("MacWorkspaceLayout.taskDivider")
+        }
+        let calendarCheck: (String) -> Bool = {
+            $0.contains("MacWorkspaceLayout.calendarSidebarVisible(") &&
+            $0.contains("MacWorkspaceLayout.calendarColumns(") &&
+            $0.contains("MacWorkspaceLayout.detailPreferenceKey")
+        }
+        let rootCheck: (String) -> Bool = {
+            $0.contains("MacWorkspaceLayout.isWide(workspaceWidth:") &&
+            $0.contains("MacWorkspaceLayout.searchPanel(in:")
+        }
+        #expect(tasksCheck(tasks))
+        #expect(calendarCheck(calendar))
+        #expect(rootCheck(root))
+        #expect(sidebar.contains("MacWorkspaceLayout.calendarSidebarWidth"))
+        #expect(layout.contains("private static func paneRange("))
+        #expect(!tasksCheck(tasks.replacingOccurrences(of: "MacWorkspaceLayout.taskDetailRange(availableWidth:", with: "oldColumnRange(")))
+        #expect(!calendarCheck(calendar.replacingOccurrences(of: "MacWorkspaceLayout.calendarColumns(", with: "oldCalendarWidths(")))
+        #expect(!rootCheck(root.replacingOccurrences(of: "MacWorkspaceLayout.searchPanel(in:", with: "fixedSearchPanel(")))
+    }
+
     /// Guards that even inside LocalDayDoAPI there is only one call site computing task ownership
     /// (`taskOwnerIds(_:in:)` -> `taskOwnerId(...)`), shared by `TodoTask.ownerId` (`tasks(_:_:)`),
     /// calendar (`listTasks(TaskQuery)`), and 「全部」 (`listSections(.smart(.all), ...)`).

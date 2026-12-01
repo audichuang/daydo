@@ -8,7 +8,7 @@ struct MacIconRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredId: String?
 
-    static let width: CGFloat = 56
+    static let width = MacWorkspaceLayout.railWidth
 
     var body: some View {
         VStack(spacing: 8) {

@@ -34,7 +34,7 @@ struct CalendarMacSidebar: View {
             .padding(.bottom, 20)
         }
         .scrollIndicators(.hidden)
-        .frame(width: 236)
+        .frame(width: MacWorkspaceLayout.calendarSidebarWidth)
     }
 
     /// Same day cell as the iPhone date grid (selected = accent fill, today = todayFill, dots

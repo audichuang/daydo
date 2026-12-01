@@ -20,7 +20,7 @@ struct MacRootView: View {
             if tab != .calendar { calendarPath = NavigationPath() }
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width >= 1100
+            MacWorkspaceLayout.isWide(workspaceWidth: proxy.size.width - MacIconRail.width)
         } action: { wide in
             isWide = wide
             syncColumnVisibility()
@@ -54,23 +54,27 @@ struct MacRootView: View {
                     .onTapGesture { model.tab = model.tabBehindSearch }
                     .accessibilityLabel("關閉搜尋")
                     .accessibilityAddTraits(.isButton)
-                SearchScreen()
-                    .frame(width: 640)
-                    .frame(maxHeight: 560)
-                    .background(Palette.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.separator, lineWidth: 1)
-                    }
-                    .shadow(color: Palette.navShadow, radius: 24, y: 8)
-                    .padding(.top, 72)
-                    .background {
-                        // Esc closes the panel even while the search field has focus.
-                        Button("關閉搜尋") { model.tab = model.tabBehindSearch }
-                            .keyboardShortcut(.cancelAction)
-                            .hidden()
-                    }
-                    .transition(.opacity)
+                GeometryReader { geo in
+                    let panel = MacWorkspaceLayout.searchPanel(in: geo.size)
+                    SearchScreen()
+                        .frame(width: panel.width)
+                        .frame(maxHeight: panel.height)
+                        .background(Palette.background)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.separator, lineWidth: 1)
+                        }
+                        .shadow(color: Palette.navShadow, radius: 24, y: 8)
+                        .padding(.top, panel.top)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        .background {
+                            // Esc closes the panel even while the search field has focus.
+                            Button("關閉搜尋") { model.tab = model.tabBehindSearch }
+                                .keyboardShortcut(.cancelAction)
+                                .hidden()
+                        }
+                }
+                .transition(.opacity)
             }
         }
     }

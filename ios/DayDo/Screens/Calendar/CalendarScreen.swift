@@ -43,7 +43,7 @@ struct CalendarScreen: View {
     @State private var timeGridScrollReset = 0
     @AppStorage("macCalendarSidebar") private var showMacSidebar = true
     /// Shared with the tasks tab's detail pane so both open at the width the user chose.
-    @AppStorage("macDetailWidth") private var macDetailWidth: Double = 420
+    @AppStorage(MacWorkspaceLayout.detailPreferenceKey) private var macDetailWidth: Double = Double(MacWorkspaceLayout.defaultDetailWidth)
     @State private var canvasWidth: CGFloat = 1400
     @State private var showPadFilterPopover = false
     /// When iPad enters Day view from Month "+N", remember `.month` so the header offers a back button.
@@ -51,7 +51,11 @@ struct CalendarScreen: View {
     /// In a narrow Mac window the sidebar steps aside while the detail pane is open, so the
     /// grid keeps a readable width.
     private var macSidebarVisible: Bool {
-        showMacSidebar && (canvasWidth >= 1100 || (model.inlineCalendarTaskId == nil && !showArrangePanel))
+        MacWorkspaceLayout.calendarSidebarVisible(
+            requested: showMacSidebar,
+            workspaceWidth: canvasWidth,
+            hasTrailingPane: model.inlineCalendarTaskId != nil || showArrangePanel
+        )
     }
 
     private var tasks: [TodoTask] { query.value }
@@ -91,8 +95,12 @@ struct CalendarScreen: View {
         model.filterMembers.count > 1 && effectiveMemberFilter == nil
     }
 
-    private var macInspectorWidth: CGFloat {
-        min(CGFloat(macDetailWidth), max(300, canvasWidth * 0.34))
+    private var macColumns: MacWorkspaceLayout.CalendarColumns {
+        MacWorkspaceLayout.calendarColumns(
+            workspaceWidth: canvasWidth, sidebarVisible: macSidebarVisible,
+            detailOpen: model.inlineCalendarTaskId != nil, arrangeOpen: showArrangePanel,
+            preferredDetailWidth: CGFloat(macDetailWidth)
+        )
     }
 
     var body: some View {
@@ -196,7 +204,7 @@ struct CalendarScreen: View {
                             }
                         }
                     )
-                    Rectangle().fill(Palette.separator).frame(width: 1).ignoresSafeArea()
+                    Rectangle().fill(Palette.separator).frame(width: MacWorkspaceLayout.calendarDivider).ignoresSafeArea()
                 }
                 ZStack(alignment: .bottomTrailing) {
                     VStack(spacing: 0) {
@@ -217,7 +225,7 @@ struct CalendarScreen: View {
                             if showArrangePanel {
                                 CalendarArrangePanel(
                                     tasks: arrangeTasks,
-                                    panelWidth: PadPanelLayout.arrangeWidth(for: canvasWidth),
+                                    panelWidth: Platform.isMac ? macColumns.arrangeWidth : PadPanelLayout.arrangeWidth(for: canvasWidth),
                                     onClose: { showArrangePanel = false }
                                 )
                                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
@@ -243,7 +251,7 @@ struct CalendarScreen: View {
                     // using AppModel's single-editor guard.
                     Rectangle()
                         .fill(Palette.separator)
-                        .frame(width: 1)
+                        .frame(width: MacWorkspaceLayout.calendarDivider)
                         .ignoresSafeArea()
                     TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {
                         withAnimation(Motion.layout(reduceMotion)) {
@@ -251,7 +259,7 @@ struct CalendarScreen: View {
                         }
                     }
                     .id(id)
-                    .frame(width: macInspectorWidth)
+                    .frame(width: macColumns.detailWidth)
                     .frame(maxHeight: .infinity)
                 }
             }

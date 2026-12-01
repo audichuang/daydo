@@ -14,22 +14,18 @@ extension EnvironmentValues {
 struct MacTaskColumns: View {
     @Environment(AppModel.self) private var model
     var showsTimeline: Bool
-    @AppStorage("macDetailWidth") private var detailWidth: Double = 420
+    @AppStorage(MacWorkspaceLayout.detailPreferenceKey) private var detailWidth: Double = Double(MacWorkspaceLayout.defaultDetailWidth)
     @State private var dragStart: Double?
-
-    static let minDetail: Double = 320
-    static let maxDetail: Double = 720
-    static let minList: Double = 360
 
     var body: some View {
         GeometryReader { geo in
-            let maxForWindow = max(Self.minDetail, min(Self.maxDetail, geo.size.width - Self.minList))
-            let width = min(max(detailWidth, Self.minDetail), maxForWindow)
+            let widthRange = MacWorkspaceLayout.taskDetailRange(availableWidth: geo.size.width)
+            let width = MacWorkspaceLayout.clamped(CGFloat(detailWidth), to: widthRange)
             HStack(spacing: 0) {
                 TaskListScreen(scope: model.scope)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if showsTimeline || model.inlineTaskId != nil {
-                    divider(maxForWindow: maxForWindow)
+                    divider(width: width, range: widthRange)
                     Group {
                         if let taskId = model.inlineTaskId {
                             TaskDetailContent(taskId: taskId, isInline: true, showCloseButton: true) {
@@ -46,16 +42,17 @@ struct MacTaskColumns: View {
         }
     }
 
-    private func divider(maxForWindow: Double) -> some View {
+    private func divider(width: CGFloat, range: ClosedRange<CGFloat>) -> some View {
         Rectangle().fill(Palette.separator).frame(width: 1)
-            .frame(width: 9)
+            .frame(width: MacWorkspaceLayout.taskDivider)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { v in
-                        let start = dragStart ?? detailWidth
+                        guard range.lowerBound < range.upperBound else { return }
+                        let start = dragStart ?? Double(width)
                         if dragStart == nil { dragStart = start }
-                        detailWidth = min(max(start - v.translation.width, Self.minDetail), maxForWindow)
+                        detailWidth = Double(MacWorkspaceLayout.clamped(CGFloat(start) - v.translation.width, to: range))
                     }
                     .onEnded { _ in dragStart = nil }
             )
