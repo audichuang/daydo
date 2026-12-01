@@ -166,8 +166,8 @@ final class KanbanDropTests: XCTestCase {
     }
 
     func testRegularSplitDefaultVisibilityForMacSplit() {
-        XCTAssertEqual(RegularSplitVisibility.defaultVisibility(isWide: false), .detailOnly)
-        XCTAssertEqual(RegularSplitVisibility.defaultVisibility(isWide: true), .all)
+        XCTAssertEqual(MacWorkspaceLayout.defaultTaskSidebarVisibility(isWide: false), .detailOnly)
+        XCTAssertEqual(MacWorkspaceLayout.defaultTaskSidebarVisibility(isWide: true), .all)
     }
 
     func testPadPanelLayoutOverlayWidthsAndDismissRules() {

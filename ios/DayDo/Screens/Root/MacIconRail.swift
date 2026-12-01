@@ -8,8 +8,6 @@ struct MacIconRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredId: String?
 
-    static let width = MacWorkspaceLayout.railWidth
-
     var body: some View {
         VStack(spacing: 8) {
             avatarButton
@@ -49,7 +47,7 @@ struct MacIconRail: View {
         }
         .padding(.top, 12)
         .padding(.bottom, 14)
-        .frame(width: Self.width)
+        .frame(width: MacWorkspaceLayout.railWidth)
         .frame(maxHeight: .infinity)
         .background(Palette.background.ignoresSafeArea())
         .overlay(alignment: .trailing) {

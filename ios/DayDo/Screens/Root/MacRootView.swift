@@ -20,7 +20,7 @@ struct MacRootView: View {
             if tab != .calendar { calendarPath = NavigationPath() }
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            MacWorkspaceLayout.isWide(workspaceWidth: proxy.size.width - MacIconRail.width)
+            MacWorkspaceLayout.isWide(workspaceWidth: proxy.size.width - MacWorkspaceLayout.railWidth)
         } action: { wide in
             isWide = wide
             syncColumnVisibility()
@@ -102,13 +102,6 @@ struct MacRootView: View {
     /// Tasks are always two columns (sidebar + list/detail); the sidebar folds away when narrow.
     private func syncColumnVisibility() {
         guard shownTab == .tasks else { return }
-        columnVisibility = RegularSplitVisibility.defaultVisibility(isWide: isWide)
-    }
-}
-
-/// Default `NavigationSplitViewVisibility` used by `MacRootView`'s tasks split.
-enum RegularSplitVisibility {
-    static func defaultVisibility(isWide: Bool) -> NavigationSplitViewVisibility {
-        isWide ? .all : .detailOnly
+        columnVisibility = MacWorkspaceLayout.defaultTaskSidebarVisibility(isWide: isWide)
     }
 }

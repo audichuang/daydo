@@ -20,6 +20,10 @@ enum MacWorkspaceLayout {
         workspaceWidth + railWidth >= 1100
     }
 
+    static func defaultTaskSidebarVisibility(isWide: Bool) -> NavigationSplitViewVisibility {
+        isWide ? .all : .detailOnly
+    }
+
     static func calendarSidebarVisible(requested: Bool, workspaceWidth: CGFloat, hasTrailingPane: Bool) -> Bool {
         requested && (isWide(workspaceWidth: workspaceWidth) || !hasTrailingPane)
     }

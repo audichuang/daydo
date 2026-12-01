@@ -514,7 +514,8 @@ private let guards: [Guard] = [
         }
         let rootCheck: (String) -> Bool = {
             $0.contains("MacWorkspaceLayout.isWide(workspaceWidth:") &&
-            $0.contains("MacWorkspaceLayout.searchPanel(in:")
+            $0.contains("MacWorkspaceLayout.searchPanel(in:") &&
+            $0.contains("MacWorkspaceLayout.defaultTaskSidebarVisibility(")
         }
         #expect(tasksCheck(tasks))
         #expect(calendarCheck(calendar))
@@ -560,9 +561,9 @@ private let guards: [Guard] = [
         }
         let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
         #expect(regular.contains("struct RegularSplitView"), "RegularSplitView moved; re-point this guard")
-        #expect(!regular.contains("RegularSplitVisibility"), "Mac-only RegularSplitVisibility belongs in MacRootView, not RegularSplitView")
+        #expect(!regular.contains("MacWorkspaceLayout"), "Mac-only geometry belongs in MacWorkspaceLayout, not RegularSplitView")
         let macRoot = try codeLines("ios/DayDo/Screens/Root/MacRootView.swift")
-        #expect(macRoot.contains("enum RegularSplitVisibility"), "RegularSplitVisibility moved; re-point this guard")
+        #expect(macRoot.contains("MacWorkspaceLayout.defaultTaskSidebarVisibility("), "MacRootView must delegate default sidebar visibility")
         #expect(!macRoot.contains(".doubleColumn"), "Mac tasks split has no unreachable .doubleColumn branch")
         let drawer = try codeLines("ios/DayDo/Screens/Drawer/DrawerView.swift")
         #expect(drawer.contains("struct DrawerView"), "DrawerView moved; re-point this guard")
