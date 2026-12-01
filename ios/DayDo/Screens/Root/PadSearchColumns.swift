@@ -9,18 +9,9 @@ struct PadSearchColumns: View {
 
     var body: some View {
         let hasDetail = model.inlineSearchTaskId != nil
-        ZStack {
-            NavigationStack(path: $path) {
-                SearchScreen(isObscured: hasDetail)
-                    .enclosingNavigationAccessibilityHidden(hasDetail)
-                    .accessibilityElement(children: hasDetail ? .ignore : .contain)
-                    .accessibilityHidden(hasDetail)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(!hasDetail)
-            .accessibilityElement(children: hasDetail ? .ignore : .contain)
-            .accessibilityHidden(hasDetail)
-
+        PadModalWorkspace(isObscured: hasDetail, path: $path) {
+            SearchScreen(isObscured: hasDetail)
+        } overlays: {
             PadDetailPanel(taskId: model.inlineSearchTaskId) { id in
                 model.closeInlineDetail(\.searchInspectorTaskId, showing: id)
             }

@@ -3,8 +3,7 @@ import SwiftUI
 import DayDoCore
 
 /// Pure sizing and swipe-dismiss rules for iPad slide-in overlay panels
-/// (right-side task detail and left-side list sidebar). Panels overlay the
-/// full-width workspace and never reserve width from the content underneath.
+/// (right-side task detail and left-side list sidebar), plus the calendar arrange panel.
 enum PadPanelLayout {
     static let railWidth: CGFloat = 52
     static let landscapeDetailWidth: CGFloat = 420
@@ -26,7 +25,7 @@ enum PadPanelLayout {
         max(0, min(sidebarWidth, availableWidth))
     }
 
-    /// Width of the right slide-in arrange-tasks panel over the calendar.
+    /// Width of the right arrange-tasks panel beside the calendar.
     static func arrangeWidth(for availableWidth: CGFloat) -> CGFloat {
         max(0, min(arrangeWidth, availableWidth))
     }
@@ -39,30 +38,196 @@ enum PadPanelLayout {
         focusedTaskId != taskId && subpageTaskId != taskId
     }
 
-    static func shouldDismissRightPanel(
+    static func shouldDismiss(
+        direction: PadPanelDismissDirection,
         translationX: CGFloat,
         predictedEndTranslationX: CGFloat,
         panelWidth: CGFloat
     ) -> Bool {
-        guard panelWidth > 0, translationX > 16 else { return false }
-        return translationX > panelWidth * 0.35 || predictedEndTranslationX > panelWidth * 0.5
-    }
-
-    static func shouldDismissLeftPanel(
-        translationX: CGFloat,
-        predictedEndTranslationX: CGFloat,
-        panelWidth: CGFloat
-    ) -> Bool {
-        guard panelWidth > 0, translationX < -16 else { return false }
-        return translationX < -panelWidth * 0.35 || predictedEndTranslationX < -panelWidth * 0.5
+        let distance = direction.outwardDistance(translationX)
+        let predictedDistance = direction.outwardDistance(predictedEndTranslationX)
+        guard panelWidth > 0, distance > 16 else { return false }
+        return distance > panelWidth * 0.35 || predictedDistance > panelWidth * 0.5
     }
 }
 
-/// Per-frame horizontal drag offset for iPad slide-in panels so drag updates do not
-/// re-render the underlying workspace.
+enum PadPanelDismissDirection {
+    case left, right
+
+    fileprivate func outwardDistance(_ translationX: CGFloat) -> CGFloat {
+        self == .right ? translationX : -translationX
+    }
+
+    fileprivate func offset(for translationX: CGFloat) -> CGFloat {
+        self == .right ? max(0, translationX) : min(0, translationX)
+    }
+}
+
+/// Holds per-frame drag state outside the workspace's view state. Axis locking
+/// survives subsequent changes in finger direction until the gesture ends/cancels.
 @Observable
 final class PadPanelDragState {
-    var offset: CGFloat = 0
+    private(set) var offset: CGFloat = 0
+    @ObservationIgnored private var isHorizontal: Bool?
+
+    func update(direction: PadPanelDismissDirection, translation: CGSize) {
+        if isHorizontal == nil {
+            isHorizontal = direction.outwardDistance(translation.width) > abs(translation.height) * 1.2
+        }
+        if isHorizontal == true {
+            offset = direction.offset(for: translation.width)
+        }
+    }
+
+    func finish(
+        direction: PadPanelDismissDirection,
+        translationX: CGFloat,
+        predictedEndTranslationX: CGFloat,
+        panelWidth: CGFloat,
+        enabled: Bool
+    ) -> Bool {
+        let wasHorizontal = isHorizontal == true
+        isHorizontal = nil
+        return wasHorizontal && enabled && PadPanelLayout.shouldDismiss(
+            direction: direction,
+            translationX: translationX,
+            predictedEndTranslationX: predictedEndTranslationX,
+            panelWidth: panelWidth
+        )
+    }
+
+    /// GestureState also becomes inactive after a successful onEnded callback.
+    /// Do not snap an already-dismissing panel back before its exit transition.
+    func cancelIfTracking() {
+        if isHorizontal != nil { reset() }
+    }
+
+    func reset() {
+        isHorizontal = nil
+        offset = 0
+    }
+}
+
+/// The three iPad slide-in panels share gesture mechanics, not their layout.
+/// A live predicate disables recognition and is rechecked at gesture callbacks,
+/// because task text focus, a subpage, or row dragging can change during a swipe.
+private struct PadPanelSwipeDismiss: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isDragging = false
+
+    var drag: PadPanelDragState
+    var direction: PadPanelDismissDirection
+    var panelWidth: CGFloat
+    var canDismiss: () -> Bool
+    var onDismiss: () -> Void
+
+    func body(content: Content) -> some View {
+        let enabled = canDismiss()
+        content
+            .simultaneousGesture(swipeGesture, isEnabled: enabled)
+            .onChange(of: enabled) { _, enabled in
+                if !enabled { resetDrag() }
+            }
+            .onChange(of: isDragging) { _, active in
+                if !active {
+                    withAnimation(Motion.rowSwipe(reduceMotion)) {
+                        drag.cancelIfTracking()
+                    }
+                }
+            }
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            .updating($isDragging) { _, state, _ in state = true }
+            .onChanged { value in
+                guard canDismiss() else { return }
+                drag.update(direction: direction, translation: value.translation)
+            }
+            .onEnded { value in
+                if drag.finish(
+                    direction: direction,
+                    translationX: value.translation.width,
+                    predictedEndTranslationX: value.predictedEndTranslation.width,
+                    panelWidth: panelWidth,
+                    enabled: canDismiss()
+                ) {
+                    onDismiss()
+                } else {
+                    resetDrag()
+                }
+            }
+    }
+
+    private func resetDrag() {
+        withAnimation(Motion.rowSwipe(reduceMotion)) {
+            drag.reset()
+        }
+    }
+}
+
+extension View {
+    func padPanelSwipeDismiss(
+        _ drag: PadPanelDragState,
+        direction: PadPanelDismissDirection,
+        panelWidth: CGFloat,
+        canDismiss: @escaping () -> Bool,
+        onDismiss: @escaping () -> Void
+    ) -> some View {
+        modifier(PadPanelSwipeDismiss(
+            drag: drag, direction: direction, panelWidth: panelWidth,
+            canDismiss: canDismiss, onDismiss: onDismiss
+        ))
+    }
+}
+
+/// Hosts the iPad-only modal workspace and its sibling slide-in overlays.
+/// UIKit controls inside NavigationStack need their own accessibility bridge;
+/// applying only the outside modifiers does not hide all descendants.
+struct PadModalWorkspace<Workspace: View, Overlays: View>: View {
+    var isObscured: Bool
+    var path: Binding<NavigationPath>?
+    @ViewBuilder var workspace: () -> Workspace
+    @ViewBuilder var overlays: () -> Overlays
+
+    init(
+        isObscured: Bool,
+        path: Binding<NavigationPath>? = nil,
+        @ViewBuilder workspace: @escaping () -> Workspace,
+        @ViewBuilder overlays: @escaping () -> Overlays
+    ) {
+        self.isObscured = isObscured
+        self.path = path
+        self.workspace = workspace
+        self.overlays = overlays
+    }
+
+    var body: some View {
+        ZStack {
+            navigation
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(!isObscured)
+                .accessibilityElement(children: isObscured ? .ignore : .contain)
+                .accessibilityHidden(isObscured)
+            overlays()
+        }
+    }
+
+    @ViewBuilder
+    private var navigation: some View {
+        if let path {
+            NavigationStack(path: path) { isolatedWorkspace }
+        } else {
+            NavigationStack { isolatedWorkspace }
+        }
+    }
+
+    private var isolatedWorkspace: some View {
+        workspace()
+            .enclosingNavigationAccessibilityHidden(isObscured)
+            .accessibilityElement(children: isObscured ? .ignore : .contain)
+            .accessibilityHidden(isObscured)
+    }
 }
 
 /// Shared right slide-in task detail panel for iPad regular width (Tasks, Calendar, Search).
@@ -75,20 +240,9 @@ struct PadDetailPanel: View {
 
     @State private var fullWorkspaceSize: CGSize = .zero
     @State private var drag = PadPanelDragState()
-    @State private var dragAxis: DragAxis?
-    @GestureState private var isDragging = false
-
-    private enum DragAxis { case horizontal, vertical }
 
     var body: some View {
         let isPresented = taskId != nil
-        let swipeDismissEnabled = taskId.map {
-            PadPanelLayout.allowsDetailSwipeDismiss(
-                taskId: $0,
-                focusedTaskId: model.inlineDetailFocusedTaskId,
-                subpageTaskId: model.inlineDetailSubpageTaskId
-            )
-        } ?? false
         GeometryReader { geo in
             let workspaceSize = fullWorkspaceSize.width > 0 ? fullWorkspaceSize : geo.size
             let panelWidth = PadPanelLayout.detailWidth(for: workspaceSize)
@@ -138,9 +292,16 @@ struct PadDetailPanel: View {
                     }
                     .shadow(color: Palette.navShadow, radius: 20, x: -4, y: 0)
                     .offset(x: dragX)
-                    .simultaneousGesture(
-                        rightSwipeGesture(taskId: taskId, panelWidth: panelWidth),
-                        isEnabled: swipeDismissEnabled
+                    .padPanelSwipeDismiss(
+                        drag, direction: .right, panelWidth: panelWidth,
+                        canDismiss: {
+                            PadPanelLayout.allowsDetailSwipeDismiss(
+                                taskId: taskId,
+                                focusedTaskId: model.inlineDetailFocusedTaskId,
+                                subpageTaskId: model.inlineDetailSubpageTaskId
+                            )
+                        },
+                        onDismiss: { dismiss(taskId) }
                     )
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(2)
@@ -158,79 +319,8 @@ struct PadDetailPanel: View {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { fullWorkspaceSize = $0 }
         }
         .onChange(of: taskId) { _, newId in
-            if newId != nil {
-                drag.offset = 0
-                dragAxis = nil
-            }
+            if newId != nil { drag.reset() }
         }
-        .onChange(of: swipeDismissEnabled) { _, enabled in
-            if !enabled && drag.offset != 0 {
-                dragAxis = nil
-                withAnimation(Motion.rowSwipe(reduceMotion)) {
-                    drag.offset = 0
-                }
-            }
-        }
-        .onChange(of: isDragging) { _, active in
-            if !active && drag.offset != 0 && taskId != nil {
-                dragAxis = nil
-                withAnimation(Motion.rowSwipe(reduceMotion)) {
-                    drag.offset = 0
-                }
-            }
-        }
-    }
-
-    private func rightSwipeGesture(taskId: String, panelWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .updating($isDragging) { _, state, _ in
-                state = true
-            }
-            .onChanged { value in
-                guard PadPanelLayout.allowsDetailSwipeDismiss(
-                    taskId: taskId,
-                    focusedTaskId: model.inlineDetailFocusedTaskId,
-                    subpageTaskId: model.inlineDetailSubpageTaskId
-                ) else { return }
-                if dragAxis == nil {
-                    if value.translation.width > 0 && value.translation.width > abs(value.translation.height) * 1.2 {
-                        dragAxis = .horizontal
-                    } else {
-                        dragAxis = .vertical
-                    }
-                }
-                if dragAxis == .horizontal {
-                    drag.offset = max(0, value.translation.width)
-                }
-            }
-            .onEnded { value in
-                let wasHorizontal = dragAxis == .horizontal
-                dragAxis = nil
-                guard wasHorizontal,
-                      PadPanelLayout.allowsDetailSwipeDismiss(
-                          taskId: taskId,
-                          focusedTaskId: model.inlineDetailFocusedTaskId,
-                          subpageTaskId: model.inlineDetailSubpageTaskId
-                      ) else {
-                    if drag.offset != 0 {
-                        withAnimation(Motion.rowSwipe(reduceMotion)) {
-                            drag.offset = 0
-                        }
-                    }
-                    return
-                }
-                if PadPanelLayout.shouldDismissRightPanel(
-                    translationX: value.translation.width,
-                    predictedEndTranslationX: value.predictedEndTranslation.width,
-                    panelWidth: panelWidth
-                ) {
-                    dismiss(taskId)
-                } else {
-                    withAnimation(Motion.rowSwipe(reduceMotion)) {
-                        drag.offset = 0
-                    }
-                }
-            }
     }
 
     private func dismiss(_ taskId: String) {

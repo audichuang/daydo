@@ -24,10 +24,6 @@ struct CalendarArrangePanel: View {
     var onClose: () -> Void
 
     @State private var drag = PadPanelDragState()
-    @State private var dragAxis: DragAxis?
-    @GestureState private var isDragging = false
-
-    private enum DragAxis { case horizontal, vertical }
 
     private var cardRadius: CGFloat { Platform.isMac ? 8 : 12 }
 
@@ -71,18 +67,11 @@ struct CalendarArrangePanel: View {
         }
         .shadow(color: Palette.navShadow, radius: 20, x: -4, y: 0)
         .offset(x: dragX)
-        .simultaneousGesture(
-            rightSwipeGesture,
-            isEnabled: !Platform.isMac
+        .padPanelSwipeDismiss(
+            drag, direction: .right, panelWidth: panelWidth,
+            canDismiss: { !Platform.isMac },
+            onDismiss: dismiss
         )
-        .onChange(of: isDragging) { _, active in
-            if !active && drag.offset != 0 {
-                dragAxis = nil
-                withAnimation(Motion.rowSwipe(reduceMotion)) {
-                    drag.offset = 0
-                }
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("calendarArrangePanel")
     }
@@ -210,48 +199,6 @@ struct CalendarArrangePanel: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Palette.separator, lineWidth: 1)
         }
-    }
-
-    private var rightSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .updating($isDragging) { _, state, _ in
-                state = true
-            }
-            .onChanged { value in
-                if dragAxis == nil {
-                    if value.translation.width > 0 && value.translation.width > abs(value.translation.height) * 1.2 {
-                        dragAxis = .horizontal
-                    } else {
-                        dragAxis = .vertical
-                    }
-                }
-                if dragAxis == .horizontal {
-                    drag.offset = max(0, value.translation.width)
-                }
-            }
-            .onEnded { value in
-                let wasHorizontal = dragAxis == .horizontal
-                dragAxis = nil
-                guard wasHorizontal else {
-                    if drag.offset != 0 {
-                        withAnimation(Motion.rowSwipe(reduceMotion)) {
-                            drag.offset = 0
-                        }
-                    }
-                    return
-                }
-                if PadPanelLayout.shouldDismissRightPanel(
-                    translationX: value.translation.width,
-                    predictedEndTranslationX: value.predictedEndTranslation.width,
-                    panelWidth: panelWidth
-                ) {
-                    dismiss()
-                } else {
-                    withAnimation(Motion.rowSwipe(reduceMotion)) {
-                        drag.offset = 0
-                    }
-                }
-            }
     }
 
     private func dismiss() {

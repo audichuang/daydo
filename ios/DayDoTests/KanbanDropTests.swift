@@ -192,18 +192,18 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertEqual(PadPanelLayout.sidebarWidth(for: 240), 240)
 
         // Right-swipe dismiss threshold on detail panel (420pt).
-        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: -80, predictedEndTranslationX: -120, panelWidth: 420))
-        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: 12, predictedEndTranslationX: 300, panelWidth: 420))
-        XCTAssertFalse(PadPanelLayout.shouldDismissRightPanel(translationX: 100, predictedEndTranslationX: 140, panelWidth: 420))
-        XCTAssertTrue(PadPanelLayout.shouldDismissRightPanel(translationX: 160, predictedEndTranslationX: 180, panelWidth: 420))
-        XCTAssertTrue(PadPanelLayout.shouldDismissRightPanel(translationX: 40, predictedEndTranslationX: 250, panelWidth: 420))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .right, translationX: -80, predictedEndTranslationX: -120, panelWidth: 420))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .right, translationX: 12, predictedEndTranslationX: 300, panelWidth: 420))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .right, translationX: 100, predictedEndTranslationX: 140, panelWidth: 420))
+        XCTAssertTrue(PadPanelLayout.shouldDismiss(direction: .right, translationX: 160, predictedEndTranslationX: 180, panelWidth: 420))
+        XCTAssertTrue(PadPanelLayout.shouldDismiss(direction: .right, translationX: 40, predictedEndTranslationX: 250, panelWidth: 420))
 
         // Left-swipe dismiss threshold on sidebar panel (280pt).
-        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: 80, predictedEndTranslationX: 120, panelWidth: 280))
-        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: -10, predictedEndTranslationX: -200, panelWidth: 280))
-        XCTAssertFalse(PadPanelLayout.shouldDismissLeftPanel(translationX: -60, predictedEndTranslationX: -90, panelWidth: 280))
-        XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -110, predictedEndTranslationX: -120, panelWidth: 280))
-        XCTAssertTrue(PadPanelLayout.shouldDismissLeftPanel(translationX: -30, predictedEndTranslationX: -160, panelWidth: 280))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .left, translationX: 80, predictedEndTranslationX: 120, panelWidth: 280))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .left, translationX: -10, predictedEndTranslationX: -200, panelWidth: 280))
+        XCTAssertFalse(PadPanelLayout.shouldDismiss(direction: .left, translationX: -60, predictedEndTranslationX: -90, panelWidth: 280))
+        XCTAssertTrue(PadPanelLayout.shouldDismiss(direction: .left, translationX: -110, predictedEndTranslationX: -120, panelWidth: 280))
+        XCTAssertTrue(PadPanelLayout.shouldDismiss(direction: .left, translationX: -30, predictedEndTranslationX: -160, panelWidth: 280))
 
         // Right-swipe dismiss must be disabled before recognition starts while text is focused
         // or a date/time subpage is active for the same task.
@@ -212,6 +212,35 @@ final class KanbanDropTests: XCTestCase {
         XCTAssertFalse(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: nil, subpageTaskId: "t1"))
         XCTAssertFalse(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: "t1", subpageTaskId: "t1"))
         XCTAssertTrue(PadPanelLayout.allowsDetailSwipeDismiss(taskId: "t1", focusedTaskId: "t2", subpageTaskId: "t2"))
+    }
+
+    func testPadPanelSwipeLocksAxisAndResetsAfterCancellation() {
+        let drag = PadPanelDragState()
+        drag.update(direction: .right, translation: CGSize(width: 20, height: 50))
+        drag.update(direction: .right, translation: CGSize(width: 200, height: 0))
+        XCTAssertEqual(drag.offset, 0, "A vertical scroll must not turn into a swipe")
+        XCTAssertFalse(drag.finish(direction: .right, translationX: 200, predictedEndTranslationX: 250, panelWidth: 420, enabled: true))
+
+        drag.update(direction: .right, translation: CGSize(width: 90, height: 10))
+        XCTAssertEqual(drag.offset, 90)
+        drag.update(direction: .right, translation: CGSize(width: -20, height: 5))
+        XCTAssertEqual(drag.offset, 0, "Reversing direction must not move the panel inward")
+        drag.update(direction: .right, translation: CGSize(width: 200, height: 10))
+        XCTAssertFalse(drag.finish(direction: .right, translationX: 200, predictedEndTranslationX: 250, panelWidth: 420, enabled: false), "Focused/subpage state may disable an active swipe")
+        drag.reset()
+        XCTAssertEqual(drag.offset, 0)
+
+        // Cancellation can occur before the panel has moved (vertical scroll). Axis must
+        // reset too, not only when offset is nonzero.
+        drag.update(direction: .left, translation: CGSize(width: -15, height: 80))
+        drag.cancelIfTracking()
+        drag.update(direction: .left, translation: CGSize(width: -155, height: 10))
+        XCTAssertEqual(drag.offset, -155)
+        XCTAssertTrue(drag.finish(direction: .left, translationX: -155, predictedEndTranslationX: -180, panelWidth: 280, enabled: true))
+        drag.cancelIfTracking()
+        XCTAssertEqual(drag.offset, -155, "A completed swipe keeps its offset for the dismissal transition")
+        drag.reset()
+        XCTAssertEqual(drag.offset, 0)
     }
 
     @MainActor
