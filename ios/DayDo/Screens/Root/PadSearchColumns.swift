@@ -13,7 +13,7 @@ struct PadSearchColumns: View {
             SearchScreen(isObscured: hasDetail)
         } overlays: {
             PadDetailPanel(taskId: model.inlineSearchTaskId) { id in
-                model.closeInlineDetail(\.searchInspectorTaskId, showing: id)
+                model.closeInlineDetail(.search, showing: id)
             }
         }
     }

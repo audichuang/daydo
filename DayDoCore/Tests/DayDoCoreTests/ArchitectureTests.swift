@@ -684,7 +684,7 @@ private let guards: [Guard] = [
             Rule(
                 file: "ios/DayDo/Screens/Root/PadTaskColumns.swift",
                 check: {
-                    $0.components(separatedBy: "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)").count - 1 == 1
+                    $0.components(separatedBy: "model.closeInlineDetail(.tasks, showing: taskId)").count - 1 == 1
                         && !$0.contains("model.selectedTaskId = nil")
                 },
                 bad: "onChange(of: width) { model.selectedTaskId = nil }",
@@ -790,6 +790,52 @@ private let guards: [Guard] = [
         #expect(!saveBody.contains("!isSavingText"), "saveText must not early-return on !isSavingText while a save is in flight")
     }
 
+    @Test func taskDetailPresentationMutationsAreCentralized() throws {
+        let model = try codeLines("ios/DayDo/App/AppModel.swift")
+        let selectionFields = ["selectedTaskId", "calendarInspectorTaskId", "searchInspectorTaskId"]
+        let protectedFields = selectionFields + [
+            "detailTaskId", "selectedTaskRow", "visibleTaskRows", "selectionScrollTrigger",
+            "inlineDetailFocusedTaskId", "inlineDetailSubpageTaskId", "detailFocusTrigger", "pendingDetailTaskId",
+        ]
+        let hasPrivateSetter: (String, String) -> Bool = { source, field in
+            source.contains("private(set) var \(field):") || source.contains("private(set) var \(field) =")
+        }
+        for field in protectedFields {
+            #expect(hasPrivateSetter(model, field), "\(field) must be read-only outside AppModel")
+            #expect(!hasPrivateSetter("var \(field): String?", field), "negative example: \(field) is writable")
+        }
+
+        let transition = try functionBody(named: "setInlineDetail", in: model)
+        let mountedOnlyReset: (String) -> Bool = {
+            $0.contains("if TaskDetailPane(tab: mountedWorkspaceTab) == pane {\n            resetInlineDetailInteraction()")
+        }
+        #expect(mountedOnlyReset(transition), "Clearing remembered selections cannot unlock a mounted editor")
+        #expect(!mountedOnlyReset(transition.replacingOccurrences(
+            of: "if TaskDetailPane(tab: mountedWorkspaceTab) == pane",
+            with: "if true"
+        )))
+        for name in ["setInlineDetailFocused", "setInlineDetailSubpage"] {
+            let report = try functionBody(named: name, in: model)
+            let validReport: (String) -> Bool = {
+                $0.contains("guard mountedInlineDetailTaskId == taskId else { return }")
+            }
+            #expect(validReport(report), "Outgoing editor callbacks must not re-lock a different editor")
+            #expect(!validReport(report.replacingOccurrences(
+                of: "guard mountedInlineDetailTaskId == taskId else { return }", with: ""
+            )))
+        }
+        for field in selectionFields {
+            let pattern = try NSRegularExpression(pattern: #"\b"# + field + #"\s*=(?!=)"#)
+            let writes: (String) -> Int = { source in
+                pattern.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
+            }
+            #expect(writes(transition) == 1, "\(field) has one transition in setInlineDetail")
+            #expect(writes(model) == writes(transition), "\(field) assignment bypasses setInlineDetail")
+            let negative = model + "\nfunc bypass() { \(field) = nil }"
+            #expect(writes(negative) != writes(transition), "negative example: \(field) may not be written outside transition")
+        }
+    }
+
     /// Guards that `AppModel.openTask` routes only to editors that are actually mounted
     /// and visible (`mountedWorkspaceTab`) and that `MacRootView` shares `AppModel.tabBehindSearch`
     /// instead of duplicating floating-search state.
@@ -818,19 +864,19 @@ private let guards: [Guard] = [
         // Inline panes close only while still showing their task, so an async delete of A that
         // finishes after B was opened cannot close B.
         for (file, call) in [
-            ("ios/DayDo/Screens/Root/PadTaskColumns.swift", "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)"),
-            ("ios/DayDo/Screens/Root/MacTaskColumns.swift", "model.closeInlineDetail(\\.selectedTaskId, showing: taskId)"),
-            ("ios/DayDo/Screens/Root/PadSearchColumns.swift", "model.closeInlineDetail(\\.searchInspectorTaskId, showing: id)"),
-            ("ios/DayDo/Screens/Calendar/CalendarScreen.swift", "model.closeInlineDetail(\\.calendarInspectorTaskId, showing: id)"),
+            ("ios/DayDo/Screens/Root/PadTaskColumns.swift", "model.closeInlineDetail(.tasks, showing: taskId)"),
+            ("ios/DayDo/Screens/Root/MacTaskColumns.swift", "model.closeInlineDetail(.tasks, showing: taskId)"),
+            ("ios/DayDo/Screens/Root/PadSearchColumns.swift", "model.closeInlineDetail(.search, showing: id)"),
+            ("ios/DayDo/Screens/Calendar/CalendarScreen.swift", "model.closeInlineDetail(.calendar, showing: id)"),
         ] {
             let code = try codeLines(file)
             #expect(code.contains(call), "\(file): inline detail close must go through \(call)")
         }
         let model = try codeLines("ios/DayDo/App/AppModel.swift")
         let closeBody = try functionBody(named: "closeInlineDetail", in: model)
-        let closeRule: (String) -> Bool = { $0.contains("if self[keyPath: pane] == id") }
+        let closeRule: (String) -> Bool = { $0.contains("guard selection(in: pane) == id else { return }") && $0.contains("setInlineDetail(nil, in: pane)") }
         #expect(closeRule(closeBody), "closeInlineDetail must check the pane still shows the closing task")
-        #expect(!closeRule("func closeInlineDetail(_ pane: ReferenceWritableKeyPath<AppModel, String?>, showing id: String) { self[keyPath: pane] = nil }"))
+        #expect(!closeRule("func closeInlineDetail(_ pane: TaskDetailPane, showing id: String) { setInlineDetail(nil, in: pane) }"))
 
         let rules = [
             Rule(
@@ -847,7 +893,7 @@ private let guards: [Guard] = [
             ),
             Rule(
                 file: "ios/DayDo/App/AppModel.swift",
-                check: { (try? self.functionBody(named: "openTask", in: $0))?.contains("if supportsInlineTaskDetail && mountedTab == .search {\n            searchInspectorTaskId = id") ?? false },
+                check: { (try? self.functionBody(named: "openTask", in: $0))?.contains("if supportsInlineTaskDetail && mountedTab == .search {\n            setInlineDetail(id, in: .search)") ?? false },
                 bad: "func openTask(_ id: String) { detailTaskId = id }",
                 message: "AppModel.openTask must route iPad search results to searchInspectorTaskId"
             ),
@@ -1973,7 +2019,7 @@ private let guards: [Guard] = [
             forbiddenTokens: [
                 ".accessibilityHidden(",
                 ".allowsHitTesting(",
-                "macInspectorWidth",
+                "macColumns",
                 "PadDetailPanel(",
                 "PadModalWorkspace(",
                 "ToolbarItem(placement: .topBarLeading)",
@@ -2007,7 +2053,7 @@ private let guards: [Guard] = [
             forbiddenTokens: [
                 ".accessibilityHidden(",
                 ".allowsHitTesting(",
-                "macInspectorWidth",
+                "macColumns",
                 "PadDetailPanel(",
                 "PadModalWorkspace(",
                 "Platform.isMac",
@@ -2022,6 +2068,7 @@ private let guards: [Guard] = [
             forbiddenTokens: [
                 "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar",
                 "calendarInspectorTaskId = id",
+                "setInlineDetail(id, in: .calendar)",
             ]
         )
         let fullHeightEventMonthSpec = MonthSpec(
@@ -2038,7 +2085,7 @@ private let guards: [Guard] = [
             anchor: "private func showCalendarFromWidget(",
             requiredTokens: [
                 "if !isMac && tab != .calendar",
-                "calendarInspectorTaskId = nil",
+                "setInlineDetail(nil, in: .calendar)",
                 "calendarNavigationOpensDayView = dayView",
             ],
             forbiddenTokens: []
@@ -2049,7 +2096,7 @@ private let guards: [Guard] = [
             requiredTokens: [
                 "guard !hasActiveRootSheet else { return }",
                 "if isMac || supportsInlineTaskDetail",
-                "calendarInspectorTaskId = id",
+                "setInlineDetail(id, in: .calendar)",
             ],
             forbiddenTokens: []
         )
@@ -2188,7 +2235,7 @@ private let guards: [Guard] = [
         // 5a: only drops the calendarInspectorTaskId == id short-circuit (would stack a duplicate sheet)
         #expect(!violations(in: "func openTask(_ id: String) { detailTaskId = id }", spec: openTaskCalendarSpec).isEmpty)
         // 5b: only replaces calendarInspectorTaskId unconditionally on iPad (would clobber an active draft)
-        #expect(!violations(in: goodOpenTask.replacingOccurrences(of: "detailTaskId = id", with: "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { calendarInspectorTaskId = id; return }\ndetailTaskId = id"), spec: openTaskCalendarSpec).isEmpty)
+        #expect(!violations(in: goodOpenTask.replacingOccurrences(of: "detailTaskId = id", with: "if !isMac && supportsInlineTaskDetail && mountedTab == .calendar { setInlineDetail(id, in: .calendar); return }\ndetailTaskId = id"), spec: openTaskCalendarSpec).isEmpty)
 
         let goodFullHeightMonth = """
         private func fullHeightEventMonth(availableHeight: CGFloat, style: MonthGridStyle) -> some View {
@@ -2203,7 +2250,7 @@ private let guards: [Guard] = [
 
         let goodWidgetDeepLink = """
         private func showCalendarFromWidget(day: LocalDay?, dayView: Bool) {
-            if !isMac && tab != .calendar { calendarInspectorTaskId = nil }
+            if !isMac && tab != .calendar { setInlineDetail(nil, in: .calendar) }
             calendarNavigationOpensDayView = dayView
         }
         """
@@ -2211,14 +2258,14 @@ private let guards: [Guard] = [
         // clearing unconditionally would drop the draft of an inspector the user is editing now
         #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "if !isMac && tab != .calendar", with: "if !isMac"), spec: widgetDayDeepLinkSpec).isEmpty)
         // 5e: only drops clearing calendarInspectorTaskId on iPad widget day deep link
-        #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "if !isMac && tab != .calendar { calendarInspectorTaskId = nil }", with: "tab = .calendar"), spec: widgetDayDeepLinkSpec).isEmpty)
+        #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "if !isMac && tab != .calendar { setInlineDetail(nil, in: .calendar) }", with: "tab = .calendar"), spec: widgetDayDeepLinkSpec).isEmpty)
         // a plain date link must reset the day-view intent, or a stale "+N" would leak into it
         #expect(!violations(in: goodWidgetDeepLink.replacingOccurrences(of: "calendarNavigationOpensDayView = dayView", with: "if dayView { calendarNavigationOpensDayView = true }"), spec: widgetDayDeepLinkSpec).isEmpty)
 
         let goodOpenCalModel = """
         func openCalendarTask(_ id: String) {
             guard !hasActiveRootSheet else { return }
-            if isMac || supportsInlineTaskDetail { calendarInspectorTaskId = id }
+            if isMac || supportsInlineTaskDetail { setInlineDetail(id, in: .calendar) }
         }
         """
         #expect(violations(in: goodOpenCalModel, spec: openCalendarTaskModelSpec).isEmpty)

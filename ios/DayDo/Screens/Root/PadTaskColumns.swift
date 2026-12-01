@@ -31,7 +31,7 @@ struct PadTaskColumns: View {
             PadSidebarPanel(isOpen: sidebarOpen, onClose: closeSidebar)
 
             PadDetailPanel(taskId: model.inlineTaskId) { taskId in
-                model.closeInlineDetail(\.selectedTaskId, showing: taskId)
+                model.closeInlineDetail(.tasks, showing: taskId)
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sidebarOpen)

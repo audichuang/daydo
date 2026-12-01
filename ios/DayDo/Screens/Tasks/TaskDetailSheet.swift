@@ -258,36 +258,19 @@ struct TaskDetailContent: View {
         .onDisappear {
             saveText(auto: true)
             if isInline {
-                if model.inlineDetailSubpageTaskId == taskId {
-                    model.inlineDetailSubpageTaskId = nil
-                }
-                if model.inlineDetailFocusedTaskId == taskId {
-                    model.inlineDetailFocusedTaskId = nil
-                }
+                model.inlineDetailDidDisappear(taskId: taskId)
             }
         }
         .onChange(of: page, initial: true) { _, newPage in
             guard isInline else { return }
-            if newPage == .detail {
-                if model.inlineDetailSubpageTaskId == taskId {
-                    model.inlineDetailSubpageTaskId = nil
-                }
-            } else {
-                model.inlineDetailSubpageTaskId = taskId
-            }
+            model.setInlineDetailSubpage(newPage != .detail, taskId: taskId)
         }
         .onChange(of: focus, initial: true) { oldFocus, newFocus in
             if newFocus != .content && (oldFocus == .content || newFocus != nil) {
                 editingContent = false
             }
             guard isInline else { return }
-            if newFocus == nil {
-                if model.inlineDetailFocusedTaskId == taskId {
-                    model.inlineDetailFocusedTaskId = nil
-                }
-            } else {
-                model.inlineDetailFocusedTaskId = taskId
-            }
+            model.setInlineDetailFocused(newFocus != nil, taskId: taskId)
         }
         .onChange(of: model.detailFocusTrigger) { _, _ in
             guard isInline, page == .detail, let task, !model.isViewer(projectId: task.projectId) else { return }

@@ -158,7 +158,7 @@ struct TaskListScreen: View {
         }
         .onChange(of: orderedVisibleTaskRows, initial: true) { _, rows in
             if isActive {
-                model.visibleTaskRows = rows
+                model.updateVisibleTaskRows(rows)
             }
         }
         .onChange(of: showQuickAdd) { _, allowed in
@@ -187,7 +187,7 @@ struct TaskListScreen: View {
                     kanbanHorizontalScroll.scrollTo(edge: .leading)
                 }
                 kanbanScrollResetToken += 1
-                model.visibleTaskRows = orderedVisibleTaskRows
+                model.updateVisibleTaskRows(orderedVisibleTaskRows)
             } else if quickAddFocused {
                 quickAddKeepFocus = false
                 quickAddFocused = false
