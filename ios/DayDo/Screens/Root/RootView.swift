@@ -105,15 +105,7 @@ struct RootView: View {
                                 model.toggleSelectedTaskCompletion(id: id)
                             },
                             onEscape: {
-                                if model.tab == .calendar {
-                                    if model.calendarInspectorTaskId != nil {
-                                        model.calendarInspectorTaskId = nil
-                                    } else {
-                                        model.triggerCalendarCommand(.closeArrange)
-                                    }
-                                } else if model.selectedTaskId != nil {
-                                    model.selectedTaskId = nil
-                                }
+                                model.handleSelectionEscape()
                             },
                             onReturn: { id in
                                 model.openTask(id, focusIfAlreadyInline: true)
@@ -166,7 +158,7 @@ struct RootView: View {
                 splashRemoved = true
             }
         }
-        .sheet(item: Binding(get: { model.detailTaskId.map(TaskRef.init) }, set: { model.detailTaskId = $0?.id }), onDismiss: {
+        .sheet(item: Binding(get: { model.detailTaskId.map(TaskRef.init) }, set: { if case nil = $0 { model.dismissDetailSheet() } }), onDismiss: {
             model.flushPendingPresentations()
         }) { ref in
             TaskDetailSheet(taskId: ref.id)

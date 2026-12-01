@@ -22,7 +22,7 @@ struct PadSearchColumns: View {
             .accessibilityHidden(hasDetail)
 
             PadDetailPanel(taskId: model.inlineSearchTaskId) { id in
-                model.closeInlineDetail(\.searchInspectorTaskId, showing: id)
+                model.closeInlineDetail(.search, showing: id)
             }
         }
     }

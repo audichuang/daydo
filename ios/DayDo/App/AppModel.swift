@@ -87,10 +87,14 @@ final class AppModel {
     // Navigation
     var tab: MainTab = .tasks {
         didSet {
+            let previousWorkspace = workspaceTab(for: oldValue)
             if tab != .search {
                 tabBehindSearch = tab
                 // The iPad search pane is rebuilt empty on return; drop its detail with it.
-                searchInspectorTaskId = nil
+                setInlineDetail(nil, in: .search)
+            }
+            if mountedWorkspaceTab != previousWorkspace {
+                resetInlineDetailInteraction()
             }
         }
     }
@@ -99,7 +103,9 @@ final class AppModel {
 
     /// The tab whose workspace is currently mounted on screen.
     /// On Mac, Search floats over `tabBehindSearch`; on iPad and iPhone, `tab` itself is mounted.
-    var mountedWorkspaceTab: MainTab {
+    var mountedWorkspaceTab: MainTab { workspaceTab(for: tab) }
+
+    private func workspaceTab(for tab: MainTab) -> MainTab {
         (isMac && tab == .search) ? tabBehindSearch : tab
     }
     /// Unsent quick-add titles per scope; kept here so switching list/kanban (which rebuilds TaskListScreen) does not drop them.
@@ -107,67 +113,128 @@ final class AppModel {
     var scope: TaskScope = .smart(.today) {
         didSet {
             if oldValue != scope {
-                selectedTaskRow = nil
-                selectedTaskId = nil
+                setInlineDetail(nil, in: .tasks)
                 visibleTaskRows = []
             }
         }
     }
     var drawerOpen = false
     var hasPushedNavigation = false
-    var detailTaskId: String?
-    /// Task the iPad tasks pane may edit inline. Nil while the same task is open in the root sheet,
-    /// so no navigation path (widget, search, notification) can mount a second editor for it.
+    // The shell reads its pane's editor ID and sends presentation intents; only this
+    // model changes ownership, selection and editor interaction state.
+    enum TaskDetailPane: CaseIterable {
+        case tasks, calendar, search
+
+        init?(tab: MainTab) {
+            switch tab {
+            case .tasks: self = .tasks
+            case .calendar: self = .calendar
+            case .search: self = .search
+            case .settings: return nil
+            }
+        }
+    }
+
+    private(set) var detailTaskId: String?
+    private(set) var selectedTaskId: String?
+    private(set) var selectedTaskRow: TaskRowSelection?
+    private(set) var calendarInspectorTaskId: String?
+    private(set) var searchInspectorTaskId: String?
+
+    /// A remembered selection isn't necessarily an editor. Never mount a second
+    /// editor for a task that is already open in the root sheet.
     var inlineTaskId: String? { inlineEditable(selectedTaskId) }
-    var selectedTaskRow: TaskRowSelection?
-    /// Regular-width calendar (Mac and iPad): task open in the calendar's side detail pane.
-    var calendarInspectorTaskId: String? {
-        didSet {
-            if oldValue != calendarInspectorTaskId {
-                inlineDetailSubpageTaskId = nil
-                inlineDetailFocusedTaskId = nil
-            }
-        }
-    }
-    /// Task the calendar side inspector may edit inline. Nil while the same task is open in the
-    /// root sheet, so no navigation path (widget, search, notification) can mount a second editor.
     var inlineCalendarTaskId: String? { inlineEditable(calendarInspectorTaskId) }
-    /// Regular-width iPad search: task open in the search tab's right-side detail pane.
-    var searchInspectorTaskId: String? {
-        didSet {
-            if oldValue != searchInspectorTaskId {
-                inlineDetailSubpageTaskId = nil
-                inlineDetailFocusedTaskId = nil
-            }
-        }
-    }
-    /// Task the iPad search pane may edit inline; nil while the same task is open in the root sheet.
     var inlineSearchTaskId: String? { inlineEditable(searchInspectorTaskId) }
+
     private func inlineEditable(_ id: String?) -> String? {
         guard let id, detailTaskId != id else { return nil }
         return id
     }
-    var selectedTaskId: String? {
-        didSet {
-            if oldValue != selectedTaskId {
-                inlineDetailSubpageTaskId = nil
-                inlineDetailFocusedTaskId = nil
-                if let id = selectedTaskId {
-                    if selectedTaskRow?.taskId != id {
-                        selectedTaskRow = visibleTaskRows.first { $0.taskId == id }
-                    }
-                } else {
-                    selectedTaskRow = nil
-                }
-            }
+
+    private func selection(in pane: TaskDetailPane) -> String? {
+        switch pane {
+        case .tasks: selectedTaskId
+        case .calendar: calendarInspectorTaskId
+        case .search: searchInspectorTaskId
         }
     }
-    var visibleTaskRows: [TaskRowSelection] = []
-    var selectionScrollTrigger = 0
-    var inlineDetailSubpageTaskId: String?
-    var inlineDetailFocusedTaskId: String?
+
+    private func setInlineDetail(_ id: String?, in pane: TaskDetailPane, sectionId: String? = nil) {
+        if pane == .tasks, let id, let sectionId {
+            selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
+        }
+        guard selection(in: pane) != id else { return }
+        // Clearing a remembered selection on another tab must not reset a live
+        // editor's date-subpage or text-focus protection.
+        if TaskDetailPane(tab: mountedWorkspaceTab) == pane {
+            resetInlineDetailInteraction()
+        }
+        switch pane {
+        case .tasks:
+            selectedTaskId = id
+            if let id {
+                if selectedTaskRow?.taskId != id {
+                    selectedTaskRow = visibleTaskRows.first { $0.taskId == id }
+                }
+            } else {
+                selectedTaskRow = nil
+            }
+        case .calendar:
+            calendarInspectorTaskId = id
+        case .search:
+            searchInspectorTaskId = id
+        }
+    }
+
+    private func clearInlineDetails() {
+        for pane in TaskDetailPane.allCases {
+            setInlineDetail(nil, in: pane)
+        }
+    }
+
+    private(set) var visibleTaskRows: [TaskRowSelection] = []
+    private(set) var selectionScrollTrigger = 0
+    private(set) var inlineDetailSubpageTaskId: String?
+    private(set) var inlineDetailFocusedTaskId: String?
     var searchFocusTrigger = 0
-    var detailFocusTrigger = 0
+    private(set) var detailFocusTrigger = 0
+
+    func updateVisibleTaskRows(_ rows: [TaskRowSelection]) {
+        visibleTaskRows = rows
+    }
+
+    private var mountedInlineDetailTaskId: String? {
+        TaskDetailPane(tab: mountedWorkspaceTab).flatMap { inlineEditable(selection(in: $0)) }
+    }
+
+    func setInlineDetailSubpage(_ isShowing: Bool, taskId: String) {
+        if isShowing {
+            guard mountedInlineDetailTaskId == taskId else { return }
+            inlineDetailSubpageTaskId = taskId
+        } else if inlineDetailSubpageTaskId == taskId {
+            inlineDetailSubpageTaskId = nil
+        }
+    }
+
+    func setInlineDetailFocused(_ isFocused: Bool, taskId: String) {
+        if isFocused {
+            guard mountedInlineDetailTaskId == taskId else { return }
+            inlineDetailFocusedTaskId = taskId
+        } else if inlineDetailFocusedTaskId == taskId {
+            inlineDetailFocusedTaskId = nil
+        }
+    }
+
+    private func resetInlineDetailInteraction() {
+        inlineDetailSubpageTaskId = nil
+        inlineDetailFocusedTaskId = nil
+    }
+
+    func inlineDetailDidDisappear(taskId: String) {
+        setInlineDetailSubpage(false, taskId: taskId)
+        setInlineDetailFocused(false, taskId: taskId)
+    }
 
     var inlineDetailAllowsSelectionShortcuts: Bool {
         if let selectedTaskId {
@@ -178,7 +245,7 @@ final class AppModel {
 
     /// Task opened from a notification while another detail sheet was open;
     /// shown after that sheet is dismissed so unsaved edits are not replaced.
-    var pendingDetailTaskId: String?
+    private(set) var pendingDetailTaskId: String?
     var pendingWidgetDeepLink: WidgetDeepLink?
     var calendarNavigationDay: LocalDay?
     /// Set with every `calendarNavigationDay`: the "+N" deep link opens that day in the day view.
@@ -214,20 +281,10 @@ final class AppModel {
         supportsInlineTaskDetail = supported
         guard wasSupported != supported else { return }
         if !supported {
-            let activeTasksId = selectedTaskId
-            let activeCalendarId = calendarInspectorTaskId
-            let activeSearchId = searchInspectorTaskId
-            selectedTaskId = nil
-            calendarInspectorTaskId = nil
-            searchInspectorTaskId = nil
+            let activeId = TaskDetailPane(tab: tab).flatMap { selection(in: $0) }
+            clearInlineDetails()
             if !hasActiveRootSheet {
-                if tab == .tasks, let activeTasksId {
-                    detailTaskId = activeTasksId
-                } else if tab == .calendar, let activeCalendarId {
-                    detailTaskId = activeCalendarId
-                } else if tab == .search, let activeSearchId {
-                    detailTaskId = activeSearchId
-                }
+                detailTaskId = activeId
             }
         }
     }
@@ -256,7 +313,7 @@ final class AppModel {
             return
         }
         if supportsInlineTaskDetail && mountedTab == .search {
-            searchInspectorTaskId = id
+            setInlineDetail(id, in: .search)
             return
         }
         if supportsInlineTaskDetail && mountedTab == .tasks {
@@ -266,16 +323,10 @@ final class AppModel {
                     return
                 }
             } else {
-                if let sectionId {
-                    selectedTaskRow = TaskRowSelection(sectionId: sectionId, taskId: id)
+                if selectedTaskId == id && focusIfAlreadyInline {
+                    detailFocusTrigger += 1
                 }
-                if selectedTaskId == id {
-                    if focusIfAlreadyInline {
-                        detailFocusTrigger += 1
-                    }
-                } else {
-                    selectedTaskId = id
-                }
+                setInlineDetail(id, in: .tasks, sectionId: sectionId)
                 return
             }
         }
@@ -284,8 +335,33 @@ final class AppModel {
 
     /// Closes an inline detail pane only while it still shows `id`: an async delete of A that
     /// finishes after B was opened in the same pane must not close B.
-    func closeInlineDetail(_ pane: ReferenceWritableKeyPath<AppModel, String?>, showing id: String) {
-        if self[keyPath: pane] == id { self[keyPath: pane] = nil }
+    func closeInlineDetail(_ pane: TaskDetailPane, showing id: String) {
+        guard selection(in: pane) == id else { return }
+        setInlineDetail(nil, in: pane)
+    }
+
+    /// Bringing another calendar panel forward must not cancel an in-progress date subpage.
+    func closeCalendarDetailForAdjacentPanel() {
+        guard inlineDetailSubpageTaskId == nil else { return }
+        setInlineDetail(nil, in: .calendar)
+    }
+
+    func handleSelectionEscape() {
+        if tab == .calendar {
+            if calendarInspectorTaskId != nil {
+                setInlineDetail(nil, in: .calendar)
+            } else {
+                triggerCalendarCommand(.closeArrange)
+            }
+        } else if selectedTaskId != nil {
+            setInlineDetail(nil, in: .tasks)
+        }
+    }
+
+    /// SwiftUI sets the sheet binding to nil on dismissal; its onDismiss
+    /// callback flushes pending presentations after the animation finishes.
+    func dismissDetailSheet() {
+        detailTaskId = nil
     }
 
     /// Opens a task tapped inside `CalendarScreen`: Mac and regular-width iPad open it in the
@@ -293,7 +369,7 @@ final class AppModel {
     func openCalendarTask(_ id: String) {
         guard !hasActiveRootSheet else { return }
         if isMac || supportsInlineTaskDetail {
-            calendarInspectorTaskId = id
+            setInlineDetail(id, in: .calendar)
         } else {
             openTask(id)
         }
@@ -420,8 +496,7 @@ final class AppModel {
         } else {
             target = delta >= 0 ? rows[0] : rows[rows.count - 1]
         }
-        selectedTaskRow = target
-        selectedTaskId = target.taskId
+        setInlineDetail(target.taskId, in: .tasks, sectionId: target.sectionId)
         selectionScrollTrigger += 1
     }
 
@@ -439,21 +514,17 @@ final class AppModel {
         let inTrash = scope == .smart(.trash)
         Task {
             guard let task = try? await api.getTask(id: id) else {
-                if selectedTaskId == id {
-                    selectedTaskId = nil
-                }
+                closeInlineDetail(.tasks, showing: id)
                 return
             }
             if task.deletedAt != nil {
                 if inTrash && scope == .smart(.trash) {
                     await purgeTask(id: id)
-                } else if selectedTaskId == id {
-                    selectedTaskId = nil
+                } else {
+                    closeInlineDetail(.tasks, showing: id)
                 }
             } else if inTrash || scope == .smart(.trash) {
-                if selectedTaskId == id {
-                    selectedTaskId = nil
-                }
+                closeInlineDetail(.tasks, showing: id)
             } else if !isViewer(projectId: task.projectId) {
                 await deleteTask(id: id)
             }
@@ -465,14 +536,8 @@ final class AppModel {
         let deleted = await perform { try await $0.deleteTask(id: id) } != nil
         if deleted {
             deleteHapticTrigger += 1
-            if selectedTaskId == id {
-                selectedTaskId = nil
-            }
-            if calendarInspectorTaskId == id {
-                calendarInspectorTaskId = nil
-            }
-            if searchInspectorTaskId == id {
-                searchInspectorTaskId = nil
+            for pane in TaskDetailPane.allCases {
+                closeInlineDetail(pane, showing: id)
             }
         }
         return deleted
@@ -496,9 +561,7 @@ final class AppModel {
         if await perform({ try await $0.purgeTask(id: id) }) != nil {
             deleteHapticTrigger += 1
         }
-        if selectedTaskId == id {
-            selectedTaskId = nil
-        }
+        closeInlineDetail(.tasks, showing: id)
     }
 
     var hasActiveRootSheet: Bool {
@@ -1269,10 +1332,7 @@ final class AppModel {
         drawerOpen = false
         hasPushedNavigation = false
         detailTaskId = nil
-        selectedTaskRow = nil
-        selectedTaskId = nil
-        calendarInspectorTaskId = nil
-        searchInspectorTaskId = nil
+        clearInlineDetails()
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetDeepLink = nil
@@ -1347,7 +1407,7 @@ final class AppModel {
         // iPad: drop an inspector left over from an earlier calendar visit so it can't cover the
         // requested day; one open on screen right now may hold an unconfirmed draft and stays.
         if !isMac && tab != .calendar {
-            calendarInspectorTaskId = nil
+            setInlineDetail(nil, in: .calendar)
         }
         tab = .calendar
         if let day {
@@ -1516,8 +1576,8 @@ final class AppModel {
             scope = .project(accepted.projectId)
             tab = .tasks
             drawerOpen = false
-            detailTaskId = nil
-            selectedTaskId = nil
+            dismissDetailSheet()
+            setInlineDetail(nil, in: .tasks)
             invitePrompt = nil
         } catch let error as SyncError {
             if case .signedOut = error {

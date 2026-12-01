@@ -294,7 +294,7 @@ final class KanbanDropTests: XCTestCase {
 
         // 3b. Narrowing to compact while editing in Search's pane hands off to one sheet; widening
         // again does not bring back a second (inline) editor.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.tab = .search
         model.openTask("task-B")
         XCTAssertEqual(model.searchInspectorTaskId, "task-B")
@@ -310,7 +310,7 @@ final class KanbanDropTests: XCTestCase {
         model.tab = .tasks
 
         // 4. Narrowing to compact while actively editing on Tasks hands off to a single sheet editor.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.openTask("task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")
         model.setInlineTaskDetailSupported(false)

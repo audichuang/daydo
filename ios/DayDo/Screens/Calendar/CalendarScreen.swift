@@ -247,7 +247,7 @@ struct CalendarScreen: View {
                         .ignoresSafeArea()
                     TaskDetailContent(taskId: id, isInline: true, showCloseButton: true) {
                         withAnimation(Motion.layout(reduceMotion)) {
-                            model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
+                            model.closeInlineDetail(.calendar, showing: id)
                         }
                     }
                     .id(id)
@@ -277,7 +277,7 @@ struct CalendarScreen: View {
             if !Platform.isMac {
                 // iPad calendar: shared right slide-in detail panel; the calendar stays full width.
                 PadDetailPanel(taskId: model.inlineCalendarTaskId) { id in
-                    model.closeInlineDetail(\.calendarInspectorTaskId, showing: id)
+                    model.closeInlineDetail(.calendar, showing: id)
                 }
             }
         }
@@ -359,7 +359,7 @@ struct CalendarScreen: View {
                     // Narrow window with the detail or arrange panel open: bring the sidebar back by closing it.
                     if !macSidebarVisible && showMacSidebar {
                         showArrangePanel = false
-                        if model.inlineDetailSubpageTaskId == nil { model.calendarInspectorTaskId = nil }
+                        model.closeCalendarDetailForAdjacentPanel()
                     } else { showMacSidebar.toggle() }
                 }
             }
@@ -865,8 +865,8 @@ struct CalendarScreen: View {
         withAnimation(Motion.drawer(reduceMotion)) {
             let opening = !showArrangePanel
             showArrangePanel = opening
-            if opening, model.inlineDetailSubpageTaskId == nil {
-                model.calendarInspectorTaskId = nil
+            if opening {
+                model.closeCalendarDetailForAdjacentPanel()
             }
         }
     }

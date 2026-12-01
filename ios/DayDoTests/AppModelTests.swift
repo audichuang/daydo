@@ -132,7 +132,8 @@ final class AppModelTests: XCTestCase {
         await model.reloadData()
 
         model.scope = .smart(.today)
-        model.selectedTaskId = task.id
+        model.setInlineTaskDetailSupported(true)
+        model.openTask(task.id)
 
         // Another account's iPhone soft-deletes the shared task and syncs.
         await transport.scheduleRemoteSoftDelete(task)
@@ -225,30 +226,36 @@ final class AppModelTests: XCTestCase {
         let (model, _) = try await makeModel()
         XCTAssertFalse(model.inlineDetailAllowsSelectionShortcuts)
 
-        model.selectedTaskId = "task-1"
+        model.setInlineTaskDetailSupported(true)
+        model.openTask("task-1")
         XCTAssertTrue(model.inlineDetailAllowsSelectionShortcuts)
 
-        model.inlineDetailSubpageTaskId = "task-1"
+        model.setInlineDetailSubpage(true, taskId: "task-1")
         XCTAssertFalse(model.inlineDetailAllowsSelectionShortcuts)
 
         // Selecting a different task clears stale subpage/focus guards.
-        model.selectedTaskId = "task-2"
+        model.openTask("task-2")
         XCTAssertNil(model.inlineDetailSubpageTaskId)
         XCTAssertTrue(model.inlineDetailAllowsSelectionShortcuts)
 
-        model.inlineDetailFocusedTaskId = "task-2"
+        model.setInlineDetailFocused(true, taskId: "task-2")
         XCTAssertFalse(model.inlineDetailAllowsSelectionShortcuts)
     }
 
     func testInlineTaskHiddenWhileSameTaskIsInSheet() async throws {
         let (model, _) = try await makeModel()
         model.setInlineTaskDetailSupported(true)
-        model.selectedTaskId = "task-1"
+        model.openTask("task-1")
         XCTAssertEqual(model.inlineTaskId, "task-1")
-        // Widget/search path: the same task ends up in the root sheet while still selected.
-        model.detailTaskId = "task-1"
+        // Calendar's external open path presents a sheet despite a remembered Tasks selection.
+        model.tab = .calendar
+        model.openDetailFromNotification("task-1")
+        model.tab = .tasks
         XCTAssertNil(model.inlineTaskId, "inline editor must not mount while the sheet edits the same task")
-        model.detailTaskId = "task-2"
+        model.dismissDetailSheet()
+        model.tab = .calendar
+        model.openDetailFromNotification("task-2")
+        model.tab = .tasks
         XCTAssertEqual(model.inlineTaskId, "task-1")
     }
 
@@ -295,9 +302,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
 
         // Single-editor guard: if a sheet is open for the same task, inlineCalendarTaskId suppresses the inline editor.
-        model.detailTaskId = "task-1"
+        model.dismissDetailSheet()
+        model.tab = .settings
+        model.openDetailFromNotification("task-1")
+        model.tab = .calendar
         XCTAssertNil(model.inlineCalendarTaskId)
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         XCTAssertEqual(model.inlineCalendarTaskId, "task-1")
 
         // Tapping another event directly in Calendar switches the inspector.
@@ -319,9 +329,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.selectedTaskId, "task-1")
 
         // An async delete of task-1 finishing after task-2 was opened must not close task-2's pane.
-        model.closeInlineDetail(\.searchInspectorTaskId, showing: "task-1")
+        model.closeInlineDetail(.search, showing: "task-1")
         XCTAssertEqual(model.searchInspectorTaskId, "task-2")
-        model.closeInlineDetail(\.searchInspectorTaskId, showing: "task-2")
+        model.closeInlineDetail(.search, showing: "task-2")
         XCTAssertNil(model.searchInspectorTaskId)
         model.openTask("task-2")
 
@@ -330,7 +340,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.searchInspectorTaskId)
 
         // Leaving regular width clears stale selections; on Calendar it hands off the active inspector to a sheet.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.tab = .calendar
         model.setInlineTaskDetailSupported(false)
         XCTAssertNil(model.selectedTaskId)
@@ -338,7 +348,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.detailTaskId, "task-2")
 
         // Compact width opens a sheet directly.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.tab = .tasks
         model.openTask("task-3", focusIfAlreadyInline: true)
         XCTAssertEqual(model.detailTaskId, "task-3")
@@ -348,7 +358,7 @@ final class AppModelTests: XCTestCase {
         model.openDetailFromNotification("task-4")
         XCTAssertEqual(model.pendingDetailTaskId, "task-4")
         XCTAssertEqual(model.detailTaskId, "task-3")
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.flushPendingPresentations()
         XCTAssertNil(model.pendingDetailTaskId)
         XCTAssertEqual(model.detailTaskId, "task-4")
@@ -361,7 +371,7 @@ final class AppModelTests: XCTestCase {
         // 1. Mac Calendar open A -> switch to Tasks -> tap A stays on Tasks with A inline
         // (must NOT jump back to Calendar because of leftover calendarInspectorTaskId).
         model.tab = .calendar
-        model.calendarInspectorTaskId = "task-A"
+        model.openCalendarTask("task-A")
         model.tab = .tasks
         model.openTask("task-A")
         XCTAssertEqual(model.tab, .tasks)
@@ -370,7 +380,7 @@ final class AppModelTests: XCTestCase {
 
         // 2. Mac floating search over Calendar with a leftover selectedTaskId from Tasks:
         // tapping another result keeps search's original sheet behavior (does NOT jump to Tasks).
-        model.calendarInspectorTaskId = nil
+        model.closeInlineDetail(.calendar, showing: "task-A")
         model.tab = .calendar
         model.tab = .search
         XCTAssertEqual(model.tabBehindSearch, .calendar)
@@ -383,7 +393,7 @@ final class AppModelTests: XCTestCase {
 
         // Even tapping the leftover selectedTaskId ("task-A") while Search floats over Calendar
         // opens a sheet in Search because Tasks is not mounted underneath.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.openTask("task-A")
         XCTAssertEqual(model.tab, .search)
         XCTAssertEqual(model.detailTaskId, "task-A")
@@ -391,9 +401,9 @@ final class AppModelTests: XCTestCase {
         // 3. Mac floating search over Calendar with a LIVE calendarInspectorTaskId ("task-C"):
         // tapping "task-C" dismisses search back to Calendar instead of stacking a second editor;
         // tapping "task-D" keeps search's sheet behavior.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.tab = .calendar
-        model.calendarInspectorTaskId = "task-C"
+        model.openCalendarTask("task-C")
         model.tab = .search
         model.openTask("task-C")
         XCTAssertEqual(model.tab, .calendar)
@@ -408,8 +418,9 @@ final class AppModelTests: XCTestCase {
         // 4. Mac floating search over Tasks with a LIVE selectedTaskId ("task-A") and a leftover
         // calendarInspectorTaskId ("task-A"): tapping "task-A" returns to Tasks (NOT Calendar);
         // tapping another result "task-E" keeps search's sheet behavior.
-        model.detailTaskId = nil
-        model.calendarInspectorTaskId = "task-A"
+        model.dismissDetailSheet()
+        model.tab = .calendar
+        model.openCalendarTask("task-A")
         model.tab = .tasks
         model.openTask("task-A")
         XCTAssertEqual(model.selectedTaskId, "task-A")
@@ -429,9 +440,9 @@ final class AppModelTests: XCTestCase {
 
         // 5. Notification for a task already open in the mounted Mac calendar inspector does not stack a sheet,
         // while a notification/external open for a *different* task opens a sheet without replacing the inspector.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.tab = .calendar
-        model.calendarInspectorTaskId = "task-A"
+        model.openCalendarTask("task-A")
         model.openDetailFromNotification("task-A")
         XCTAssertEqual(model.tab, .calendar)
         XCTAssertNil(model.detailTaskId)
@@ -442,10 +453,79 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.calendarInspectorTaskId, "task-A")
 
         // Direct calendar event taps on Mac replace the right-side inspector once no root sheet is open.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
         model.openCalendarTask("task-B")
         XCTAssertEqual(model.calendarInspectorTaskId, "task-B")
         XCTAssertNil(model.detailTaskId)
+    }
+
+    func testInlineDetailTransitionGuardsAcrossPanes() async throws {
+        let (model, _) = try await makeModel()
+        model.setInlineTaskDetailSupported(true)
+
+        for (tab, pane) in [
+            (MainTab.tasks, AppModel.TaskDetailPane.tasks),
+            (.calendar, .calendar),
+            (.search, .search),
+        ] {
+            model.tab = tab
+            let open: (String) -> Void = { id in
+                if tab == .calendar {
+                    model.openCalendarTask(id)
+                } else {
+                    model.openTask(id)
+                }
+            }
+            open("A")
+            model.setInlineDetailFocused(true, taskId: "A")
+            model.setInlineDetailSubpage(true, taskId: "A")
+            open("B")
+            XCTAssertNil(model.inlineDetailFocusedTaskId)
+            XCTAssertNil(model.inlineDetailSubpageTaskId)
+            model.setInlineDetailFocused(true, taskId: "B")
+            model.setInlineDetailSubpage(true, taskId: "B")
+
+            // The outgoing editor may still emit a focus or page callback.
+            model.setInlineDetailFocused(true, taskId: "A")
+            model.setInlineDetailSubpage(true, taskId: "A")
+            model.inlineDetailDidDisappear(taskId: "A")
+            model.closeInlineDetail(pane, showing: "A")
+            XCTAssertEqual(model.inlineDetailFocusedTaskId, "B")
+            XCTAssertEqual(model.inlineDetailSubpageTaskId, "B")
+
+            model.closeInlineDetail(pane, showing: "B")
+            XCTAssertNil(model.inlineDetailFocusedTaskId)
+            XCTAssertNil(model.inlineDetailSubpageTaskId)
+        }
+    }
+
+    func testDeletingRememberedSelectionDoesNotUnlockMountedCalendarDraft() async throws {
+        let (model, store) = try await makeModel(isMac: true)
+        let a = try await store.api.createTask(CreateTaskInput(title: "任務 A"))
+        let b = try await store.api.createTask(CreateTaskInput(title: "任務 B"))
+        model.openTask(a.id)
+        model.tab = .calendar
+        model.openCalendarTask(b.id)
+        model.setInlineDetailSubpage(true, taskId: b.id)
+
+        // Floating Mac search opens A in a sheet while the calendar keeps its B draft.
+        model.tab = .search
+        model.openTask(a.id)
+        XCTAssertEqual(model.detailTaskId, a.id)
+        let deleted = await model.deleteTask(id: a.id)
+        XCTAssertTrue(deleted)
+        model.dismissDetailSheet()
+        model.tab = .calendar
+
+        XCTAssertNil(model.selectedTaskId)
+        XCTAssertEqual(model.inlineCalendarTaskId, b.id)
+        XCTAssertEqual(model.inlineDetailSubpageTaskId, b.id)
+        model.closeCalendarDetailForAdjacentPanel()
+        XCTAssertEqual(model.inlineCalendarTaskId, b.id, "Calendar panel must not close an unconfirmed date draft")
+
+        model.setInlineDetailSubpage(false, taskId: b.id)
+        model.closeCalendarDetailForAdjacentPanel()
+        XCTAssertNil(model.inlineCalendarTaskId)
     }
 
     func testTaskTextSaveCoordinatorCommitsLaterEditsAfterInFlightSaveCompletes() async throws {
@@ -704,9 +784,11 @@ final class AppModelTests: XCTestCase {
 
         // Widget calendar-day deep link clears a stale iPad inspector so a full-width overlay
         // cannot hide the requested date, while Mac keeps its inspector behavior unchanged.
-        model.detailTaskId = nil
+        model.dismissDetailSheet()
+        model.setInlineTaskDetailSupported(true)
+        model.tab = .calendar
+        model.openCalendarTask("stale-inspector-task")
         model.tab = .tasks
-        model.calendarInspectorTaskId = "stale-inspector-task"
         let nextDay = LocalDay(year: 2026, month: 11, day: 25)
         model.handleWidgetDeepLink(.calendar(nextDay))
         XCTAssertEqual(model.tab, .calendar)
@@ -714,13 +796,15 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.calendarInspectorTaskId)
 
         // An inspector on screen right now may hold an unconfirmed draft: the deep link keeps it.
-        model.calendarInspectorTaskId = "editing-task"
+        model.openCalendarTask("editing-task")
         model.handleWidgetDeepLink(.calendar(nextDay))
         XCTAssertEqual(model.calendarInspectorTaskId, "editing-task")
 
         let (macModel, _) = try await makeModel(isMac: true)
         await macModel.launch()
-        macModel.calendarInspectorTaskId = "mac-inspector-task"
+        macModel.tab = .calendar
+        macModel.openCalendarTask("mac-inspector-task")
+        macModel.tab = .tasks
         macModel.handleWidgetDeepLink(.calendar(nextDay))
         XCTAssertEqual(macModel.tab, .calendar)
         XCTAssertEqual(macModel.calendarNavigationDay, nextDay)
@@ -2027,7 +2111,8 @@ final class AppModelTests: XCTestCase {
             allDay: true
         ))
         await model.reloadData()
-        model.selectedTaskId = task.id
+        model.setInlineTaskDetailSupported(true)
+        model.openTask(task.id)
 
         XCTAssertEqual(model.deleteHapticTrigger, 0)
         XCTAssertEqual(model.restoreHapticTrigger, 0)
@@ -2128,7 +2213,7 @@ final class AppModelTests: XCTestCase {
             TaskRowSelection(sectionId: "tomorrow", taskId: "A"),
             TaskRowSelection(sectionId: "tomorrow", taskId: "C"),
         ]
-        model.visibleTaskRows = rows
+        model.updateVisibleTaskRows(rows)
 
         model.moveTaskSelection(delta: 1)
         XCTAssertEqual(model.selectedTaskRow, rows[0])
