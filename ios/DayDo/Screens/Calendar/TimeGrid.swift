@@ -7,9 +7,64 @@ import DayDoCore
 struct HourRowID: Hashable { var hour: Int }
 
 struct PendingBlockMove {
-    var token: UUID
-    var taskId: String
-    var schedule: Schedule
+    let token = UUID()
+    let scheduleOverride: CalendarProjection.ScheduleOverride
+}
+
+/// View-local edit lifecycle shared by the calendar and the Mac today timeline.
+/// Their queries can cover different days and filters, so each host supplies its reload.
+@MainActor
+@Observable
+final class CalendarScheduleEdits {
+    private(set) var pendingMove: PendingBlockMove?
+
+    /// Clear the old grid's projection when a resident tab is re-entered, without cancelling its write.
+    func reset() {
+        if pendingMove != nil { pendingMove = nil }
+    }
+
+    @discardableResult
+    func move(
+        _ task: TodoTask,
+        to draft: DateDraft,
+        model: AppModel,
+        reload: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never>? {
+        let input = draft.updateInput(for: task)
+        guard case .set(let schedule) = input.schedule else { return nil }
+        let pending = PendingBlockMove(scheduleOverride: .init(taskId: task.id, schedule: schedule))
+        pendingMove = pending
+        return submit(input, pendingToken: pending.token, model: model, reload: reload)
+    }
+
+    /// A dropped list row may not be in the loaded grid; its block appears on reload.
+    @discardableResult
+    func assign(
+        _ taskId: String,
+        to schedule: Schedule,
+        model: AppModel,
+        reload: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        var input = UpdateTaskInput(taskId: taskId)
+        input.schedule = .set(schedule)
+        return submit(input, pendingToken: nil, model: model, reload: reload)
+    }
+
+    private func submit(
+        _ input: UpdateTaskInput,
+        pendingToken: UUID?,
+        model: AppModel,
+        reload: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        Task {
+            await model.perform { try await $0.updateTask(input) }
+            await reload()
+            // A second drag or a tab reset can supersede this projection during the reload.
+            if let pendingToken, pendingMove?.token == pendingToken {
+                pendingMove = nil
+            }
+        }
+    }
 }
 
 @MainActor

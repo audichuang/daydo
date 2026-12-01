@@ -8,7 +8,7 @@ struct MacTodayTimeline: View {
     @Environment(AppModel.self) private var model
     @AppStorage("calendarShowCompleted") private var showCompleted = true
     @State private var query = ResidentQuery<Reload, [TodoTask]>(initialValue: [])
-    @State private var pendingMove: PendingBlockMove?
+    @State private var scheduleEdits = CalendarScheduleEdits()
     @State private var dragLock = GridDragLock()
 
     private struct Reload: Hashable {
@@ -26,7 +26,7 @@ struct MacTodayTimeline: View {
         let data = CalendarProjection.timeGridData(
             tasks: query.value,
             days: [today],
-            pendingMove: pendingMove.map { CalendarProjection.ScheduleOverride(taskId: $0.taskId, schedule: $0.schedule) },
+            pendingMove: scheduleEdits.pendingMove?.scheduleOverride,
             minDuration: TimeGrid.blockMinDuration(isRegular: true)
         )
         VStack(spacing: 0) {
@@ -81,29 +81,16 @@ struct MacTodayTimeline: View {
     /// Viewer lists never get here: list rows are only draggable when editable, and the API
     /// write path rejects viewers anyway.
     private func dropTask(_ taskId: String, day: LocalDay, startMinute: Int) -> Bool {
-        var input = UpdateTaskInput(taskId: taskId)
-        input.schedule = .set(TimeGridDrag.timedSlotSchedule(on: day, startMinute: startMinute, in: model.timeZone))
-        let finalInput = input
-        Task {
-            await model.perform { try await $0.updateTask(finalInput) }
+        let schedule = TimeGridDrag.timedSlotSchedule(on: day, startMinute: startMinute, in: model.timeZone)
+        scheduleEdits.assign(taskId, to: schedule, model: model) {
             await load(currentReload)
         }
         return true
     }
 
     private func moveTask(_ task: TodoTask, to draft: DateDraft) {
-        var input = UpdateTaskInput(taskId: task.id)
-        draft.applyChanges(from: task, to: &input)
-        guard case .set(let newSchedule) = input.schedule else { return }
-        let token = UUID()
-        pendingMove = PendingBlockMove(token: token, taskId: task.id, schedule: newSchedule)
-        let finalInput = input
-        Task {
-            await model.perform { try await $0.updateTask(finalInput) }
+        scheduleEdits.move(task, to: draft, model: model) {
             await load(currentReload)
-            if pendingMove?.token == token {
-                pendingMove = nil
-            }
         }
     }
 }
