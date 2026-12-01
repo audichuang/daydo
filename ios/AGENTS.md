@@ -32,8 +32,9 @@ iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角�
 - 版面：左側圖示欄切分頁；任務分頁是清單欄＋列表主欄＋可拖寬的詳情側欄；頂列自繪、標題靠左，不用系統導覽列；搜尋是浮動面板，設定是左右兩欄。使用者點名過的平板痕跡：列表窄詳情寬、置中標題與圓鈕、卡片式三行任務列、整頁搜尋、一層層點進去的設定、小月曆配行程的日曆。
 - 日曆是 Mac 上最常用的畫面：大螢幕要在月格裡直接看到當天內容，所以 Mac 沒有「清單」模式、預設月檢視；左側小月曆與清單篩選，點任務在右側詳情直接編輯。改日曆要照桌面日曆想，不能只沿用 iPad 版。
 - 擺放：`RootView` 依平台分三個外殼：手機（`CompactTabContent`＋底欄）、iPad（`RegularSplitView`）、Mac（`MacRootView`），外殼裡不再判斷別的平台。手機與 iPad 依 `horizontalSizeClass`（`isRegular`）分、不看裝置，iPad 分割畫面變窄時要拿到手機版面；Mac 一律用 `Platform.isMac`，不用 `userInterfaceIdiom`。整塊只在 Mac 出現的畫面做成獨立 struct、放同資料夾的獨立檔（如 `MacTaskColumns`、`CalendarMacSidebar`），共用畫面用 `if Platform.isMac` 切過去；Mac 的按鈕、選單外框共用 `Components/MacChrome.swift`。尺寸、字級這類小差異的三元式留在原處即可。已經排除 Mac 的程式碼（手機頂列、`isRegular && !Platform.isMac` 的工具列、觸控滑動列）裡不寫 `Platform.isMac` 分支，那裡永遠不會執行。為 Mac 改外觀不動共用的修飾，否則會一起改到 iPhone／iPad（年曆對齊曾這樣漏過去）。
+- Mac 任務、日曆與浮動搜尋的可用寬度由 `MacWorkspaceLayout` 算；窄窗優先保留編輯欄的可用寬度，尤其日期草稿與安排任務並存時，不各自新增欄寬公式。
 - 鍵盤、觸控板、快捷鍵的新行為要包 `Platform.isMac`：不分平台時曾讓 iPhone 接外接鍵盤能無確認永久刪除任務。
-- 同一筆任務同時只能有一份編輯器：浮動面板（搜尋）蓋在仍在運作的編輯器上，再開一份會讓舊草稿覆寫新存的內容。
+- 同一筆任務同時只能有一份編輯器：浮動面板（搜尋）蓋在仍在運作的編輯器上，再開一份會讓舊草稿覆寫新存的內容。 詳情選取、焦點、日期子頁與關閉只由 `AppModel` 的 presentation transitions 改動；各外殼不得直接寫 inspector ID。
 - Mac 版沒有 Sign in with Apple（Catalyst 的 Developer ID profile 不支援，Mac 用 `DayDo/DayDo-mac.entitlements`），Apple 登入與連結入口在 Mac 一律隱藏。
 - Mac Debug 與 brew 裝的正式版同 bundle id：Debug 資料、偏好、Keychain 已改用獨立位置，但通知中心仍共用，Mac Debug 不重排提醒。
 - 動到 `DayDo/Screens` 的改動，合併前跑 `ios/scripts/uitest.sh ipad` 全套，並照 `ios/.claude/skills/verify/`（verify 技能）在 Mac 實際操作一遍。
@@ -43,7 +44,9 @@ iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角�
 - iPad 版面：開任務詳情一律走 `AppModel.openTask`，畫面不自己建 sheet 或自設內嵌選取；內嵌詳情、垃圾桶、設定子頁都在 iPad 上出過資料遺失或遮擋的 bug，改這幾處要用 `ios/scripts/uitest.sh ipad` 跑過。
 - 任務詳情的日期面板草稿只在按「確定」時套用：切分頁、切任務、縮成手機版面或關閉編輯器一律視為取消（與 iPhone 關掉 sheet 一致），不另做跨外殼草稿保留；標題與描述則由自動儲存保留。
 - 先改畫面、延遲寫入的樂觀更新：寫入前要重讀任務的最新狀態，否則等待期間同一任務的存檔會把這次動作吞掉。重複任務完成後 id 不變、只換成下一次，樂觀狀態要記「哪一次」，不能只記 id。
-- 被 `.clipped()` 裁掉或收合起來看不見的內容仍然點得到，要另外關掉點擊（日曆收合成單週時，隱藏的那幾週曾經點得到）。
+- iPad 任務、搜尋、日曆的背景隔離一律走 `PadModalWorkspace`，滑入／退出的手勢走共用 `padPanelSwipeDismiss`；不要在單一 workspace 重做修飾。未遮住時不強制 `accessibilityHidden(false)`。
+- 被 `.clipped()` 裁掉的內容仍可能存在於無障礙樹；收合日曆在完全收合時只掛載選取週的日期按鈕，其他週用等高透明格保留幾何（即使加 `accessibilityHidden(true)`，iPad 的 LazyVGrid 仍曾暴露整月按鈕）。
+- 日曆和 Mac 今天時間軸拖放都走 `CalendarScheduleEdits`（pending、寫入、刷新與清除），區間及夏令時間仍由 DayDoCore 計算；各畫面保留自己查詢範圍，避免再寫一套樂觀流程。
 - 深淺色：顏色只走 `Palette`（`UIColor(dynamicProvider:)`），深色值要和改版前一致；外觀只經 `AppearanceApplier` 設視窗的 override；啟動畫面的狀態列靠 `UIStatusBarStyleLightContent` 維持白字。
 - UI 測試不要假設現在的時段（日曆測試曾因此在某些時間失敗），也不要假設通知授權已處理。
 - 手機版任務／日曆／搜尋分頁造訪後常駐（`RootView` 的 `CompactTabContent`，為了切換不重建）：從別的分頁回來時畫面要和新建的一樣（選取日期、篩選、搜尋文字、捲動、鍵盤焦點都回初始），隱藏時不載入資料，查詢條件變了先清掉舊資料。第一版漏了這些，審查指出在日曆換清單後回任務頁會先顯示、也能勾到上一個清單的任務。
