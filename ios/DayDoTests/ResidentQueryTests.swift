@@ -1,5 +1,6 @@
 import XCTest
 @testable import DayDo
+import DayDoCore
 
 @MainActor
 final class ResidentQueryTests: XCTestCase {
@@ -331,21 +332,23 @@ final class ResidentQueryTests: XCTestCase {
         XCTAssertEqual(query.loadedKey, newKey)
     }
 
-    func testDragMoveAwaitingInFlightTabTaskCancelledByTabSwitchNeitherSticksNorClearsEarly() async {
-        let query = ResidentQuery<ScopedKey, [String]>(
+    func testDragMoveAwaitingInFlightTabTaskCancelledByTabSwitchNeitherSticksNorClearsEarly() async throws {
+        let (model, task) = try await makeScheduleFixture()
+        let query = ResidentQuery<ScopedKey, [TodoTask]>(
             initialValue: [],
             isSameQuery: { $0.scope == $1.scope }
         )
         let beforeKey = ScopedKey(scope: "week", revision: 1)
         let postWriteKey = ScopedKey(scope: "week", revision: 2)
 
-        await query.run(activeKey: beforeKey) { _ in ["before-move"] }
-        XCTAssertEqual(query.value, ["before-move"])
+        await query.run(activeKey: beforeKey) { _ in [task] }
+        XCTAssertEqual(query.value, [task])
 
-        let gate = Gate<[String]>()
+        let gate = Gate<[TodoTask]>()
         let fetchCount = Box(0)
-        let moveToken = UUID()
-        let pendingMove = Box<UUID?>(moveToken)
+        let edits = CalendarScheduleEdits()
+        var draft = DateDraft(task: task)
+        draft.day = model.today.adding(days: 1)
 
         // 1. Revision-triggered .task(id:) starts the post-write load first.
         let tabTask = Task {
@@ -357,15 +360,13 @@ final class ResidentQueryTests: XCTestCase {
         await gate.waitUntilEntered()
 
         // 2. Drag-move Task joins the same in-flight post-write load, then clears pendingMove.
-        let moveTask = Task {
+        let moveTask = try XCTUnwrap(edits.move(task, to: draft, model: model) {
             await query.run(activeKey: postWriteKey) { _ in
                 fetchCount.value += 1
-                return ["duplicate-should-not-run"]
+                return []
             }
-            if pendingMove.value == moveToken {
-                pendingMove.value = nil
-            }
-        }
+        })
+        let moveToken = try XCTUnwrap(edits.pendingMove?.token)
         while query.inFlightWaiterCount < 2 {
             await Task.yield()
         }
@@ -386,17 +387,111 @@ final class ResidentQueryTests: XCTestCase {
         await Task.yield()
 
         // pendingMove must NOT clear early before the in-flight load finishes.
-        XCTAssertEqual(pendingMove.value, moveToken, "pendingMove cleared before in-flight load finished")
+        XCTAssertEqual(edits.pendingMove?.token, moveToken, "pendingMove cleared before in-flight load finished")
         XCTAssertEqual(fetchCount.value, 1)
 
         // 4. In-flight load completes: value updates and moveTask clears pendingMove without sticking.
-        gate.resume(returning: ["after-move"])
+        let saved = try await model.api.getTask(id: task.id)
+        gate.resume(returning: [saved])
         await moveTask.value
 
-        XCTAssertNil(pendingMove.value, "pendingMove must clear after the joined load finishes")
-        XCTAssertEqual(query.value, ["after-move"])
+        XCTAssertNil(edits.pendingMove, "pendingMove must clear after the joined load finishes")
+        XCTAssertEqual(saved.schedule, draft.schedule)
+        XCTAssertEqual(query.value, [saved])
         XCTAssertEqual(query.loadedKey, postWriteKey)
         XCTAssertEqual(fetchCount.value, 1)
+    }
+
+    private func makeScheduleFixture(undated: Bool = false) async throws -> (AppModel, TodoTask) {
+        let store = try DeviceStore.inMemory()
+        try await store.bootstrap()
+        let model = AppModel(store: store, tokenStore: InMemorySyncTokenStore(), syncEnabled: false, sharedDefaults: nil)
+        let task = try await model.api.createTask(CreateTaskInput(
+            title: "排程測試", start: undated ? nil : model.today.description, allDay: undated ? nil : true
+        ))
+        await model.reloadData()
+        return (model, task)
+    }
+
+    func testCalendarScheduleEditAssignReloadsAfterWriteAndDoesNotCreateMoveOverride() async throws {
+        let (model, task) = try await makeScheduleFixture(undated: true)
+        let edits = CalendarScheduleEdits()
+        let schedule = TimeGridDrag.timedSlotSchedule(on: model.today, startMinute: 9 * 60, in: model.timeZone)
+        var loaded: TodoTask?
+        var reloadCount = 0
+        let assignment = edits.assign(task.id, to: schedule, model: model) {
+            reloadCount += 1
+            loaded = try? await model.api.getTask(id: task.id)
+        }
+        XCTAssertNil(edits.pendingMove)
+        await assignment.value
+        XCTAssertEqual(loaded?.schedule, schedule)
+        XCTAssertEqual(reloadCount, 1)
+        XCTAssertNil(edits.pendingMove)
+    }
+
+    func testCalendarScheduleEditFailureStillReloadsAndClearsMoveOverride() async throws {
+        let (model, task) = try await makeScheduleFixture()
+        let edits = CalendarScheduleEdits()
+        // The task was removed between loading the grid and submitting the edit.
+        var missing = task
+        missing.id = "missing"
+        var draft = DateDraft(task: missing)
+        draft.day = model.today.adding(days: 1)
+        var reloaded = false
+        let operation = try XCTUnwrap(edits.move(missing, to: draft, model: model) {
+            reloaded = true
+        })
+        let expected = CalendarProjection.ScheduleOverride(taskId: missing.id, schedule: try XCTUnwrap(draft.schedule))
+        XCTAssertEqual(edits.pendingMove?.scheduleOverride, expected)
+        await operation.value
+        XCTAssertTrue(reloaded)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertNil(edits.pendingMove)
+        let unchanged = try await model.api.getTask(id: task.id)
+        XCTAssertEqual(unchanged.schedule, task.schedule)
+    }
+
+    func testCalendarScheduleEditOldReloadDoesNotClearNewerPendingMove() async throws {
+        let (model, task) = try await makeScheduleFixture()
+        let edits = CalendarScheduleEdits()
+        let firstGate = Gate<Void>()
+        let secondGate = Gate<Void>()
+        var draft = DateDraft(task: task)
+        draft.day = model.today.adding(days: 1)
+        let first = try XCTUnwrap(edits.move(task, to: draft, model: model) {
+            _ = try? await firstGate.wait()
+        })
+        await firstGate.waitUntilEntered()
+        let firstSaved = try await model.api.getTask(id: task.id)
+        draft.day = model.today.adding(days: 2)
+        let second = try XCTUnwrap(edits.move(firstSaved, to: draft, model: model) {
+            _ = try? await secondGate.wait()
+        })
+        await secondGate.waitUntilEntered()
+        let secondToken = try XCTUnwrap(edits.pendingMove?.token)
+        firstGate.resume(returning: ())
+        await first.value
+        XCTAssertEqual(edits.pendingMove?.token, secondToken)
+        XCTAssertEqual(edits.pendingMove?.scheduleOverride.schedule, draft.schedule)
+        secondGate.resume(returning: ())
+        await second.value
+        XCTAssertNil(edits.pendingMove)
+        let saved = try await model.api.getTask(id: task.id)
+        XCTAssertEqual(saved.schedule, draft.schedule)
+    }
+
+    func testCalendarScheduleEditNoScheduleChangeDoesNotWriteOrReload() async throws {
+        let (model, task) = try await makeScheduleFixture()
+        let edits = CalendarScheduleEdits()
+        let revision = model.revision
+        let unchanged = DateDraft(task: task)
+        let operation = edits.move(task, to: unchanged, model: model) {
+            XCTFail("An unchanged schedule must not reload")
+        }
+        XCTAssertNil(operation)
+        XCTAssertNil(edits.pendingMove)
+        XCTAssertEqual(model.revision, revision)
     }
 
     func testErrorReturnedToCallerWithoutUpdatingLoadedKeyAndResetClearsState() async {

@@ -35,7 +35,7 @@ struct CalendarScreen: View {
     @State private var pageSequence = 0
     @State private var dateSelectionHaptic = 0
     @State private var pageShiftHaptic = 0
-    @State private var pendingMove: PendingBlockMove?
+    @State private var scheduleEdits = CalendarScheduleEdits()
     @State private var gridDragLock = GridDragLock()
     @State private var listScrollPosition = ScrollPosition(edge: .top)
     @State private var yearScrollPosition = ScrollPosition(edge: .top)
@@ -304,7 +304,7 @@ struct CalendarScreen: View {
         gridDragLock.isActive = false
         if drag.horizontalOffset != 0 { drag.horizontalOffset = 0 }
         if drag.collapseY != 0 { drag.collapseY = 0 }
-        if pendingMove != nil { pendingMove = nil }
+        scheduleEdits.reset()
         if selected != nil { selected = nil }
         if month != nil { month = nil }
         if memberFilter != nil { memberFilter = nil }
@@ -897,11 +897,7 @@ struct CalendarScreen: View {
     }
 
     private func assignArrangedTask(taskId: String, schedule: Schedule) {
-        var input = UpdateTaskInput(taskId: taskId)
-        input.schedule = .set(schedule)
-        let finalInput = input
-        Task {
-            _ = await model.perform { try await $0.updateTask(finalInput) }
+        scheduleEdits.assign(taskId, to: schedule, model: model) {
             await load(for: currentReload)
             await loadArrange(for: activeArrangeReload)
         }
@@ -1006,18 +1002,8 @@ struct CalendarScreen: View {
     }
 
     private func moveTask(_ task: TodoTask, to draft: DateDraft) {
-        var input = UpdateTaskInput(taskId: task.id)
-        draft.applyChanges(from: task, to: &input)
-        guard case .set(let newSchedule) = input.schedule else { return }
-        let token = UUID()
-        pendingMove = PendingBlockMove(token: token, taskId: task.id, schedule: newSchedule)
-        let finalInput = input
-        Task {
-            _ = await model.perform { try await $0.updateTask(finalInput) }
+        scheduleEdits.move(task, to: draft, model: model) {
             await load(for: currentReload)
-            if pendingMove?.token == token {
-                pendingMove = nil
-            }
         }
     }
 
@@ -1140,7 +1126,7 @@ struct CalendarScreen: View {
                 let timeGrid = cache.timeGridData(
                     tasksVersion: tasksVersion,
                     projectFilter: projectFilter,
-                    pendingMove: pendingMove,
+                    pendingMove: scheduleEdits.pendingMove,
                     days: days,
                     tasks: tasks,
                     minDuration: timeGridMinDuration

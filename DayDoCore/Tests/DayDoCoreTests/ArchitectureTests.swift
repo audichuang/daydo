@@ -3522,6 +3522,36 @@ private let guards: [Guard] = [
         }
     }
 
+    /// CalendarScreen and MacTodayTimeline project the same kind of optimistic schedule
+    /// override. The write-and-reload lifecycle belongs to one module, not to the hosts.
+    @Test func calendarScheduleEditsAreShared() throws {
+        let stateCheck: (String) -> Bool = { code in
+            code.contains("@State private var scheduleEdits = CalendarScheduleEdits()")
+                && code.contains("scheduleEdits.pendingMove")
+        }
+        let editCheck: (String, String) -> Bool = { code, method in
+            code.contains("scheduleEdits.\(method)(")
+                && !code.contains("PendingBlockMove(")
+                && !code.contains(".updateTask(")
+        }
+        for (host, dropFunction) in [
+            ("ios/DayDo/Screens/Calendar/CalendarScreen.swift", "assignArrangedTask"),
+            ("ios/DayDo/Screens/Root/MacTodayTimeline.swift", "dropTask"),
+        ] {
+            let code = try codeLines(host)
+            #expect(stateCheck(code), "\(host) must observe the shared edit lifecycle")
+            #expect(editCheck(try functionBody(named: "moveTask", in: code), "move"))
+            #expect(editCheck(try functionBody(named: dropFunction, in: code), "assign"))
+        }
+        #expect(!stateCheck("@State private var pendingMove: PendingBlockMove?"))
+        #expect(!editCheck("localMove(task, to: draft)", "move"))
+        #expect(!editCheck("localDrop(id, to: schedule)", "assign"))
+        let sharedCall = "scheduleEdits.move(task, to: draft, model: model) { await load() }"
+        #expect(editCheck(sharedCall, "move"))
+        #expect(!editCheck(sharedCall + "\nTask { await model.perform { try await $0.updateTask(input) } }", "move"))
+        #expect(!editCheck(sharedCall + "\nlet move = PendingBlockMove(scheduleOverride: override)", "move"))
+    }
+
     private func propertyBody(named name: String, in code: String) throws -> String {
         let marker = "var \(name): some View"
         let startRange = try #require(code.range(of: marker), "Property \(name) not found")

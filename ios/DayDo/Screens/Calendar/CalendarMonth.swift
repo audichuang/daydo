@@ -308,7 +308,7 @@ final class CalendarDerivedCache {
             return cached
         }
         let base = filteredTasks(tasksVersion: tasksVersion, projectFilter: projectFilter, tasks: tasks)
-        let pending = pendingMove.map { CalendarProjection.ScheduleOverride(taskId: $0.taskId, schedule: $0.schedule) }
+        let pending = pendingMove?.scheduleOverride
         let data = CalendarProjection.timeGridData(tasks: base, days: days, pendingMove: pending, minDuration: minDuration)
         timeGridKey = (tasksVersion, projectFilter, token, days, minDuration)
         cachedTimeGrid = data
