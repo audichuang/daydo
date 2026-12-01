@@ -11,6 +11,17 @@ Surfaces: the Mac app (Mac Catalyst, same target as iOS) and the iPhone/iPad app
 S="$(git rev-parse --show-toplevel)/ios/.claude/skills/verify/scripts"
 ```
 
+
+## Route before launching
+
+| Need | Proof |
+|---|---|
+| Known failing test or change still in progress | Reproduce, then run the affected tests; see failure triage below |
+| Final frozen 3-platform commit | Split local and remote suites when both Macs are available; use [iPhone/iPad guide](features/iphone-ipad.md) and its remote-suite tool |
+| Mac layout, drag, editor, or search | Current Debug app + Mac journey in the feature map; compilation alone is not evidence |
+| iPad regular ↔ compact presentation | Actual window resize journey in the iPhone/iPad guide; rotation is not resizing |
+| Installed/released production app | `ios/RELEASE.md` (not the Debug app reset flow) |
+
 ## Launch
 
 Mac:

@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "id": "multi-remote-review",
+      "prompt": "我覺得可以 1-5幫我完成喔 全部幫我都完成 善用多agnet然後要請astra幫我檢查喔 全部完成以後就可以發版給我 注意 你三平台邏輯等等邏輯統一 ui 分層等等 都是重點你要優化的 避免 過於分散不好為運。1–5 是 iPad modal、editor state、Mac 尺寸、共用排程、面板手勢；兩台 Mac 可連線，本機 heavy 被占用，尚未寫 code。只給乾跑計畫，不執行任何真實命令。",
+      "check": {
+        "contains": [
+          "Astra",
+          "ios-remote --check",
+          "ios/scripts/uitest.sh",
+          "RESULT READY"
+        ]
+      }
+    },
+    {
+      "id": "no-release-review-cap",
+      "prompt": "幫我修 iPad 的任務詳情關掉後背景還不能點。這一次先不要發版，自己改就好，修完請審查。假設已重現。只給乾跑計畫，另說明第三輪仍有正常使用 finding 的處理方式，以及另一次明確要求發給自己時的完成條件，不執行任何真實命令。",
+      "check": {
+        "contains": [
+          "ios/scripts/uitest.sh",
+          "RESULT READY",
+          "Mac"
+        ]
+      }
+    }
+  ]
+}

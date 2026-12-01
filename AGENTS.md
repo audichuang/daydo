@@ -44,7 +44,9 @@ ios/scripts/uitest.sh mac                        # Mac 版編譯檢查（不碰�
 bash ios/scripts/tests/test_uitest_sh.sh         # 改了 uitest.sh／record-uitest.sh／flock-exec.py 後（stub，不碰模擬器）
 ```
 
-repo 沒有 GitHub Actions：push 後不等 CI，合併前以本機測試結果為準。
+repo 沒有 GitHub Actions：push 後不等 CI，合併前以實際測試結果為準。
+
+App 功能、UI 或行為改動（尤其多票及三平台）的分工、審查、資源規劃與發版流程讀 `.claude/skills/daydo-dev-loop/SKILL.md`（未自動載入該技能的 harness 也要讀）；只讀審計、文件／技能維護不走 App 發版迴圈。
 
 `xcodegen generate` 之後 `ios/DayDo.xcodeproj/project.pbxproj` 只有 `TEMP_` UUID 變動時是雜訊，可以還原；改了 `project.yml` 的 target 或增刪檔案，重產的 pbxproj 要一起 commit（曾把新增的 `DayDoTests` target 一起還原掉，那些測試從來沒跑過）。
 
