@@ -520,6 +520,11 @@ private let guards: [Guard] = [
         }
         #expect(tasksCheck(tasks))
         #expect(calendarCheck(calendar))
+        let sidebarToggleCheck: (String) -> Bool = {
+            $0.range(of: #"showMacSidebar = true\s+if !macSidebarVisible \{\s+showArrangePanel = false\s+model\.closeCalendarDetailForAdjacentPanel\(\)"#, options: .regularExpression) != nil
+        }
+        #expect(sidebarToggleCheck(calendar), "Reveal the calendar sidebar in one click when the geometry permits it")
+        #expect(!sidebarToggleCheck("if !macSidebarVisible && showMacSidebar { showArrangePanel = false } else { showMacSidebar.toggle() }"))
         #expect(rootCheck(root))
         #expect(sidebar.contains("MacWorkspaceLayout.calendarSidebarWidth"))
         #expect(layout.contains("private static func paneRange("))

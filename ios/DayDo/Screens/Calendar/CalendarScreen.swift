@@ -356,11 +356,18 @@ struct CalendarScreen: View {
         HStack(spacing: 8) {
             MacCalendarIconButton(systemName: "sidebar.left", label: "顯示／隱藏側欄") {
                 withAnimation(Motion.layout(reduceMotion)) {
-                    // Narrow window with the detail or arrange panel open: bring the sidebar back by closing it.
-                    if !macSidebarVisible && showMacSidebar {
-                        showArrangePanel = false
-                        model.closeCalendarDetailForAdjacentPanel()
-                    } else { showMacSidebar.toggle() }
+                    if macSidebarVisible {
+                        showMacSidebar = false
+                    } else {
+                        showMacSidebar = true
+                        // A remembered hidden preference may be lifted without enough room
+                        // for both trailing panes. Make the first click reveal the sidebar
+                        // whenever possible, without dismissing an unconfirmed date draft.
+                        if !macSidebarVisible {
+                            showArrangePanel = false
+                            model.closeCalendarDetailForAdjacentPanel()
+                        }
+                    }
                 }
             }
             Text(title)
