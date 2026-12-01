@@ -2509,8 +2509,13 @@ private let guards: [Guard] = [
             anchor: "var body: some View",
             requiredTokens: [
                 "minHeight: 44",
-                ".allowsHitTesting(progress > 0 || idx / 7 == selectedRow)",
-                ".accessibilityHidden(progress == 0 && idx / 7 != selectedRow)",
+                "if progress == 0 && idx / 7 != selectedRow {",
+                "Color.clear",
+                ".frame(height: rowH)",
+                ".allowsHitTesting(false)",
+                ".accessibilityHidden(true)",
+                "CalendarDayCell(",
+
             ],
             forbiddenTokens: ["let rowH: CGFloat = 50"]
         )
@@ -2685,15 +2690,22 @@ private let guards: [Guard] = [
         let goodDateGrid = """
         var body: some View {
             let rowH: CGFloat = isRegular ? 44 : 50
-            EmptyView()
-                .allowsHitTesting(progress > 0 || idx / 7 == selectedRow)
-                .accessibilityHidden(progress == 0 && idx / 7 != selectedRow)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            if progress == 0 && idx / 7 != selectedRow {
+                Color.clear
+                    .frame(height: rowH)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                CalendarDayCell()
+            }
+            EmptyView().frame(maxWidth: .infinity, minHeight: 44)
         }
         """
         #expect(violations(in: goodDateGrid, spec: dateGridSpec).isEmpty)
-        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: ".allowsHitTesting(progress > 0 || idx / 7 == selectedRow)", with: ".allowsHitTesting(progress > 0 || true)"), spec: dateGridSpec).isEmpty)
-        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: ".accessibilityHidden(progress == 0 && idx / 7 != selectedRow)", with: ".accessibilityHidden(progress == 0 && false)"), spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "if progress == 0 && idx / 7 != selectedRow {", with: "if false {"), spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "Color.clear", with: "EmptyView()"), spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: ".allowsHitTesting(false)", with: ".allowsHitTesting(true)"), spec: dateGridSpec).isEmpty)
+        #expect(!violations(in: goodDateGrid.replacingOccurrences(of: ".accessibilityHidden(true)", with: ".accessibilityHidden(false)"), spec: dateGridSpec).isEmpty)
         #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "minHeight: 44", with: "minHeight: 22"), spec: dateGridSpec).isEmpty)
         #expect(!violations(in: goodDateGrid.replacingOccurrences(of: "let rowH: CGFloat = isRegular ? 44 : 50", with: "let rowH: CGFloat = 50"), spec: dateGridSpec).isEmpty)
 

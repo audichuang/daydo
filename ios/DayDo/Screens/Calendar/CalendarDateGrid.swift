@@ -56,19 +56,27 @@ struct CalendarDateGrid: View {
                     ForEach(Array(days.enumerated()), id: \.element) { idx, d in
                         let inMonth = d.month == shownMonth.month
                         let cellOpacity = inMonth ? 1.0 : (1.0 - 0.62 * Double(progress))
-                        CalendarDayCell(
-                            day: d,
-                            isSelected: d == selected,
-                            isToday: d == today,
-                            isRegular: isRegular,
-                            dotColors: dayDotColors[d] ?? [],
-                            reduceMotion: reduceMotion,
-                            onTap: { onSelectDay(d) }
-                        )
-                        .equatable()
-                        .opacity(cellOpacity)
-                        .allowsHitTesting(progress > 0 || idx / 7 == selectedRow)
-                        .accessibilityHidden(progress == 0 && idx / 7 != selectedRow)
+                        if progress == 0 && idx / 7 != selectedRow {
+                            // Keep the row geometry and selected-week offset while removing
+                            // invisible buttons. SwiftUI retained lazy grid accessibility
+                            // nodes for clipped weeks even with accessibilityHidden(true).
+                            Color.clear
+                                .frame(height: rowH)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        } else {
+                            CalendarDayCell(
+                                day: d,
+                                isSelected: d == selected,
+                                isToday: d == today,
+                                isRegular: isRegular,
+                                dotColors: dayDotColors[d] ?? [],
+                                reduceMotion: reduceMotion,
+                                onTap: { onSelectDay(d) }
+                            )
+                            .equatable()
+                            .opacity(cellOpacity)
+                        }
                     }
                 }
                 .offset(y: gridOffsetY)
