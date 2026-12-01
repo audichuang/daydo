@@ -54,7 +54,8 @@ struct CalendarScreen: View {
         MacWorkspaceLayout.calendarSidebarVisible(
             requested: showMacSidebar,
             workspaceWidth: canvasWidth,
-            hasTrailingPane: model.inlineCalendarTaskId != nil || showArrangePanel
+            detailOpen: model.inlineCalendarTaskId != nil,
+            arrangeOpen: showArrangePanel
         )
     }
 

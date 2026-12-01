@@ -502,6 +502,7 @@ private let guards: [Guard] = [
         let root = try codeLines("ios/DayDo/Screens/Root/MacRootView.swift")
         let sidebar = try codeLines("ios/DayDo/Screens/Calendar/CalendarMacSidebar.swift")
         let layout = try codeLines("ios/DayDo/Screens/Root/MacWorkspaceLayout.swift")
+        let datePanel = try codeLines("ios/DayDo/Screens/Tasks/DatePanel.swift")
         let tasksCheck: (String) -> Bool = {
             $0.contains("MacWorkspaceLayout.taskDetailRange(availableWidth:") &&
             $0.contains("MacWorkspaceLayout.detailPreferenceKey") &&
@@ -522,6 +523,13 @@ private let guards: [Guard] = [
         #expect(rootCheck(root))
         #expect(sidebar.contains("MacWorkspaceLayout.calendarSidebarWidth"))
         #expect(layout.contains("private static func paneRange("))
+        let dateHeaderCheck: (String) -> Bool = {
+            $0.contains(".frame(width: Platform.isMac ? 32 : 44, height: Platform.isMac ? 32 : 44)") &&
+            $0.contains(".padding(.horizontal, Platform.isMac ? 6 : 18)") &&
+            $0.contains(".frame(height: Platform.isMac ? 28 : 36)")
+        }
+        #expect(dateHeaderCheck(datePanel), "Mac date header must fit the narrow editor without shrinking touch controls")
+        #expect(!dateHeaderCheck(datePanel.replacingOccurrences(of: "Platform.isMac ? 6 : 18", with: "18")))
         #expect(!tasksCheck(tasks.replacingOccurrences(of: "MacWorkspaceLayout.taskDetailRange(availableWidth:", with: "oldColumnRange(")))
         #expect(!calendarCheck(calendar.replacingOccurrences(of: "MacWorkspaceLayout.calendarColumns(", with: "oldCalendarWidths(")))
         #expect(!rootCheck(root.replacingOccurrences(of: "MacWorkspaceLayout.searchPanel(in:", with: "fixedSearchPanel(")))

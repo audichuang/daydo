@@ -24,8 +24,20 @@ enum MacWorkspaceLayout {
         isWide ? .all : .detailOnly
     }
 
-    static func calendarSidebarVisible(requested: Bool, workspaceWidth: CGFloat, hasTrailingPane: Bool) -> Bool {
-        requested && (isWide(workspaceWidth: workspaceWidth) || !hasTrailingPane)
+    static func calendarSidebarVisible(
+        requested: Bool, workspaceWidth: CGFloat, detailOpen: Bool, arrangeOpen: Bool
+    ) -> Bool {
+        guard requested else { return false }
+        guard detailOpen || arrangeOpen else { return true }
+        guard isWide(workspaceWidth: workspaceWidth) else { return false }
+        // The date editor must not shrink just because crossing the ordinary wide
+        // breakpoint brought the sidebar back while Arrange is also open.
+        if detailOpen && arrangeOpen {
+            let required = calendarSidebarWidth + calendarDivider + minCalendarWidth
+                + calendarMinDetail + calendarDivider + arrangePreferredWidth
+            return workspaceWidth >= required
+        }
+        return true
     }
 
     static func taskDetailRange(availableWidth: CGFloat) -> ClosedRange<CGFloat> {
@@ -51,15 +63,13 @@ enum MacWorkspaceLayout {
         preferredDetailWidth: CGFloat
     ) -> CalendarColumns {
         let available = max(0, workspaceWidth - (sidebarVisible ? calendarSidebarWidth + calendarDivider : 0))
-        // The arrange panel can coexist with a detail date draft. Budget both panes together.
-        let reserveForDetail = detailOpen ? calendarMinDetail + calendarDivider : 0
-        let arrange = arrangeOpen ? paneRange(
-            availableWidth: available,
-            primaryMinimum: minCalendarWidth + reserveForDetail,
-            paneMinimum: arrangePreferredWidth,
-            paneMaximum: arrangePreferredWidth,
-            dividerWidth: 0
-        ).lowerBound : 0
+        // Arrangement and the grid share space left by the protected editor minimum.
+        // In 900pt windows both trailing panes can be open during an unconfirmed date draft.
+        let reserveForDetail = detailOpen ? min(available, calendarMinDetail + calendarDivider) : 0
+        let gridAndArrange = available - reserveForDetail
+        let arrange = arrangeOpen
+            ? min(arrangePreferredWidth, gridAndArrange * arrangePreferredWidth / (minCalendarWidth + arrangePreferredWidth))
+            : 0
         let detail = detailOpen ? clamped(preferredDetailWidth, to: paneRange(
             availableWidth: available - arrange,
             primaryMinimum: minCalendarWidth,
@@ -70,9 +80,9 @@ enum MacWorkspaceLayout {
         return CalendarColumns(detailWidth: detail, arrangeWidth: arrange)
     }
 
-    /// A narrower window temporarily clamps the rendered width, not the stored preference.
-    /// If both minimums do not fit (e.g. the sidebar is manually opened in a narrow window),
-    /// share the shortfall proportionally instead of starving the main column.
+    /// Keep editable controls at their known minimum where possible. If the user
+    /// explicitly opens a sidebar in a narrow window, the list/grid yields rather
+    /// than shrinking an editor below the width of its fixed date controls.
     private static func paneRange(
         availableWidth: CGFloat,
         primaryMinimum: CGFloat,
@@ -81,12 +91,8 @@ enum MacWorkspaceLayout {
         dividerWidth: CGFloat
     ) -> ClosedRange<CGFloat> {
         let usable = max(0, availableWidth - dividerWidth)
-        let maxForPrimary = usable - primaryMinimum
-        if maxForPrimary < paneMinimum {
-            let compressed = usable * paneMinimum / (primaryMinimum + paneMinimum)
-            return compressed...compressed
-        }
-        return paneMinimum...min(paneMaximum, maxForPrimary)
+        let minimum = min(paneMinimum, usable)
+        return minimum...max(minimum, min(paneMaximum, usable - primaryMinimum))
     }
 
     static func clamped(_ preferred: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {

@@ -85,7 +85,8 @@ struct DatePanel: View {
     func circleButton(_ icon: String, fill: Color, fg: Color, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(fg)
-                .frame(width: 44, height: 44).background(Circle().fill(fill))
+                .frame(width: Platform.isMac ? 32 : 44, height: Platform.isMac ? 32 : 44)
+                .background(Circle().fill(fill))
         }
         .buttonStyle(.press)
         .accessibilityLabel(label)
@@ -95,7 +96,8 @@ struct DatePanel: View {
         Button { withAnimation(Motion.toggle(reduceMotion)) { tab = i; expanded = nil } } label: {
             Text(title).txt(15, .semibold)
                 .foregroundStyle(tab == i ? Palette.segmentSelectedText : Palette.textSecondary)
-                .padding(.horizontal, 18).frame(height: 36)
+                .padding(.horizontal, Platform.isMac ? 6 : 18)
+                .frame(height: Platform.isMac ? 28 : 36)
                 .background(Capsule().fill(tab == i ? Palette.segmentSelected : .clear))
         }
         .buttonStyle(.press)

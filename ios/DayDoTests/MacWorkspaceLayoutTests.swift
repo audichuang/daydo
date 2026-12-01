@@ -16,31 +16,29 @@ final class MacWorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(MacWorkspaceLayout.clamped(720, to: MacWorkspaceLayout.taskDetailRange(availableWidth: 1344)), 720)
     }
 
-    func testNarrowWindowWithSidebarSharesWidthRatherThanForcingTheDetailMinimum() {
+    func testNarrowWindowWithSidebarKeepsEditableDetailAtItsMinimum() {
         let available: CGFloat = 900 - 56 - 196
         let range = MacWorkspaceLayout.taskDetailRange(availableWidth: available)
         let detail = MacWorkspaceLayout.clamped(720, to: range)
-        let list = available - MacWorkspaceLayout.taskDivider - detail
         XCTAssertEqual(range.lowerBound, range.upperBound)
-        XCTAssertLessThan(detail, 320)
-        XCTAssertGreaterThan(list, 319)
-        XCTAssertEqual(list / detail, 360 / 320, accuracy: 0.001)
+        XCTAssertEqual(detail, 320)
+        XCTAssertEqual(available - MacWorkspaceLayout.taskDivider - detail, 319)
     }
 
     func testCalendarSidebarUsesSameBreakpointAsTasks() {
         for window: CGFloat in [900, 1099, 1100, 1400] {
             let workspace = window - MacWorkspaceLayout.railWidth
             XCTAssertEqual(MacWorkspaceLayout.isWide(workspaceWidth: workspace), window >= 1100)
-            XCTAssertEqual(MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, hasTrailingPane: true), window >= 1100)
-            XCTAssertTrue(MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, hasTrailingPane: false))
-            XCTAssertFalse(MacWorkspaceLayout.calendarSidebarVisible(requested: false, workspaceWidth: workspace, hasTrailingPane: false))
+            XCTAssertEqual(MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, detailOpen: true, arrangeOpen: false), window >= 1100)
+            XCTAssertTrue(MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, detailOpen: false, arrangeOpen: false))
+            XCTAssertFalse(MacWorkspaceLayout.calendarSidebarVisible(requested: false, workspaceWidth: workspace, detailOpen: false, arrangeOpen: false))
         }
     }
 
     func testCalendarPanesReserveTheGridAtOrdinaryWindowSizes() {
         for window: CGFloat in [900, 1100, 1400] {
             let workspace = window - MacWorkspaceLayout.railWidth
-            let sidebar = MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, hasTrailingPane: true)
+            let sidebar = MacWorkspaceLayout.calendarSidebarVisible(requested: true, workspaceWidth: workspace, detailOpen: true, arrangeOpen: false)
             let available = workspace - (sidebar ? MacWorkspaceLayout.calendarSidebarWidth + MacWorkspaceLayout.calendarDivider : 0)
             for preferred: CGFloat in [320, 420, 720] {
                 let detail = MacWorkspaceLayout.calendarColumns(
@@ -61,14 +59,26 @@ final class MacWorkspaceLayoutTests: XCTestCase {
         }
     }
 
-    func testCalendarDateDraftAndArrangePanelCanFitTogether() {
-        let layout = MacWorkspaceLayout.calendarColumns(
-            workspaceWidth: 844, sidebarVisible: false, detailOpen: true, arrangeOpen: true,
-            preferredDetailWidth: 420
-        )
-        XCTAssertGreaterThan(layout.detailWidth, 0)
-        XCTAssertGreaterThan(layout.arrangeWidth, 0)
-        XCTAssertLessThan(layout.detailWidth + layout.arrangeWidth + MacWorkspaceLayout.calendarDivider, 844)
+    func testCalendarDateDraftAndArrangePanelKeepEditorReadableAcrossSidebarBreakpoint() {
+        var previousDetail: CGFloat = 0
+        for window: CGFloat in [900, 1099, 1100, 1400] {
+            let workspace = window - MacWorkspaceLayout.railWidth
+            let sidebar = MacWorkspaceLayout.calendarSidebarVisible(
+                requested: true, workspaceWidth: workspace, detailOpen: true, arrangeOpen: true
+            )
+            XCTAssertEqual(sidebar, window == 1400, "The sidebar must yield when three panes do not fit")
+            let available = workspace - (sidebar ? MacWorkspaceLayout.calendarSidebarWidth + MacWorkspaceLayout.calendarDivider : 0)
+            let layout = MacWorkspaceLayout.calendarColumns(
+                workspaceWidth: workspace, sidebarVisible: sidebar, detailOpen: true, arrangeOpen: true,
+                preferredDetailWidth: 420
+            )
+            let calendarWidth = available - layout.detailWidth - layout.arrangeWidth - MacWorkspaceLayout.calendarDivider
+            XCTAssertGreaterThanOrEqual(layout.detailWidth, 300)
+            XCTAssertGreaterThanOrEqual(layout.detailWidth, previousDetail, "Widening the window must not shrink the date editor at 1100pt")
+            XCTAssertGreaterThanOrEqual(layout.arrangeWidth, 200)
+            XCTAssertGreaterThanOrEqual(calendarWidth, window >= 1099 ? 420 : 300)
+            previousDetail = layout.detailWidth
+        }
     }
 
     func testSearchPanelFitsShortAndNarrowWindows() {
