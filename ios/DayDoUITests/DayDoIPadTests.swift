@@ -1036,6 +1036,34 @@ final class DayDoIPadTests: XCTestCase {
     }
 
     @MainActor
+    func testIPadCollapsedCalendarHidesWeeksAtEitherEndOfMonth() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+        app.buttons["rail.calendar"].tap()
+        let collapse = app.buttons["calendarCollapseToggle"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 4), app.debugDescription)
+
+        let month = Calendar.current.component(.month, from: Date())
+        func cell(_ day: Int) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(month) 月 \(day) 日")).firstMatch
+        }
+        for (selected, hidden) in [(1, 28), (28, 1)] {
+            let selectedCell = cell(selected)
+            let hiddenCell = cell(hidden)
+            XCTAssertTrue(selectedCell.waitForExistence(timeout: 3), app.debugDescription)
+            XCTAssertTrue(hiddenCell.exists, app.debugDescription)
+            selectedCell.tap()
+            collapse.tap()
+            XCTAssertTrue(app.buttons["展開整個月份"].waitForExistence(timeout: 3), app.debugDescription)
+            XCTAssertTrue(selectedCell.exists)
+            XCTAssertTrue(hiddenCell.waitForNonExistence(timeout: 3), "Collapsed week must not contain day \(hidden): \(app.debugDescription)")
+            shot("ipad-collapse-selected-\(selected)")
+            app.buttons["展開整個月份"].tap()
+            XCTAssertTrue(hiddenCell.waitForExistence(timeout: 3), app.debugDescription)
+        }
+    }
+
+    @MainActor
     func testIPadCalendarListCollapseAndOtherModes() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
         launchDemo(orientation: .landscapeLeft)

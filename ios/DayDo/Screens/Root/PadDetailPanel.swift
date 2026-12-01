@@ -183,7 +183,9 @@ extension View {
 
 /// Hosts the iPad-only modal workspace and its sibling slide-in overlays.
 /// UIKit controls inside NavigationStack need their own accessibility bridge;
-/// applying only the outside modifiers does not hide all descendants.
+/// applying only the outside modifiers does not hide all descendants. Do not apply
+/// accessibilityHidden(false) when the workspace is visible: it can unhide clipped
+/// descendants such as collapsed calendar weeks.
 struct PadModalWorkspace<Workspace: View, Overlays: View>: View {
     var isObscured: Bool
     var path: Binding<NavigationPath>?
@@ -208,7 +210,7 @@ struct PadModalWorkspace<Workspace: View, Overlays: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!isObscured)
                 .accessibilityElement(children: isObscured ? .ignore : .contain)
-                .accessibilityHidden(isObscured)
+                .accessibilityHidden(true, isEnabled: isObscured)
             overlays()
         }
     }
@@ -226,7 +228,7 @@ struct PadModalWorkspace<Workspace: View, Overlays: View>: View {
         workspace()
             .enclosingNavigationAccessibilityHidden(isObscured)
             .accessibilityElement(children: isObscured ? .ignore : .contain)
-            .accessibilityHidden(isObscured)
+            .accessibilityHidden(true, isEnabled: isObscured)
     }
 }
 

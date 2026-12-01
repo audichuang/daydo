@@ -599,14 +599,18 @@ private let guards: [Guard] = [
                 && $0.contains(".enclosingNavigationAccessibilityHidden(isObscured)")
                 && $0.contains(".allowsHitTesting(!isObscured)")
                 && $0.components(separatedBy: ".accessibilityElement(children: isObscured ? .ignore : .contain)").count - 1 == 2
-                && $0.components(separatedBy: ".accessibilityHidden(isObscured)").count - 1 == 2
+                && $0.components(separatedBy: ".accessibilityHidden(true, isEnabled: isObscured)").count - 1 == 2
         }
         #expect(workspaceCheck(host))
+        #expect(!workspaceCheck(host.replacingOccurrences(
+            of: ".accessibilityHidden(true, isEnabled: isObscured)",
+            with: ".accessibilityHidden(isObscured)"
+        )), "A visible workspace must not force previously hidden children back into accessibility")
         for token in [
             ".enclosingNavigationAccessibilityHidden(isObscured)",
             ".allowsHitTesting(!isObscured)",
             ".accessibilityElement(children: isObscured ? .ignore : .contain)",
-            ".accessibilityHidden(isObscured)",
+            ".accessibilityHidden(true, isEnabled: isObscured)",
         ] {
             #expect(!workspaceCheck(host.replacingOccurrences(of: token, with: "")), "Removing the inner/outer isolation rule must fail: \(token)")
         }
