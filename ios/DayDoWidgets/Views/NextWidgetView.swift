@@ -58,10 +58,14 @@ struct NextWidgetView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar.badge.clock")
                         .font(WidgetAccessoryTypography.rectangularIcon)
-                    Text(summary.timeLine)
-                        .font(WidgetAccessoryTypography.rectangularHeadline)
-                        .monospacedDigit()
-                        .lineLimit(1)
+                    ViewThatFits(in: .horizontal) {
+                        Text(summary.timeLine)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(summary.compactTimeLine)
+                            .lineLimit(1)
+                    }
+                    .font(WidgetAccessoryTypography.rectangularHeadline)
+                    .monospacedDigit()
                 }
                 .widgetAccentable()
 

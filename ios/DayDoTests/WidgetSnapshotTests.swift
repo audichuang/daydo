@@ -465,6 +465,15 @@ final class WidgetSnapshotTests: XCTestCase {
             now: ongoingNow,
             timeZone: taipei
         )
+        let overnightNow = LocalDay(year: 2026, month: 11, day: 16).date(minute: 2 * 60, in: taipei)
+        let overnightNextData = WidgetNextData.build(
+            tasks: [
+                denseTask("ov-1", "夜班值勤與系統巡檢", "w", today, 23 * 60, 7 * 60),
+            ],
+            projectsById: denseProjects,
+            now: overnightNow,
+            timeZone: taipei
+        )
         let emptyNextData = WidgetNextData.build(tasks: [], projectsById: [:], now: now, timeZone: taipei)
 
         let accessorySpecs: [(String, CGSize, Bool, AnyView)] = [
@@ -475,6 +484,7 @@ final class WidgetSnapshotTests: XCTestCase {
             ("today-accessory-inline", CGSize(width: 240, height: 28), false, AnyView(TodayWidgetView(data: todayData, family: .accessoryInline, accent: accent))),
             ("next-accessory-rectangular", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: nextData, family: .accessoryRectangular, accent: accent))),
             ("next-accessory-rectangular-ongoing", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: ongoingNextData, family: .accessoryRectangular, accent: accent))),
+            ("next-accessory-rectangular-overnight", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: overnightNextData, family: .accessoryRectangular, accent: accent))),
             ("next-accessory-rectangular-empty", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: emptyNextData, family: .accessoryRectangular, accent: accent))),
             ("next-accessory-inline", CGSize(width: 240, height: 28), false, AnyView(NextWidgetView(data: nextData, family: .accessoryInline, accent: accent))),
             ("next-accessory-inline-empty", CGSize(width: 240, height: 28), false, AnyView(NextWidgetView(data: emptyNextData, family: .accessoryInline, accent: accent))),

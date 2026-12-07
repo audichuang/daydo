@@ -904,6 +904,12 @@ final class AppModelTests: XCTestCase {
         let router = WidgetControlRouter.shared
         defer { router.resetForTesting() }
 
+        let intent = OpenQuickAddIntent()
+        XCTAssertEqual(intent.target, .compose)
+        if #available(iOS 27.0, *) {
+            XCTAssertEqual(OpenQuickAddIntent.allowedExecutionTargets, .main)
+        }
+
         // Warm launch: handler already registered and model ready + signed in.
         router.resetForTesting()
         let (warmModel, _) = try await makeModel()
@@ -912,12 +918,12 @@ final class AppModelTests: XCTestCase {
             warmModel?.handleWidgetDeepLink(link)
         }
         XCTAssertNil(warmModel.composing)
-        _ = try await OpenQuickAddIntent().perform()
+        _ = try await intent.perform()
         XCTAssertEqual(warmModel.composing?.day, warmModel.today)
 
         // Cold launch: intent performs before DayDoApp registers handler or model.launch() completes.
         router.resetForTesting()
-        _ = try await OpenQuickAddIntent().perform()
+        _ = try await OpenQuickAddIntent(target: .compose).perform()
         let coldStore = try DeviceStore.inMemory()
         try await coldStore.bootstrap()
         let coldModel = AppModel(store: coldStore, tokenStore: InMemorySyncTokenStore(), syncEnabled: false)

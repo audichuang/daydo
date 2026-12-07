@@ -320,17 +320,22 @@ public struct WidgetNextData: Equatable, Sendable {
     /// Compact summary for iOS Lock Screen accessory widgets (rectangular, inline).
     public struct AccessorySummary: Equatable, Sendable {
         public var timeLine: String
+        /// Shorter fallback for `.accessoryRectangular` when `timeLine` does not fit
+        /// (e.g. cross-midnight ongoing `"進行中・07:00 結束"` or start-only upcoming time).
+        public var compactTimeLine: String
         public var title: String?
         public var inlineText: String
         public var isOngoing: Bool
 
         public init(
             timeLine: String,
+            compactTimeLine: String? = nil,
             title: String?,
             inlineText: String,
             isOngoing: Bool
         ) {
             self.timeLine = timeLine
+            self.compactTimeLine = compactTimeLine ?? timeLine
             self.title = title
             self.inlineText = inlineText
             self.isOngoing = isOngoing
@@ -341,6 +346,7 @@ public struct WidgetNextData: Equatable, Sendable {
         guard let item = currentOrNext else {
             return AccessorySummary(
                 timeLine: "接下來",
+                compactTimeLine: "接下來",
                 title: nil,
                 inlineText: "無即將開始的行程",
                 isOngoing: false
@@ -353,16 +359,24 @@ public struct WidgetNextData: Equatable, Sendable {
             dayPrefix = ""
         }
         let timeLine: String
+        let compactTimeLine: String
         let inlineText: String
         if item.isOngoing {
             timeLine = "進行中・\(dayPrefix)\(item.timeRangeText)"
+            if let endMin = item.task.schedule?.endMinute {
+                compactTimeLine = "進行中・\(DateText.hm(endMin)) 結束"
+            } else {
+                compactTimeLine = "進行中"
+            }
             inlineText = "進行中 \(item.task.title)"
         } else {
             timeLine = "\(dayPrefix)\(item.timeRangeText)"
+            compactTimeLine = "\(dayPrefix)\(item.startTimeText)"
             inlineText = "\(dayPrefix)\(item.startTimeText) \(item.task.title)"
         }
         return AccessorySummary(
             timeLine: timeLine,
+            compactTimeLine: compactTimeLine,
             title: item.task.title,
             inlineText: inlineText,
             isOngoing: item.isOngoing

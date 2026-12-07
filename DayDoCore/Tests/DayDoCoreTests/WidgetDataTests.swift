@@ -601,6 +601,7 @@ extension FileBackedDatabaseTests {
             timeZone: taipei
         ).accessorySummary
         #expect(upcoming.timeLine == "18:00 – 18:30")
+        #expect(upcoming.compactTimeLine == "18:00")
         #expect(upcoming.title == "產品會議簡報")
         #expect(upcoming.inlineText == "18:00 產品會議簡報")
         #expect(upcoming.isOngoing == false)
@@ -613,9 +614,29 @@ extension FileBackedDatabaseTests {
             timeZone: taipei
         ).accessorySummary
         #expect(ongoing.timeLine == "進行中・18:00 – 18:30")
+        #expect(ongoing.compactTimeLine == "進行中・18:30 結束")
         #expect(ongoing.title == "產品會議簡報")
         #expect(ongoing.inlineText == "進行中 產品會議簡報")
         #expect(ongoing.isOngoing == true)
+
+        // Overnight ongoing event started yesterday 23:00 and ending today 07:00.
+        let overnight = makeTask(
+            "overnight",
+            title: "夜班值勤",
+            projectId: "work",
+            schedule: .timed(today, start: 23 * 60, end: 7 * 60, timeZone: "Asia/Taipei")
+        )
+        let overnightSummary = WidgetNextData.build(
+            tasks: [overnight],
+            projectsById: projects,
+            now: today.adding(days: 1).date(minute: 2 * 60, in: taipei),
+            timeZone: taipei
+        ).accessorySummary
+        #expect(overnightSummary.timeLine == "進行中・昨天 23:00 – 隔日 07:00")
+        #expect(overnightSummary.compactTimeLine == "進行中・07:00 結束")
+        #expect(overnightSummary.title == "夜班值勤")
+        #expect(overnightSummary.inlineText == "進行中 夜班值勤")
+        #expect(overnightSummary.isOngoing == true)
 
         // Tomorrow's event includes relative day prefix.
         let tomorrow = WidgetNextData.build(
@@ -625,6 +646,7 @@ extension FileBackedDatabaseTests {
             timeZone: taipei
         ).accessorySummary
         #expect(tomorrow.timeLine == "明天 10:00 – 10:30")
+        #expect(tomorrow.compactTimeLine == "明天 10:00")
         #expect(tomorrow.title == "週一站會")
         #expect(tomorrow.inlineText == "明天 10:00 週一站會")
         #expect(tomorrow.isOngoing == false)
@@ -637,6 +659,7 @@ extension FileBackedDatabaseTests {
             timeZone: taipei
         ).accessorySummary
         #expect(empty.timeLine == "接下來")
+        #expect(empty.compactTimeLine == "接下來")
         #expect(empty.title == nil)
         #expect(empty.inlineText == "無即將開始的行程")
         #expect(empty.isOngoing == false)
