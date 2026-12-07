@@ -651,25 +651,25 @@ struct TaskDetailContent: View {
             .foregroundStyle(Palette.textTertiary)
             .padding(.top, isPadInline ? 12 : 8).padding(.bottom, 4)
             ForEach(Array(task.items.enumerated()), id: \.element.id) { i, item in
+                let itemDone = model.displaysChecklistItemDone(item, in: task)
                 HStack(spacing: isPadInline ? 0 : 12) {
                     Button {
-                        let id = item.id, done = !item.isDone
-                        Task { await model.perform { try await $0.updateChecklistItem(id: id, title: nil, done: done) } }
+                        model.toggleChecklistItem(item, in: task)
                     } label: {
                         Circle()
-                            .strokeBorder(item.isDone ? accent.color : Palette.checkboxMuted, lineWidth: 2)
-                            .background(Circle().fill(item.isDone ? accent.color : .clear))
+                            .strokeBorder(itemDone ? accent.color : Palette.checkboxMuted, lineWidth: 2)
+                            .background(Circle().fill(itemDone ? accent.color : .clear))
                             .frame(width: 18, height: 18)
                             .frame(width: isPadInline ? 44 : 30, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.press(scale: 0.9, opacity: 0.85))
                     .hoverEffect(.highlight)
-                    .disabled(readOnly)
-                    .accessibilityLabel((item.isDone ? "取消完成：" : "完成：") + item.title)
+                    .disabled(readOnly || model.isSignOutLocked)
+                    .accessibilityLabel((itemDone ? "取消完成：" : "完成：") + item.title)
                     .padding(.leading, isPadInline ? -13 : 0)
-                    Text(item.title).txt(15).foregroundStyle(item.isDone ? Palette.done : Palette.text)
-                        .strikethrough(item.isDone, color: Palette.done)
+                    Text(item.title).txt(15).foregroundStyle(itemDone ? Palette.done : Palette.text)
+                        .strikethrough(itemDone, color: Palette.done)
                     Spacer()
                 }
                 .frame(minHeight: Platform.isMac ? 34 : 44)

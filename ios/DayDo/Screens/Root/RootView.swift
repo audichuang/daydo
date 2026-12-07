@@ -7,15 +7,21 @@ struct RootView: View {
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openWindow) private var openWindow
 
     @Namespace private var splashNamespace
     @State private var splashStart = ContinuousClock.now
-    @State private var splashDismissing = false
-    @State private var splashRemoved = false
+    @State private var splashDismissing: Bool
+    @State private var splashRemoved: Bool
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var edgeDrawerDrag: CGFloat = 0
     @State private var edgeDrawerActive = false
     @State private var rootWidth: CGFloat?
+
+    init(skipSplash: Bool = false) {
+        _splashDismissing = State(initialValue: skipSplash)
+        _splashRemoved = State(initialValue: skipSplash)
+    }
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
@@ -204,12 +210,20 @@ struct RootView: View {
             model.setInlineTaskDetailSupported(supported)
         }
         .background {
-            // Keep `.dark` on the window until SplashOverlay (#0E0F10) finishes dismissing
+            // Keep `.dark` on the main window until SplashOverlay (#0E0F10) finishes dismissing
             // so the status bar stays light-content with no dark flash before the light UI is on screen.
-            WindowAppearanceBridge(style: splashRemoved ? model.appearance.userInterfaceStyle : .dark)
+            WindowAppearanceBridge(
+                appStyle: model.appearance.userInterfaceStyle,
+                holdSplashDark: !splashRemoved
+            )
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+        .onAppear {
+            if Platform.isMac {
+                MacWindowCoordinator.shared.registerOpenWindow(openWindow)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rootWidth = $0 }
         .sensoryFeedback(.success, trigger: model.completionHapticTrigger)

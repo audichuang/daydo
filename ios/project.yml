@@ -75,6 +75,9 @@ targets:
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         # Developer ID (Homebrew) profiles for Catalyst cannot carry Sign in with Apple.
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: DayDo/DayDo-mac.entitlements
+        # Merge INFOPLIST_KEY_* into the single DayDo/Info.plist; multi-window scene manifest is Mac Catalyst only.
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]: YES
         ENABLE_HARDENED_RUNTIME[sdk=macosx*]: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES

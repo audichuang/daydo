@@ -11,9 +11,11 @@
 		045317EF60CE505DE0087807 /* DayDoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 68A14B5281718AB2C97AE41F /* DayDoCore */; };
 		05358EC4577074CBAA6B680A /* PadTaskColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7212AB56F396C297AD484AC1 /* PadTaskColumns.swift */; };
 		05AD7C11A1CA46BA8B80C189 /* SectionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE5DFFA632F54EA2EE00CC5 /* SectionCard.swift */; };
+		074E2338332C52DE29C99FAE /* MacWindowCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9431C1F7D8BA7FC9DFA13287 /* MacWindowCoordinator.swift */; };
 		0CF57854367538CB7E9D633C /* DataSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A90D02BCBCF71D04D4C5C8 /* DataSettingsView.swift */; };
 		0D9ADC077D5DA3C1736876FC /* DayDoPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3169730DAA2FAB58744EC60A /* DayDoPerfTests.swift */; };
 		0E897BC85DA0ED546D97EB62 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3AC93921B8246DF3D1A2F32B /* Assets.xcassets */; };
+		1490D6316DEE3F515A0AF67C /* AppLifecycleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */; };
 		16104A169093F72131F10770 /* MonthAgendaWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547B607BAF9308107711D110 /* MonthAgendaWidgetView.swift */; };
 		16A81357976B1446AD579D34 /* PadIconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = D091DE10DF7F8BA5E190F203 /* PadIconRail.swift */; };
 		1A60C16B480E63A7338BC019 /* DrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92BBD38C666C741FC6CE6D2 /* DrawerView.swift */; };
@@ -45,6 +47,7 @@
 		5A08A79FA366EAA1200FF39A /* QuickAddControlIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389041FFA404E253633883B8 /* QuickAddControlIntent.swift */; };
 		5C95C3DAF6AA8AF7C303DEEA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A61F18DDDC6C2FC166DDDB /* Theme.swift */; };
 		5F5BA8A51B73D2BCFD56E468 /* PadDetailPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A6BD8C3BD5FEC6DF756BFB /* PadDetailPanel.swift */; };
+		5F847C5125E4378824E7C0D7 /* StickyNoteWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E793878EC84F20CC5BAB750A /* StickyNoteWindowTests.swift */; };
 		60FAF7B65E1175874FFF2FFF /* TimeBlockEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FAC32D7D0F903F316B23E5 /* TimeBlockEditor.swift */; };
 		6241455AB6BDC69BCF835DB0 /* DayDoFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93AF820DEE1E49529E90A0E0 /* DayDoFlowTests.swift */; };
 		624BD4875219154FE27FFF18 /* WeekAgendaGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */; };
@@ -54,6 +57,7 @@
 		6A2386BB97D9807DFD337605 /* TestClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550EFD129C4C0E515133339B /* TestClock.swift */; };
 		71E047BD3761B4116F06B846 /* DayDoIPadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E477F2C75D83F9691F85C75 /* DayDoIPadTests.swift */; };
 		736A4492BF6E20CF309F350C /* CalendarAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7985BDC3ACD3D4C995BE2920 /* CalendarAgenda.swift */; };
+		799472F49CD1D4F26AC73FED /* MacStickyNoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F147C32EBBF1FD601C0CF0CD /* MacStickyNoteView.swift */; };
 		79E6E97454FDE458251D1B9F /* CalendarMacSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41454F9766D50CA52E79A11C /* CalendarMacSidebar.swift */; };
 		7A5B780CB310765912A2821A /* TaskRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22C934F624DCC3CD368204BD /* TaskRow.swift */; };
 		81D4560B244F3EBD92926E74 /* EditListSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE5FE0D70A65B7B449B1841 /* EditListSheet.swift */; };
@@ -179,6 +183,7 @@
 		547B607BAF9308107711D110 /* MonthAgendaWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthAgendaWidgetView.swift; sourceTree = "<group>"; };
 		550EFD129C4C0E515133339B /* TestClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestClock.swift; sourceTree = "<group>"; };
 		594680A49FAEE5598CF0B3E6 /* KanbanDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanDropTests.swift; sourceTree = "<group>"; };
+		59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLifecycleCoordinator.swift; sourceTree = "<group>"; };
 		6133FAA132BD71F91058784C /* MacIconRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIconRail.swift; sourceTree = "<group>"; };
 		615E31EA2D033F846C07B08E /* DayDoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoApp.swift; sourceTree = "<group>"; };
 		6797E97CCA68C6FB31E5196E /* DebugAvatar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatar.png; sourceTree = "<group>"; };
@@ -204,6 +209,7 @@
 		8CA45069CE4D811BF019C23E /* MacChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacChrome.swift; sourceTree = "<group>"; };
 		90C4A324F918B192D9D68EE1 /* DayDoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = DayDoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		93AF820DEE1E49529E90A0E0 /* DayDoFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoFlowTests.swift; sourceTree = "<group>"; };
+		9431C1F7D8BA7FC9DFA13287 /* MacWindowCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWindowCoordinator.swift; sourceTree = "<group>"; };
 		94550FCCDD97961EE2C5FBC9 /* CalendarPanGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarPanGesture.swift; sourceTree = "<group>"; };
 		97A90D02BCBCF71D04D4C5C8 /* DataSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSettingsView.swift; sourceTree = "<group>"; };
 		9D61E72DC8230A89B6E82FE3 /* ComposerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerSheet.swift; sourceTree = "<group>"; };
@@ -234,18 +240,20 @@
 		DFFE20E498B56F159D6BDC5C /* DayDo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DayDo.entitlements; sourceTree = "<group>"; };
 		E1D318061459C18F785F97EC /* CalendarYear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarYear.swift; sourceTree = "<group>"; };
 		E6DED1A0319AAD185C8B69A5 /* CalendarMonth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarMonth.swift; sourceTree = "<group>"; };
+		E793878EC84F20CC5BAB750A /* StickyNoteWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyNoteWindowTests.swift; sourceTree = "<group>"; };
 		E956344859C96BB5836CF97C /* ScreenHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenHeader.swift; sourceTree = "<group>"; };
 		E972CA08F300535959331DF9 /* InviteConfirmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteConfirmSheet.swift; sourceTree = "<group>"; };
 		EC3484874C0CCBD966338B4D /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
 		ECBC7C88B8B57A278B834585 /* QuickCaptureWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureWidgetView.swift; sourceTree = "<group>"; };
 		EDC36FD5853DC2385FA65F35 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		F1112DAD84AE32741FD7EFAA /* DebugStubTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugStubTransport.swift; sourceTree = "<group>"; };
+		F147C32EBBF1FD601C0CF0CD /* MacStickyNoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacStickyNoteView.swift; sourceTree = "<group>"; };
 		F3C94A5CDF3CF358FFACD72D /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
 		F5A6BD8C3BD5FEC6DF756BFB /* PadDetailPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadDetailPanel.swift; sourceTree = "<group>"; };
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
 		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_BEA3C9DB-3DCF-4FCE-81A9-1899574F4243" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_E1E6590C-AE28-4064-BE34-8AFB1639EE36" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -280,12 +288,14 @@
 		1423A950B283C97E410EF450 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */,
 				6984AFAE49745EDDDFF3BDB4 /* AppModel.swift */,
 				79993C7D027C693E1C9C59F6 /* AuthHelpers.swift */,
 				44682041F8BDAD03BA5CD1FC /* DatabaseSuspensionCoordinator.swift */,
 				615E31EA2D033F846C07B08E /* DayDoApp.swift */,
 				6DAF0DFE366B2DF89B894383 /* DemoData.swift */,
 				A07DB7FD00AA715AC5164F20 /* KeychainSyncTokenStore.swift */,
+				9431C1F7D8BA7FC9DFA13287 /* MacWindowCoordinator.swift */,
 				D08F9335E9E218EF32592CC1 /* Platform.swift */,
 				389041FFA404E253633883B8 /* QuickAddControlIntent.swift */,
 				8BA6CE5A3D1515A5E0E1C692 /* ReminderScheduler.swift */,
@@ -371,6 +381,7 @@
 				594680A49FAEE5598CF0B3E6 /* KanbanDropTests.swift */,
 				265CE54062D022F9847E6A59 /* MacWorkspaceLayoutTests.swift */,
 				75E4376438156BEAE4728779 /* ResidentQueryTests.swift */,
+				E793878EC84F20CC5BAB750A /* StickyNoteWindowTests.swift */,
 				550EFD129C4C0E515133339B /* TestClock.swift */,
 				769FB898F8CB816D3209FD16 /* WidgetSnapshotTests.swift */,
 			);
@@ -439,6 +450,7 @@
 				9D61E72DC8230A89B6E82FE3 /* ComposerSheet.swift */,
 				294FD769F03D3E501F35CB42 /* DatePanel.swift */,
 				B5EF2F09AD6C9E56FD3D1D59 /* Kanban.swift */,
+				F147C32EBBF1FD601C0CF0CD /* MacStickyNoteView.swift */,
 				DFE5DFFA632F54EA2EE00CC5 /* SectionCard.swift */,
 				C84823A8542AC79D7717AA77 /* TaskDetailSheet.swift */,
 				75F87F402B1D51144A355BF7 /* TaskListScreen.swift */,
@@ -547,10 +559,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_604890CF-AD1D-437D-B126-80E0D2ED427B" /* ios */ = {
+		"TEMP_DBAF221E-1DAC-4652-9117-CB0F29A790D5" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_BEA3C9DB-3DCF-4FCE-81A9-1899574F4243" /* Config.xcconfig */,
+				"TEMP_E1E6590C-AE28-4064-BE34-8AFB1639EE36" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -718,6 +730,7 @@
 				971DBD236D629470649D00B3 /* NextWidgetView.swift in Sources */,
 				46E8BF2F2B8CFE8E33B6D859 /* QuickCaptureWidgetView.swift in Sources */,
 				3F27EE784851A2577C7BF4FF /* ResidentQueryTests.swift in Sources */,
+				5F847C5125E4378824E7C0D7 /* StickyNoteWindowTests.swift in Sources */,
 				6A2386BB97D9807DFD337605 /* TestClock.swift in Sources */,
 				996BB6BFFA4211EE5A3FA7AB /* TodayByListWidgetView.swift in Sources */,
 				5383CF711DC6E85AA7EF56EF /* TodayWidgetView.swift in Sources */,
@@ -760,6 +773,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1490D6316DEE3F515A0AF67C /* AppLifecycleCoordinator.swift in Sources */,
 				BA526A6B810BD3379EC9BA14 /* AppModel.swift in Sources */,
 				BABF96BD75248ED5E02BEC1C /* AppearanceSettingsView.swift in Sources */,
 				BA30B4265F989181DEED86B9 /* ArchivedProjectsView.swift in Sources */,
@@ -793,8 +807,10 @@
 				CE7836A29B91E31DF47DDF0B /* MacChrome.swift in Sources */,
 				9382E944C83C370BBFA5B6A9 /* MacIconRail.swift in Sources */,
 				BDD15A414FD598146CD533F2 /* MacRootView.swift in Sources */,
+				799472F49CD1D4F26AC73FED /* MacStickyNoteView.swift in Sources */,
 				500BBEEF5402A4022DBD4099 /* MacTaskColumns.swift in Sources */,
 				69FF597F32F20BC1A5B8A880 /* MacTodayTimeline.swift in Sources */,
+				074E2338332C52DE29C99FAE /* MacWindowCoordinator.swift in Sources */,
 				5550BD840CF6147B4D34CEC2 /* MacWorkspaceLayout.swift in Sources */,
 				C489DC89CB12A648E9090F08 /* MeProfileSheet.swift in Sources */,
 				C71F91C87DBE76BFE8A2BC0C /* Motion.swift in Sources */,
@@ -904,7 +920,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_BEA3C9DB-3DCF-4FCE-81A9-1899574F4243" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_E1E6590C-AE28-4064-BE34-8AFB1639EE36" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -913,7 +929,9 @@
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayDo/Info.plist;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]" = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1021,7 +1039,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_BEA3C9DB-3DCF-4FCE-81A9-1899574F4243" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_E1E6590C-AE28-4064-BE34-8AFB1639EE36" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -1030,7 +1048,9 @@
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayDo/Info.plist;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]" = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

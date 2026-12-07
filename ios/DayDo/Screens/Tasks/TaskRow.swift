@@ -420,6 +420,7 @@ struct TaskRow: View {
 /// Right-click / long-press actions for a task, shared by list rows and Mac calendar blocks.
 struct TaskContextMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     var task: TodoTask
     var inTrash = false
 
@@ -439,6 +440,13 @@ struct TaskContextMenu: View {
             if Platform.isMac {
                 let done = model.displaysCompleted(task)
                 Button(done ? "取消完成" : "完成", systemImage: done ? "circle" : "checkmark.circle") { model.toggleComplete(task) }
+                Button("以便利貼開啟", systemImage: "note.text") {
+                    MacWindowCoordinator.shared.openStickyNote(
+                        taskId: id,
+                        isSignedIn: model.isSignedIn,
+                        openWindow: openWindow
+                    )
+                }
             }
             Menu("優先級", systemImage: "flag") {
                 ForEach([Priority.high, .medium, .low, .none], id: \.self) { p in
@@ -458,6 +466,14 @@ struct TaskContextMenu: View {
             }
             Button("刪除", systemImage: "trash", role: .destructive) {
                 Task { await model.deleteTask(id: id) }
+            }
+        } else if Platform.isMac {
+            Button("以便利貼開啟", systemImage: "note.text") {
+                MacWindowCoordinator.shared.openStickyNote(
+                    taskId: id,
+                    isSignedIn: model.isSignedIn,
+                    openWindow: openWindow
+                )
             }
         }
     }

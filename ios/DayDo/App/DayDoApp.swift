@@ -44,15 +44,13 @@ final class DarwinNotificationObserver: @unchecked Sendable {
 @main
 struct DayDoApp: App {
     @State private var model: AppModel
-    @State private var suspensionCoordinator: DatabaseSuspensionCoordinator
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var lifecycleCoordinator: AppLifecycleCoordinator
     private let appDefaults: UserDefaults
     private let widgetMutationObserver: DarwinNotificationObserver
 
     init() {
         let (store, tokenStore, defaults, sharedDefaults) = Self.makeStorage()
         self.appDefaults = defaults
-        let coordinator = DatabaseSuspensionCoordinator()
 #if DEBUG
         let useStub = ProcessInfo.processInfo.arguments.contains("-DayDoDebugStub")
         let effectiveTokenStore: any SyncTokenStore = useStub ? InMemorySyncTokenStore() : tokenStore
@@ -71,8 +69,11 @@ struct DayDoApp: App {
             sharedDefaults: sharedDefaults
         )
 #endif
+        let suspension = DatabaseSuspensionCoordinator()
+        let lifecycle = AppLifecycleCoordinator(model: m, suspensionCoordinator: suspension)
+        lifecycle.start()
         _model = State(initialValue: m)
-        _suspensionCoordinator = State(initialValue: coordinator)
+        _lifecycleCoordinator = State(initialValue: lifecycle)
 #if os(iOS) && !targetEnvironment(macCatalyst)
         WidgetControlRouter.shared.register { [weak m] link in
             m?.handleWidgetDeepLink(link)
@@ -81,15 +82,19 @@ struct DayDoApp: App {
         let notificationName = Self.isMacDebug
             ? DayDoStorage.macDebugWidgetDidMutateNotification
             : DayDoStorage.widgetDidMutateNotification
-        self.widgetMutationObserver = DarwinNotificationObserver(name: notificationName) { [weak m, weak coordinator] in
+        self.widgetMutationObserver = DarwinNotificationObserver(name: notificationName) { [weak m, weak suspension] in
             Task { @MainActor in
-                guard let m, let coordinator else { return }
-                Self.handleWidgetMutation(model: m, coordinator: coordinator)
+                guard let m, let suspension else { return }
+                Self.handleWidgetMutation(model: m, coordinator: suspension)
             }
         }
-        // Match the always-dark LaunchBackground (#0E0F10) on the connecting scene before the
+        MacWindowCoordinator.shared.installObserversIfNeeded()
+        m.onRevealMainWindow = {
+            MacWindowCoordinator.shared.bringMainWindowToFront()
+        }
+        // Match the always-dark LaunchBackground (#0E0F10) on the connecting main scene before the
         // first frame; RootView switches to `model.appearance` once SplashOverlay finishes dismissing.
-        AppearanceApplier.applyStyle(.dark)
+        AppearanceApplier.beginSplashDark(appStyle: m.appearance.userInterfaceStyle)
         UNUserNotificationCenter.current().delegate = m.notificationDelegate
         if let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
            !clientID.isEmpty {
@@ -167,8 +172,8 @@ struct DayDoApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            RootView()
+        WindowGroup(id: DayDoWindowID.main) {
+            RootView(skipSplash: model.ready)
                 .environment(model)
                 .environment(\.accent, model.accent)
                 .appTextScale(model.textScale)
@@ -179,6 +184,7 @@ struct DayDoApp: App {
                 }
                 .onOpenURL { url in
                     if GIDSignIn.sharedInstance.handle(url) { return }
+                    MacWindowCoordinator.shared.activateExistingMainWindowIfPresent()
                     if let code = SyncEngine.parseInviteCode(from: url) {
                         model.handleIncomingInvite(code: code)
                         return
@@ -187,18 +193,7 @@ struct DayDoApp: App {
                         model.handleWidgetDeepLink(link)
                     }
                 }
-                // Database suspension & foreground refresh/sync.
-                .onChange(of: scenePhase) { oldPhase, phase in
-                    Self.handleScenePhaseChange(
-                        from: oldPhase,
-                        to: phase,
-                        model: model,
-                        coordinator: suspensionCoordinator
-                    )
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                    if model.ready && model.isSignedIn { Task { await model.reloadData() } }
-                }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -262,5 +257,25 @@ struct DayDoApp: App {
                 }
             }
         }
+
+#if targetEnvironment(macCatalyst)
+        WindowGroup(id: DayDoWindowID.stickyNote, for: String.self) { $taskId in
+            MacStickyNoteView(taskId: taskId)
+                .environment(model)
+                .environment(\.accent, model.accent)
+                .appTextScale(model.textScale)
+                .defaultAppStorage(appDefaults)
+                .tint(model.accent.color)
+                .task {
+                    await model.launch()
+                }
+                .handlesExternalEvents(preferring: [], allowing: [])
+        }
+        .defaultSize(
+            width: StickyNoteMetrics.defaultSize.width,
+            height: StickyNoteMetrics.defaultSize.height
+        )
+        .handlesExternalEvents(matching: [])
+#endif
     }
 }
