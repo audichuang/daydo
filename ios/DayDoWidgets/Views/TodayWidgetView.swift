@@ -2,6 +2,99 @@ import SwiftUI
 import WidgetKit
 import DayDoCore
 
+/// Layout metrics for the medium 今日任務 widget so the header and visible task
+/// rows always fit inside compact canvases (e.g. 253×117 iPad mini, 321×148 iPhone).
+struct TodayMediumWidgetMetrics: Equatable {
+    var outerPadding: EdgeInsets
+    var columnGap: CGFloat
+    var leftColumnWidth: CGFloat
+    var dayFontSize: CGFloat
+    var headerHeight: CGFloat
+    var headerGap: CGFloat
+    var composeButtonSize: CGFloat
+    var rowHeight: CGFloat
+    var rowGap: CGFloat
+    var checkboxSize: CGFloat
+    var checkboxHitWidth: CGFloat
+    var titleFontSize: CGFloat
+    var timeFontSize: CGFloat
+    var maxVisibleRows: Int
+    var availableHeight: CGFloat
+
+    var contentHeight: CGFloat {
+        headerHeight + headerGap + CGFloat(maxVisibleRows) * rowHeight + CGFloat(max(0, maxVisibleRows - 1)) * rowGap
+    }
+
+    static func resolve(containerSize: CGSize) -> TodayMediumWidgetMetrics {
+        let isCompact = containerSize.height < 140
+        let outerPadding: EdgeInsets
+        let columnGap: CGFloat
+        let leftColumnWidth: CGFloat
+        let dayFontSize: CGFloat
+        let headerHeight: CGFloat
+        let headerGap: CGFloat
+        let composeButtonSize: CGFloat
+        let rowHeight: CGFloat
+        let rowGap: CGFloat
+        let checkboxSize: CGFloat
+        let checkboxHitWidth: CGFloat
+        let titleFontSize: CGFloat
+        let timeFontSize: CGFloat
+
+        if isCompact {
+            outerPadding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+            columnGap = 10
+            leftColumnWidth = 68
+            dayFontSize = 30
+            headerHeight = 18
+            headerGap = 3
+            composeButtonSize = 18
+            rowHeight = 22
+            rowGap = 1
+            checkboxSize = 13
+            checkboxHitWidth = 18
+            titleFontSize = 12
+            timeFontSize = 10
+        } else {
+            outerPadding = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+            columnGap = 14
+            leftColumnWidth = 84
+            dayFontSize = 36
+            headerHeight = 20
+            headerGap = 4
+            composeButtonSize = 20
+            rowHeight = 25
+            rowGap = 2
+            checkboxSize = 15
+            checkboxHitWidth = 21
+            titleFontSize = 13
+            timeFontSize = 11
+        }
+
+        let availableHeight = max(0, containerSize.height - outerPadding.top - outerPadding.bottom)
+        let rowsArea = max(0, availableHeight - headerHeight - headerGap)
+        let fittingRows = max(1, Int(floor((rowsArea + rowGap) / (rowHeight + rowGap))))
+
+        return TodayMediumWidgetMetrics(
+            outerPadding: outerPadding,
+            columnGap: columnGap,
+            leftColumnWidth: leftColumnWidth,
+            dayFontSize: dayFontSize,
+            headerHeight: headerHeight,
+            headerGap: headerGap,
+            composeButtonSize: composeButtonSize,
+            rowHeight: rowHeight,
+            rowGap: rowGap,
+            checkboxSize: checkboxSize,
+            checkboxHitWidth: checkboxHitWidth,
+            titleFontSize: titleFontSize,
+            timeFontSize: timeFontSize,
+            maxVisibleRows: fittingRows,
+            availableHeight: availableHeight
+        )
+    }
+}
+
 struct TodayWidgetView: View {
     var data: WidgetTodayData?
     var family: WidgetFamily
@@ -34,12 +127,18 @@ struct TodayWidgetView: View {
                 switch family {
                 case .systemSmall:
                     small(data)
+                        .widgetPadding(for: family)
                 case .systemMedium:
-                    medium(data)
+                    GeometryReader { proxy in
+                        let metrics = TodayMediumWidgetMetrics.resolve(containerSize: proxy.size)
+                        medium(data, metrics: metrics)
+                    }
                 case .systemLarge:
                     large(data)
+                        .widgetPadding(for: family)
                 default:
                     small(data)
+                        .widgetPadding(for: family)
                 }
             } else {
                 WidgetUnavailableView(
@@ -47,9 +146,9 @@ struct TodayWidgetView: View {
                     message: "開啟 DayDo 以顯示任務",
                     accent: accent
                 )
+                .widgetPadding(for: family)
             }
         }
-        .widgetPadding(for: family)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(WidgetDeepLink.today.url)
     }
@@ -153,8 +252,8 @@ struct TodayWidgetView: View {
                 ForEach(items) { item in
                     HStack(spacing: 3) {
                         WidgetTaskCheckboxButton(
-                            taskId: item.task.id,
-                            priority: item.task.priority,
+                            task: item.task,
+                            isViewer: item.isViewer,
                             size: 12,
                             cornerRadius: 4,
                             lineWidth: 1.6,
@@ -178,15 +277,15 @@ struct TodayWidgetView: View {
         }
     }
 
-    private func medium(_ data: WidgetTodayData) -> some View {
-        let items = Array(data.allItems.prefix(4))
-        return HStack(alignment: .top, spacing: 14) {
+    private func medium(_ data: WidgetTodayData, metrics m: TodayMediumWidgetMetrics) -> some View {
+        let items = Array(data.allItems.prefix(m.maxVisibleRows))
+        return HStack(alignment: .top, spacing: m.columnGap) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("週\(LocalDay.weekdaySymbols[data.today.weekday])")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(accent.text)
                 Text("\(data.today.day)")
-                    .font(.system(size: 36, weight: .bold))
+                    .font(.system(size: m.dayFontSize, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(WidgetPalette.text)
                     .lineSpacing(0)
@@ -196,18 +295,18 @@ struct TodayWidgetView: View {
                     .monospacedDigit()
                     .foregroundStyle(WidgetPalette.textTertiary)
             }
-            .frame(width: 84, alignment: .leading)
+            .frame(width: m.leftColumnWidth, alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .topLeading)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: m.headerGap) {
                 HStack(alignment: .center, spacing: 4) {
                     Text("今天")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(accent.text)
                     Spacer(minLength: 4)
-                    WidgetComposeLink(accent: accent, size: 20)
+                    WidgetComposeLink(accent: accent, size: m.composeButtonSize)
                 }
-                .frame(height: 20)
+                .frame(height: m.headerHeight)
 
                 if items.isEmpty {
                     Spacer(minLength: 0)
@@ -216,49 +315,46 @@ struct TodayWidgetView: View {
                         .foregroundStyle(WidgetPalette.textTertiary)
                     Spacer(minLength: 0)
                 } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    VStack(alignment: .leading, spacing: m.rowGap) {
+                        ForEach(items) { item in
                             HStack(spacing: 2) {
                                 WidgetTaskCheckboxButton(
-                                    taskId: item.task.id,
-                                    priority: item.task.priority,
-                                    size: 15,
+                                    task: item.task,
+                                    isViewer: item.isViewer,
+                                    size: m.checkboxSize,
                                     cornerRadius: 5,
                                     lineWidth: 1.8,
-                                    hitWidth: 21,
-                                    hitHeight: 26
+                                    hitWidth: m.checkboxHitWidth,
+                                    hitHeight: m.rowHeight
                                 )
                                 Link(destination: WidgetDeepLink.task(item.task.id).url) {
                                     HStack(spacing: 4) {
                                         Text(item.task.title)
-                                            .font(.system(size: 13))
+                                            .font(.system(size: m.titleFontSize))
                                             .foregroundStyle(WidgetPalette.text)
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
                                         if !item.timeLabel.isEmpty {
                                             Text(item.timeLabel)
-                                                .font(.system(size: 11, weight: .semibold))
+                                                .font(.system(size: m.timeFontSize, weight: .semibold))
                                                 .monospacedDigit()
                                                 .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: m.rowHeight, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
                             }
-                            .frame(height: 26)
-                            if idx < items.count - 1 {
-                                Spacer(minLength: 0)
-                            }
+                            .frame(height: m.rowHeight)
                         }
-                        if items.count < 4 {
-                            Spacer(minLength: 0)
-                        }
+                        Spacer(minLength: 0)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .padding(m.outerPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func large(_ data: WidgetTodayData) -> some View {
@@ -320,8 +416,8 @@ struct TodayWidgetView: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 HStack(spacing: 2) {
                     WidgetTaskCheckboxButton(
-                        taskId: item.task.id,
-                        priority: item.task.priority,
+                        task: item.task,
+                        isViewer: item.isViewer,
                         size: 15,
                         cornerRadius: 5,
                         lineWidth: 1.8,

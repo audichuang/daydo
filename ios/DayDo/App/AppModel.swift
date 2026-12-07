@@ -259,6 +259,9 @@ final class AppModel {
     /// Task opened from a notification while another detail sheet was open;
     /// shown after that sheet is dismissed so unsaved edits are not replaced.
     private(set) var pendingDetailTaskId: String?
+    /// Compose request from a widget "+" tap while a root sheet was open;
+    /// consumed by `flushPendingPresentations()` once the sheet dismisses.
+    private(set) var pendingWidgetCompose = false
     var pendingWidgetDeepLink: WidgetDeepLink?
     var calendarNavigationDay: LocalDay?
     /// Set with every `calendarNavigationDay`: the "+N" deep link opens that day in the day view.
@@ -598,6 +601,10 @@ final class AppModel {
         if let next = pendingDetailTaskId {
             pendingDetailTaskId = nil
             openTask(next)
+            return
+        }
+        if pendingWidgetCompose {
+            openComposeFromWidget()
         }
     }
     var composing: ComposeRequest?
@@ -1348,6 +1355,7 @@ final class AppModel {
         clearInlineDetails()
         visibleTaskRows = []
         pendingDetailTaskId = nil
+        pendingWidgetCompose = false
         pendingWidgetDeepLink = nil
         pendingQuickAddFocus = false
         calendarNavigationDay = nil
@@ -1408,22 +1416,31 @@ final class AppModel {
             tab = .tasks
             scope = .smart(.today)
         case .compose:
-            drawerOpen = false
-            if isMac {
-                tab = .tasks
-                scope = .smart(.today)
-                if !hasActiveRootSheet {
-                    requestQuickAddFocus()
-                }
-            } else {
-                openComposer(ComposeRequest(day: today))
-            }
+            openComposeFromWidget()
         case .task(let id):
             openDetailFromNotification(id)
         case .calendar(let day):
             showCalendarFromWidget(day: day, dayView: false)
         case .dayView(let day):
             showCalendarFromWidget(day: day, dayView: true)
+        }
+    }
+
+    private func openComposeFromWidget() {
+        drawerOpen = false
+        if hasActiveRootSheet {
+            if composing == nil {
+                pendingWidgetCompose = true
+            }
+            return
+        }
+        pendingWidgetCompose = false
+        if isMac {
+            tab = .tasks
+            scope = .smart(.today)
+            requestQuickAddFocus()
+        } else {
+            openComposer(ComposeRequest(day: today))
         }
     }
 

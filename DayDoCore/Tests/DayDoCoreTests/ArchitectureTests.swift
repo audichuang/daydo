@@ -477,6 +477,15 @@ private let guards: [Guard] = [
             "DragGesture()",
         ]
     ),
+    Guard(
+        name: "local notification trigger scheduling lives solely in DayDoCore ReminderNotificationSync",
+        directories: ["DayDoCore/Sources", "ios/DayDo", "ios/DayDoWidgets"],
+        pattern: #"\bUNCalendarNotificationTrigger\s*\("#,
+        allow: ["DayDoCore/Sources/DayDoCore/Domain/ReminderNotificationSync.swift"],
+        bad: [
+            "let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)",
+        ]
+    ),
 ]
 
 @Suite struct ArchitectureTests {
@@ -3626,6 +3635,41 @@ private let guards: [Guard] = [
         #expect(editCheck(sharedCall, "move"))
         #expect(!editCheck(sharedCall + "\nTask { await model.perform { try await $0.updateTask(input) } }", "move"))
         #expect(!editCheck(sharedCall + "\nlet move = PendingBlockMove(scheduleOverride: override)", "move"))
+    }
+
+    /// Guards interactive widget fixes:
+    /// - ToggleTaskCompletionIntent delegates to WidgetTaskCompletion.apply (guarded by expected state & occurrence)
+    ///   and reschedules reminders via ReminderNotificationSync (skipping Mac Debug).
+    /// - WidgetTaskCheckboxButton suppresses Button(intent:) when isViewer is true.
+    /// - AppModel routes widget .compose through openComposeFromWidget + flushPendingPresentations so active sheets
+    ///   never drop the request.
+    @Test func interactiveWidgetSafetyAndQueueingGuards() throws {
+        let intents = try codeLines("ios/DayDoWidgets/Views/WidgetIntents.swift")
+        let intentCheck: (String) -> Bool = {
+            $0.contains("WidgetTaskCompletion.apply(")
+                && !$0.contains(".completeTask(")
+                && !$0.contains(".uncompleteTask(")
+                && $0.contains("if !WidgetStorage.isMacDebug")
+                && $0.contains("ReminderNotificationSync.reschedule(")
+        }
+        #expect(intentCheck(intents), "ToggleTaskCompletionIntent must use guarded WidgetTaskCompletion.apply and shared ReminderNotificationSync")
+        #expect(!intentCheck("let _ = try await api.completeTask(id: taskId, ifUpdatedAt: task.updatedAt)"))
+        #expect(!intentCheck(intents.replacingOccurrences(of: "ReminderNotificationSync.reschedule(", with: "")))
+
+        let theme = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
+        let checkboxCheck: (String) -> Bool = {
+            $0.contains("if isViewer {") && $0.contains("Button(intent: ToggleTaskCompletionIntent(task: task))")
+        }
+        #expect(checkboxCheck(theme), "WidgetTaskCheckboxButton must render a static box for viewer lists")
+        #expect(!checkboxCheck("Button(intent: ToggleTaskCompletionIntent(task: task)) { WidgetPriorityBox() }"))
+
+        let appModel = try codeLines("ios/DayDo/App/AppModel.swift")
+        let composeCheck: (String) -> Bool = {
+            $0.contains("case .compose:\n            openComposeFromWidget()")
+                && $0.contains("if pendingWidgetCompose {\n            openComposeFromWidget()")
+        }
+        #expect(composeCheck(appModel), "Widget .compose deep link must queue via pendingWidgetCompose and flushPendingPresentations")
+        #expect(!composeCheck("case .compose:\n            openComposer(ComposeRequest(day: today))"))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {

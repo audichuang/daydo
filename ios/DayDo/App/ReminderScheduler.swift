@@ -28,33 +28,7 @@ actor ReminderScheduler {
     }
 
     private func performReschedule(api: any DayDoAPI) async {
-        let center = UNUserNotificationCenter.current()
-        guard let upcoming = try? await api.upcomingReminders(limit: 60) else { return }
-        let settings = await center.notificationSettings()
-        let allowed: Bool
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
-            allowed = true
-        case .notDetermined:
-            guard !upcoming.isEmpty else { return }
-            allowed = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        case .denied:
-            allowed = false
-        @unknown default:
-            allowed = false
-        }
-        guard allowed else { return }
-        center.removeAllPendingNotificationRequests()
-        for r in upcoming {
-            let content = UNMutableNotificationContent()
-            content.title = r.title
-            content.body = r.body
-            content.sound = .default
-            content.userInfo = ["taskId": r.taskId]
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: r.fireDate)
-            let req = UNNotificationRequest(identifier: r.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
-            try? await center.add(req)
-        }
+        await ReminderNotificationSync.reschedule(api: api, requestAuthorizationIfNeeded: true)
     }
 }
 

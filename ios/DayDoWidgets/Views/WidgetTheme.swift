@@ -196,10 +196,11 @@ struct WidgetPriorityBox: View {
 }
 
 /// Interactive checkbox button that completes or uncompletes a task directly
-/// from the widget without opening the app.
+/// from the widget without opening the app. Read-only (`isViewer`) tasks
+/// render a static dimmed box instead of an interactive button.
 struct WidgetTaskCheckboxButton: View {
-    var taskId: String
-    var priority: Priority
+    var task: TodoTask
+    var isViewer: Bool
     var size: CGFloat
     var cornerRadius: CGFloat
     var lineWidth: CGFloat
@@ -207,18 +208,29 @@ struct WidgetTaskCheckboxButton: View {
     var hitHeight: CGFloat
 
     var body: some View {
-        Button(intent: ToggleTaskCompletionIntent(taskId: taskId)) {
+        if isViewer {
             WidgetPriorityBox(
-                priority: priority,
+                priority: task.priority,
                 size: size,
                 cornerRadius: cornerRadius,
                 lineWidth: lineWidth
             )
+            .opacity(0.45)
             .frame(width: hitWidth, height: hitHeight, alignment: .leading)
-            .contentShape(Rectangle())
+        } else {
+            Button(intent: ToggleTaskCompletionIntent(task: task)) {
+                WidgetPriorityBox(
+                    priority: task.priority,
+                    size: size,
+                    cornerRadius: cornerRadius,
+                    lineWidth: lineWidth
+                )
+                .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(task.isCompleted ? "取消完成任務" : "完成任務")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("完成任務")
     }
 }
 

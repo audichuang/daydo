@@ -664,5 +664,205 @@ extension FileBackedDatabaseTests {
         #expect(empty.inlineText == "無即將開始的行程")
         #expect(empty.isOngoing == false)
     }
+
+    @Test func widgetTaskCompletionGuardsAgainstStaleDuplicateTapsAndRepeatingOccurrenceDrift() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-stale-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = day("2026-11-15").date(minute: 9 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+        let appStore = try DayDoStorage.openForApp(in: dir, clock: clock)
+        try await appStore.bootstrap()
+
+        let oneShot = try await appStore.api.createTask(CreateTaskInput(
+            title: "One-shot task",
+            start: "2026-11-15",
+            allDay: true
+        ))
+        let repeating = try await appStore.api.createTask(CreateTaskInput(
+            title: "Daily standup",
+            start: "2026-11-15T09:30:00+0800",
+            timeZone: "Asia/Taipei",
+            repeat: "RRULE:FREQ=DAILY"
+        ))
+        let toDelete = try await appStore.api.createTask(CreateTaskInput(
+            title: "Will be deleted",
+            start: "2026-11-15",
+            allDay: true
+        ))
+        try await appStore.api.deleteTask(id: toDelete.id)
+
+        let extAPI = try DayDoStorage.openForExtensionWrite(in: dir, clock: clock)
+
+        // 1. One-shot task: first complete succeeds; stale second tap must NOT uncomplete it.
+        let didComplete = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: oneShot.id,
+            targetCompleted: true,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: nil
+        )
+        #expect(didComplete)
+        #expect(try await appStore.api.getTask(id: oneShot.id).isCompleted)
+
+        let staleRepeatTap = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: oneShot.id,
+            targetCompleted: true,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: nil
+        )
+        #expect(!staleRepeatTap)
+        #expect(try await appStore.api.getTask(id: oneShot.id).isCompleted)
+
+        // Uncomplete with targetCompleted = false works once; stale second uncomplete does NOT re-complete.
+        let didUncomplete = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: oneShot.id,
+            targetCompleted: false,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: nil
+        )
+        #expect(didUncomplete)
+        #expect(try await !appStore.api.getTask(id: oneShot.id).isCompleted)
+
+        let staleUncomplete = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: oneShot.id,
+            targetCompleted: false,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: nil
+        )
+        #expect(!staleUncomplete)
+        #expect(try await !appStore.api.getTask(id: oneShot.id).isCompleted)
+
+        // 2. Repeating task: first widget completes 11-15 (moves to 11-16); second stale widget
+        // still holding 11-15 must NOT complete 11-16.
+        let firstOcc = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: repeating.id,
+            targetCompleted: true,
+            wasRepeating: true,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: 9 * 60 + 30
+        )
+        #expect(firstOcc)
+        #expect(try await appStore.api.getTask(id: repeating.id).schedule?.startDay == day("2026-11-16"))
+
+        let staleSecondWidget = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: repeating.id,
+            targetCompleted: true,
+            wasRepeating: true,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: 9 * 60 + 30
+        )
+        #expect(!staleSecondWidget)
+        #expect(try await appStore.api.getTask(id: repeating.id).schedule?.startDay == day("2026-11-16"))
+
+        // 3. Soft-deleted task is ignored without mutation.
+        let deletedTap = try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: toDelete.id,
+            targetCompleted: true,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: nil
+        )
+        #expect(!deletedTap)
+    }
+
+    @Test func reminderNotificationSyncDropsCompletedReminderAndSchedulesNextRepeatingOccurrence() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-reminders-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = day("2026-11-15").date(minute: 8 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+        let appStore = try DayDoStorage.openForApp(in: dir, clock: clock)
+        try await appStore.bootstrap()
+
+        let oneShot = try await appStore.api.createTask(CreateTaskInput(
+            title: "Afternoon call",
+            start: "2026-11-15T15:00:00+0800",
+            timeZone: "Asia/Taipei",
+            reminders: ["TRIGGER:PT0S"]
+        ))
+        let repeating = try await appStore.api.createTask(CreateTaskInput(
+            title: "Take vitamins",
+            start: "2026-11-15T10:00:00+0800",
+            timeZone: "Asia/Taipei",
+            reminders: ["TRIGGER:PT0S"],
+            repeat: "RRULE:FREQ=DAILY"
+        ))
+
+        let extAPI = try DayDoStorage.openForExtensionWrite(in: dir, clock: clock)
+        let before = try #require(await ReminderNotificationSync.buildDescriptors(from: extAPI))
+        #expect(Set(before.map(\.taskId)) == Set([oneShot.id, repeating.id]))
+        let repeatBefore = try #require(before.first { $0.taskId == repeating.id })
+        #expect(LocalDay(date: repeatBefore.fireDate, in: taipei) == day("2026-11-15"))
+
+        // Complete both tasks from the widget extension connection.
+        #expect(try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: oneShot.id,
+            targetCompleted: true,
+            wasRepeating: false,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: 15 * 60
+        ))
+        #expect(try await WidgetTaskCompletion.apply(
+            api: extAPI,
+            taskId: repeating.id,
+            targetCompleted: true,
+            wasRepeating: true,
+            occurrenceStartDay: "2026-11-15",
+            occurrenceStartMinute: 10 * 60
+        ))
+
+        // Completed one-shot reminder is gone; repeating task reminder advances to 2026-11-16.
+        let after = try #require(await ReminderNotificationSync.buildDescriptors(from: extAPI))
+        #expect(after.map(\.taskId) == [repeating.id])
+        #expect(LocalDay(date: after[0].fireDate, in: taipei) == day("2026-11-16"))
+    }
+
+    @Test func todayWidgetAndByListMarkViewerProjectsReadOnly() {
+        let today = day("2026-11-15")
+        let editable = Project(
+            id: "edit", name: "工作", color: "#4AA8E8", viewMode: "list", kind: "TASK",
+            isInbox: false, ownerId: "me", sortKey: "a", showInSmart: "all",
+            notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0,
+            myRole: "editor", createdAt: 0, updatedAt: 0
+        )
+        let viewer = Project(
+            id: "view", name: "家庭共享", color: "#4FC3A1", viewMode: "list", kind: "TASK",
+            isInbox: false, ownerId: "other", sortKey: "b", showInSmart: "all",
+            notifyMode: "all", archived: false, memberIds: ["other", "me"], activeCount: 0,
+            myRole: "viewer", createdAt: 0, updatedAt: 0
+        )
+        let sections = [
+            TaskSection(id: TaskSection.Kind.overdue.id, title: "已逾期", tasks: [
+                makeTask("t-view-over", title: "唯讀逾期", projectId: "view", schedule: .allDay(day("2026-11-14"))),
+            ]),
+            TaskSection(id: TaskSection.Kind.today.id, title: "今天", tasks: [
+                makeTask("t-edit", title: "可編輯", projectId: "edit", schedule: .allDay(today)),
+                makeTask("t-view", title: "唯讀今天", projectId: "view", schedule: .allDay(today)),
+            ]),
+        ]
+
+        let todayData = WidgetTodayData.build(sections: sections, today: today, projects: [editable, viewer])
+        #expect(todayData.overdueItems.first?.isViewer == true)
+        #expect(todayData.todayItems.first(where: { $0.task.id == "t-edit" })?.isViewer == false)
+        #expect(todayData.todayItems.first(where: { $0.task.id == "t-view" })?.isViewer == true)
+
+        let grouped = WidgetTodayByListData.build(todayData: todayData, projects: [editable, viewer])
+        #expect(grouped.groups.first(where: { $0.projectId == "edit" })?.items.allSatisfy { !$0.isViewer } == true)
+        #expect(grouped.groups.first(where: { $0.projectId == "view" })?.items.allSatisfy(\.isViewer) == true)
+    }
 }
 }

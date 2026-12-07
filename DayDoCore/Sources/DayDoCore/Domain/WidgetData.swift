@@ -74,12 +74,14 @@ public struct WidgetTodayData: Equatable, Sendable {
         public var task: TodoTask
         public var isOverdue: Bool
         public var timeLabel: String
+        public var isViewer: Bool
         public var id: String { task.id }
 
-        public init(task: TodoTask, isOverdue: Bool, timeLabel: String) {
+        public init(task: TodoTask, isOverdue: Bool, timeLabel: String, isViewer: Bool = false) {
             self.task = task
             self.isOverdue = isOverdue
             self.timeLabel = timeLabel
+            self.isViewer = isViewer
         }
     }
 
@@ -131,12 +133,27 @@ public struct WidgetTodayData: Equatable, Sendable {
         self.todayItems = todayItems
     }
 
-    public static func build(sections: [TaskSection], today: LocalDay) -> WidgetTodayData {
+    public static func build(
+        sections: [TaskSection],
+        today: LocalDay,
+        projects: [Project] = []
+    ) -> WidgetTodayData {
+        let viewerProjectIds = Set(projects.filter(\.isViewer).map(\.id))
         let overdue = (sections.first(where: { $0.kind == .overdue })?.tasks ?? []).map { t in
-            Item(task: t, isOverdue: true, timeLabel: "逾期")
+            Item(
+                task: t,
+                isOverdue: true,
+                timeLabel: "逾期",
+                isViewer: viewerProjectIds.contains(t.projectId)
+            )
         }
         let todayTasks = (sections.first(where: { $0.kind == .today })?.tasks ?? []).map { t in
-            Item(task: t, isOverdue: false, timeLabel: todayTimeLabel(for: t.schedule))
+            Item(
+                task: t,
+                isOverdue: false,
+                timeLabel: todayTimeLabel(for: t.schedule),
+                isViewer: viewerProjectIds.contains(t.projectId)
+            )
         }
         return WidgetTodayData(today: today, overdueItems: overdue, todayItems: todayTasks)
     }
@@ -150,8 +167,9 @@ public struct WidgetTodayData: Equatable, Sendable {
     }
 
     public static func load(from api: any DayDoAPI, today: LocalDay) async throws -> WidgetTodayData {
-        let sections = try await api.listSections(.smart(.today))
-        return build(sections: sections, today: today)
+        async let sections = api.listSections(.smart(.today))
+        async let projects = api.listProjects(includeArchived: false)
+        return try await build(sections: sections, today: today, projects: projects)
     }
 
     /// Loads today's data and a midnight-rollover snapshot for tomorrow using
@@ -162,13 +180,15 @@ public struct WidgetTodayData: Equatable, Sendable {
         timeZone: TimeZone
     ) async throws -> [(date: Date, data: WidgetTodayData)] {
         let today = LocalDay(date: now, in: timeZone)
-        let todayData = try await load(from: api, today: today)
+        let projects = try await api.listProjects(includeArchived: false)
+        let todaySections = try await api.listSections(.smart(.today))
+        let todayData = build(sections: todaySections, today: today, projects: projects)
 
         let tomorrow = today.adding(days: 1)
         let nextMidnight = tomorrow.date(minute: 0, in: timeZone)
 
         let smartProjectIds = Set(
-            try await api.listProjects(includeArchived: false)
+            projects
                 .filter { $0.showInSmart == "all" }
                 .map(\.id)
         )
@@ -180,8 +200,43 @@ public struct WidgetTodayData: Equatable, Sendable {
             completed: [],
             today: tomorrow
         )
-        let tomorrowData = build(sections: tomorrowSections, today: tomorrow)
+        let tomorrowData = build(sections: tomorrowSections, today: tomorrow, projects: projects)
         return [(now, todayData), (nextMidnight, tomorrowData)]
+    }
+}
+
+/// Applies an interactive widget completion tap with the same stale-state and
+/// repeating-occurrence guard semantics as `AppModel.toggleComplete`.
+public enum WidgetTaskCompletion {
+    /// Returns `true` when the database was mutated, or `false` when the stored
+    /// task state no longer matches the widget's expected action/occurrence.
+    @discardableResult
+    public static func apply(
+        api: any DayDoAPI,
+        taskId: String,
+        targetCompleted: Bool,
+        wasRepeating: Bool,
+        occurrenceStartDay: String?,
+        occurrenceStartMinute: Int?
+    ) async throws -> Bool {
+        let current = try await api.getTask(id: taskId)
+        guard current.deletedAt == nil else { return false }
+
+        if targetCompleted {
+            guard !current.isCompleted else { return false }
+            if wasRepeating || current.repeat != nil {
+                guard current.schedule?.startDay.description == occurrenceStartDay,
+                      current.schedule?.startMinute == occurrenceStartMinute else {
+                    return false
+                }
+            }
+            let updated = try await api.completeTask(id: taskId, ifUpdatedAt: current.updatedAt)
+            return updated.id != current.id || updated.isCompleted || updated.updatedAt != current.updatedAt
+        } else {
+            guard current.isCompleted else { return false }
+            _ = try await api.uncompleteTask(id: taskId)
+            return true
+        }
     }
 }
 
@@ -235,7 +290,11 @@ public struct WidgetTodayByListData: Equatable, Sendable {
             if itemsByProjectId[pid] == nil {
                 seenOrder.append(pid)
             }
-            itemsByProjectId[pid, default: []].append(item)
+            var adjusted = item
+            if projectsById[pid]?.isViewer == true {
+                adjusted.isViewer = true
+            }
+            itemsByProjectId[pid, default: []].append(adjusted)
         }
         var groups: [ListGroup] = seenOrder.compactMap { pid in
             guard let items = itemsByProjectId[pid], !items.isEmpty else { return nil }

@@ -867,6 +867,60 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(macModel.quickAddFocusTrigger, beforeFocusTrigger + 1)
         XCTAssertTrue(macModel.consumePendingQuickAddFocus())
         XCTAssertFalse(macModel.consumePendingQuickAddFocus())
+
+        // Compose arriving while a root sheet (e.g. task detail) is open queues in
+        // `pendingWidgetCompose` and opens once that sheet dismisses and flushes.
+        model.composing = nil
+        model.setInlineTaskDetailSupported(false)
+        model.openTask("blocking-detail-task")
+        XCTAssertEqual(model.detailTaskId, "blocking-detail-task")
+        model.handleWidgetDeepLink(.compose)
+        XCTAssertNil(model.composing)
+        XCTAssertTrue(model.pendingWidgetCompose)
+        model.dismissDetailSheet()
+        model.flushPendingPresentations()
+        XCTAssertFalse(model.pendingWidgetCompose)
+        XCTAssertEqual(model.composing?.day, model.today)
+
+        // Cold launch from "+" when signing in to an account that still needs a display name
+        // (`showingMeNamePrompt`): compose survives the name prompt and opens after it dismisses.
+        let namePromptStore = try DeviceStore.inMemory()
+        let namePromptTokens = InMemorySyncTokenStore()
+        let namePromptModel = AppModel(
+            store: namePromptStore,
+            tokenStore: namePromptTokens,
+            syncEnabled: true,
+            transport: DebugStubTransport()
+        )
+        namePromptModel.handleWidgetDeepLink(.compose)
+        await namePromptModel.launch()
+        XCTAssertFalse(namePromptModel.isSignedIn)
+        XCTAssertEqual(namePromptModel.pendingWidgetDeepLink, .compose)
+        try await namePromptModel.signIn(with: .apple(identityToken: "t", nonce: "n"))
+        XCTAssertTrue(namePromptModel.showingMeNamePrompt)
+        XCTAssertNil(namePromptModel.composing)
+        XCTAssertTrue(namePromptModel.pendingWidgetCompose)
+        namePromptModel.showingMeNamePrompt = false
+        namePromptModel.flushPendingPresentations()
+        XCTAssertFalse(namePromptModel.pendingWidgetCompose)
+        XCTAssertEqual(namePromptModel.composing?.day, namePromptModel.today)
+
+        // Mac: compose arriving while a root sheet is open waits until the sheet closes.
+        macModel.tab = .calendar
+        macModel.scope = .smart(.inbox)
+        macModel.openEditProject("blocking-project")
+        let macTriggerBeforeSheet = macModel.quickAddFocusTrigger
+        macModel.handleWidgetDeepLink(.compose)
+        XCTAssertEqual(macModel.tab, .calendar)
+        XCTAssertTrue(macModel.pendingWidgetCompose)
+        XCTAssertEqual(macModel.quickAddFocusTrigger, macTriggerBeforeSheet)
+        macModel.editingProjectId = nil
+        macModel.flushPendingPresentations()
+        XCTAssertFalse(macModel.pendingWidgetCompose)
+        XCTAssertEqual(macModel.tab, .tasks)
+        XCTAssertEqual(macModel.scope, .smart(.today))
+        XCTAssertEqual(macModel.quickAddFocusTrigger, macTriggerBeforeSheet + 1)
+        XCTAssertTrue(macModel.consumePendingQuickAddFocus())
     }
 
     func testWidgetMutationNotificationReloadsOnlyWhenNotBackgrounded() async throws {
