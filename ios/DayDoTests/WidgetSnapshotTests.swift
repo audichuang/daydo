@@ -311,6 +311,20 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(sixListData.groups.count, 6)
         let emptyByListData = WidgetTodayByListData(today: byListToday, groups: [])
 
+        // Verify TodayMediumWidgetMetrics across compact iPad mini (253x117), iPad (305.5x141),
+        // compact iPhone (321x148), and standard iPhone (338x158 / 346x162): never overflows height.
+        for (size, expectedRows) in [
+            (CGSize(width: 253, height: 117), 3),
+            (CGSize(width: 305.5, height: 141), 3),
+            (CGSize(width: 321, height: 148), 3),
+            (CGSize(width: 338, height: 158), 4),
+            (CGSize(width: 346, height: 162), 4),
+        ] {
+            let m = TodayMediumWidgetMetrics.resolve(containerSize: size)
+            XCTAssertEqual(m.maxVisibleRows, expectedRows, "Expected \(expectedRows) rows at \(size)")
+            XCTAssertLessThanOrEqual(m.contentHeight, m.availableHeight + 0.01, "Medium overflow at \(size)")
+        }
+
         // Verify TodayByListWidgetMetrics across iPhone, iPad mini, and XL canvases.
         let blMedMetrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 162), family: .systemMedium, groupCount: 4)
         XCTAssertEqual(blMedMetrics.columns, 2)
@@ -320,11 +334,20 @@ final class WidgetSnapshotTests: XCTestCase {
         let blLargeMetrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 4)
         XCTAssertEqual(blLargeMetrics.columns, 2)
         XCTAssertEqual(blLargeMetrics.gridRows, 2)
-        XCTAssertGreaterThanOrEqual(blLargeMetrics.maxTaskRowsPerCell, 4)
+        XCTAssertGreaterThanOrEqual(blLargeMetrics.maxTaskRowsPerCell, 5)
+        let large6Layout = blLargeMetrics.cellLayout(itemCount: 6)
+        XCTAssertEqual(large6Layout.visibleCount, 5)
+        XCTAssertEqual(large6Layout.overflowCount, 1)
+        XCTAssertTrue(large6Layout.overflowInFooter)
+        let usedLargeOverflowHeight = CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowHeight
+            + CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowGap
+            + blLargeMetrics.overflowRowHeight
+        XCTAssertLessThanOrEqual(usedLargeOverflowHeight, blLargeMetrics.rowsAreaHeight + 0.01)
 
         let blXL6Metrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 715, height: 364), family: .systemExtraLarge, groupCount: 6)
         XCTAssertEqual(blXL6Metrics.columns, 3)
         XCTAssertEqual(blXL6Metrics.gridRows, 2)
+        XCTAssertEqual(blXL6Metrics.cellLayout(itemCount: 6).visibleCount, 5)
 
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {
@@ -336,6 +359,8 @@ final class WidgetSnapshotTests: XCTestCase {
         let specs: [(String, WidgetFamily, CGSize, AnyView)] = [
             ("today-small", .systemSmall, CGSize(width: 162, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemSmall, accent: accent))),
             ("today-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
+            ("today-medium-iphone-148", .systemMedium, CGSize(width: 321, height: 148), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
+            ("today-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: todayData, family: .systemLarge, accent: accent))),
             ("today-by-list-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),
             ("today-by-list-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),

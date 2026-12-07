@@ -19,6 +19,7 @@ struct TodayByListWidgetMetrics: Equatable {
     var listHeaderGap: CGFloat
     var rowHeight: CGFloat
     var rowGap: CGFloat
+    var overflowRowHeight: CGFloat
     var checkboxSize: CGFloat
     var checkboxHitWidth: CGFloat
     var titleFontSize: CGFloat
@@ -26,9 +27,28 @@ struct TodayByListWidgetMetrics: Equatable {
     var overflowFontSize: CGFloat
     var columns: Int
     var gridRows: Int
+    var rowsAreaHeight: CGFloat
+    /// Maximum task rows that fit when the cell does not overflow.
     var maxTaskRowsPerCell: Int
+    /// Maximum task rows that fit alongside a dedicated footer "+N" row.
+    var maxTaskRowsWithFooterOverflow: Int
 
     var maxCells: Int { columns * gridRows }
+
+    /// Computes how many tasks to show and whether "+N" goes in the footer or header.
+    func cellLayout(itemCount: Int) -> (visibleCount: Int, overflowCount: Int, overflowInFooter: Bool) {
+        if itemCount <= maxTaskRowsPerCell {
+            return (itemCount, 0, false)
+        }
+        // Place "+N" in the footer whenever doing so still shows at least 2 task rows
+        // (and does not drop below half the non-overflowing capacity).
+        if maxTaskRowsWithFooterOverflow >= 2 {
+            let visible = maxTaskRowsWithFooterOverflow
+            return (visible, itemCount - visible, true)
+        }
+        let visible = maxTaskRowsPerCell
+        return (visible, itemCount - visible, false)
+    }
 
     static func resolve(
         containerSize: CGSize,
@@ -85,6 +105,7 @@ struct TodayByListWidgetMetrics: Equatable {
         let listHeaderGap: CGFloat
         let rowHeight: CGFloat
         let rowGap: CGFloat
+        let overflowRowHeight: CGFloat
         let checkboxSize: CGFloat
         let checkboxHitWidth: CGFloat
         let titleFontSize: CGFloat
@@ -92,7 +113,7 @@ struct TodayByListWidgetMetrics: Equatable {
         let overflowFontSize: CGFloat
 
         if isCompact {
-            outerPadding = EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
+            outerPadding = EdgeInsets(top: 9, leading: 10, bottom: 9, trailing: 10)
             headerHeight = 19
             headerGap = 5
             headerTitleSize = 13
@@ -105,25 +126,27 @@ struct TodayByListWidgetMetrics: Equatable {
             listHeaderGap = 2
             rowHeight = 19
             rowGap = 1
+            overflowRowHeight = 13
             checkboxSize = 11.5
             checkboxHitWidth = 16
             titleFontSize = 11.5
             timeFontSize = 9.5
             overflowFontSize = 10
         } else {
-            outerPadding = EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14)
+            outerPadding = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
             headerHeight = 22
-            headerGap = 8
+            headerGap = 6
             headerTitleSize = 15
             headerMetaSize = 12
             composeButtonSize = 22
             gridGap = 8
-            cellPadding = EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+            cellPadding = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
             listTitleSize = 12
             listHeaderHeight = 16
-            listHeaderGap = 4
-            rowHeight = 22
-            rowGap = 2
+            listHeaderGap = 3
+            rowHeight = 20
+            rowGap = 1
+            overflowRowHeight = 13
             checkboxSize = 13
             checkboxHitWidth = 18
             titleFontSize = 12.5
@@ -138,6 +161,8 @@ struct TodayByListWidgetMetrics: Equatable {
         let innerCellHeight = max(0, cellHeight - cellPadding.top - cellPadding.bottom)
         let rowsArea = max(0, innerCellHeight - listHeaderHeight - listHeaderGap)
         let fittingRows = max(1, Int(floor((rowsArea + rowGap) / (rowHeight + rowGap))))
+        let rowsAreaWithFooter = max(0, rowsArea - overflowRowHeight - rowGap)
+        let fittingRowsWithFooter = max(0, Int(floor((rowsAreaWithFooter + rowGap) / (rowHeight + rowGap))))
 
         return TodayByListWidgetMetrics(
             outerPadding: outerPadding,
@@ -154,6 +179,7 @@ struct TodayByListWidgetMetrics: Equatable {
             listHeaderGap: listHeaderGap,
             rowHeight: rowHeight,
             rowGap: rowGap,
+            overflowRowHeight: overflowRowHeight,
             checkboxSize: checkboxSize,
             checkboxHitWidth: checkboxHitWidth,
             titleFontSize: titleFontSize,
@@ -161,7 +187,9 @@ struct TodayByListWidgetMetrics: Equatable {
             overflowFontSize: overflowFontSize,
             columns: columns,
             gridRows: gridRows,
-            maxTaskRowsPerCell: fittingRows
+            rowsAreaHeight: rowsArea,
+            maxTaskRowsPerCell: fittingRows,
+            maxTaskRowsWithFooterOverflow: fittingRowsWithFooter
         )
     }
 }
@@ -255,14 +283,8 @@ struct TodayByListWidgetView: View {
     }
 
     private func listCell(_ group: WidgetTodayByListData.ListGroup, metrics m: TodayByListWidgetMetrics) -> some View {
-        let total = group.items.count
-        let overflows = total > m.maxTaskRowsPerCell
-        // When a cell fits 3+ rows, place "+N" on the last row below the visible tasks;
-        // on tighter cells (1-2 rows), place "+N" in the list header so tasks keep every row.
-        let useFooterOverflow = overflows && m.maxTaskRowsPerCell >= 3
-        let visibleCount = useFooterOverflow ? (m.maxTaskRowsPerCell - 1) : m.maxTaskRowsPerCell
-        let visibleItems = Array(group.items.prefix(visibleCount))
-        let overflowCount = max(0, total - visibleItems.count)
+        let layout = m.cellLayout(itemCount: group.items.count)
+        let visibleItems = Array(group.items.prefix(layout.visibleCount))
 
         return VStack(alignment: .leading, spacing: m.listHeaderGap) {
             HStack(spacing: 4) {
@@ -271,8 +293,8 @@ struct TodayByListWidgetView: View {
                     .foregroundStyle(WidgetPalette.listHeaderText(group.projectColorHex))
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                if overflowCount > 0 && !useFooterOverflow {
-                    Text("+\(overflowCount)")
+                if layout.overflowCount > 0 && !layout.overflowInFooter {
+                    Text("+\(layout.overflowCount)")
                         .font(.system(size: m.overflowFontSize, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(WidgetPalette.textTertiary)
@@ -285,12 +307,13 @@ struct TodayByListWidgetView: View {
                 ForEach(visibleItems) { item in
                     taskRow(item, metrics: m)
                 }
-                if overflowCount > 0 && useFooterOverflow {
-                    Text("+\(overflowCount)")
+                if layout.overflowCount > 0 && layout.overflowInFooter {
+                    Text("+\(layout.overflowCount)")
                         .font(.system(size: m.overflowFontSize, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(WidgetPalette.textTertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: m.overflowRowHeight, alignment: .center)
                         .padding(.leading, m.checkboxHitWidth + 2)
                 }
             }
@@ -307,8 +330,8 @@ struct TodayByListWidgetView: View {
     private func taskRow(_ item: WidgetTodayData.Item, metrics m: TodayByListWidgetMetrics) -> some View {
         HStack(spacing: 2) {
             WidgetTaskCheckboxButton(
-                taskId: item.task.id,
-                priority: item.task.priority,
+                task: item.task,
+                isViewer: item.isViewer,
                 size: m.checkboxSize,
                 cornerRadius: 4,
                 lineWidth: 1.6,
