@@ -240,5 +240,108 @@ extension FileBackedDatabaseTests {
         #expect(tasks.map(\.id) == [created.id])
         #expect(tasks.first?.title == "Allowed after resume")
     }
+
+    @Test func extensionWriteCompletesAndUncompletesVisibleToSeparateAppConnectionWithOutbox() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let clock = Clock.fixed(noon, timeZone: taipei)
+        let appStore = try DayDoStorage.openForApp(in: dir, clock: clock)
+        try await appStore.bootstrap()
+        let task = try await appStore.api.createTask(CreateTaskInput(
+            title: "Complete from widget",
+            start: "2026-11-15",
+            allDay: true
+        ))
+        let changesBefore = try await appStore.unsyncedChangeCount()
+
+        // Complete through a separate extension-write connection while appStore is open.
+        let extAPI = try DayDoStorage.openForExtensionWrite(in: dir, clock: clock)
+        let completed = try await extAPI.completeTask(id: task.id, ifUpdatedAt: task.updatedAt)
+        #expect(completed.isCompleted)
+
+        // App connection sees the completed task and the new outbox change row.
+        let reloaded = try await appStore.api.getTask(id: task.id)
+        #expect(reloaded.isCompleted)
+        #expect(reloaded.status == 2)
+        let changesAfterComplete = try await appStore.unsyncedChangeCount()
+        #expect(changesAfterComplete == changesBefore + 1)
+        #expect(try await appStore.hasPendingChange(entity: "task", entityId: task.id, op: "upsert"))
+
+        // Uncomplete through extension-write connection and verify app sees it too.
+        let reopened = try await extAPI.uncompleteTask(id: task.id)
+        #expect(!reopened.isCompleted)
+        let reloadedAgain = try await appStore.api.getTask(id: task.id)
+        #expect(!reloadedAgain.isCompleted)
+        #expect(try await appStore.unsyncedChangeCount() == changesAfterComplete + 1)
+    }
+
+    @Test func extensionWriteCompletingRepeatingTaskAdvancesAndRecordsOutbox() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let clock = Clock.fixed(noon, timeZone: taipei)
+        let appStore = try DayDoStorage.openForApp(in: dir, clock: clock)
+        try await appStore.bootstrap()
+        let task = try await appStore.api.createTask(CreateTaskInput(
+            title: "Daily standup",
+            start: "2026-11-15",
+            allDay: true,
+            repeat: "RRULE:FREQ=DAILY"
+        ))
+        let changesBefore = try await appStore.unsyncedChangeCount()
+
+        let extAPI = try DayDoStorage.openForExtensionWrite(in: dir, clock: clock)
+        let doneCopy = try await extAPI.completeTask(id: task.id, ifUpdatedAt: task.updatedAt)
+        #expect(doneCopy.isCompleted)
+        #expect(doneCopy.id != task.id)
+
+        let nextOcc = try await appStore.api.getTask(id: task.id)
+        #expect(!nextOcc.isCompleted)
+        #expect(nextOcc.schedule?.startDay == LocalDay(year: 2026, month: 11, day: 16))
+        // Both the completed copy and the advanced original produce outbox entries.
+        #expect(try await appStore.unsyncedChangeCount() == changesBefore + 2)
+    }
+
+    @Test func extensionWriteMissingOrUnmigratedOrSupersededThrowsWithoutMutating() throws {
+        // Missing database file throws databaseNotFound and creates neither dir nor file.
+        let missingDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: missingDir) }
+        let missingURL = DayDoStorage.databaseURL(in: missingDir)
+        #expect(throws: StorageError.databaseNotFound(missingURL)) {
+            _ = try DayDoStorage.openForExtensionWrite(in: missingDir)
+        }
+        #expect(!FileManager.default.fileExists(atPath: missingURL.path))
+        #expect(!FileManager.default.fileExists(atPath: missingDir.path))
+
+        // Unmigrated database throws migrationsIncomplete without running migrations.
+        let unmigratedDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: unmigratedDir) }
+        try FileManager.default.createDirectory(at: unmigratedDir, withIntermediateDirectories: true)
+        let unmigratedURL = DayDoStorage.databaseURL(in: unmigratedDir)
+        let queue = try DatabaseQueue(path: unmigratedURL.path)
+        try queue.write { db in
+            try db.execute(sql: "CREATE TABLE placeholder (id INTEGER PRIMARY KEY)")
+        }
+        #expect(throws: StorageError.migrationsIncomplete(unmigratedURL)) {
+            _ = try DayDoStorage.openForExtensionWrite(in: unmigratedDir)
+        }
+        let hasTaskTable = try queue.read { db in
+            try db.tableExists("task")
+        }
+        #expect(!hasTaskTable)
+
+        // Superseded database throws databaseSuperseded.
+        let supersededDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: supersededDir) }
+        let supersededURL = DayDoStorage.databaseURL(in: supersededDir)
+        let appDB = try AppDatabase.open(at: supersededURL)
+        try appDB.writer.write { db in
+            try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES (?)", arguments: ["v999"])
+        }
+        #expect(throws: StorageError.databaseSuperseded(supersededURL)) {
+            _ = try DayDoStorage.openForExtensionWrite(in: supersededDir)
+        }
+    }
 }
 }

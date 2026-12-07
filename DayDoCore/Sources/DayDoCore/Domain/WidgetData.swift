@@ -3,6 +3,7 @@ import Foundation
 /// Deep links produced by home-screen widgets and handled by `DayDoApp`.
 public enum WidgetDeepLink: Equatable, Sendable {
     case today
+    case compose
     case task(String)
     case calendar(LocalDay?)
     /// Opens `day` in the calendar's day view (the widgets' "+N" overflow badges), whatever mode
@@ -13,6 +14,8 @@ public enum WidgetDeepLink: Equatable, Sendable {
         switch self {
         case .today:
             return URL(string: "daydo://today")!
+        case .compose:
+            return URL(string: "daydo://compose")!
         case .task(let id):
             var comps = URLComponents()
             comps.scheme = "daydo"
@@ -29,7 +32,7 @@ public enum WidgetDeepLink: Equatable, Sendable {
         }
     }
 
-    /// Parses widget deep links (`daydo://today`, `daydo://task/<id>`,
+    /// Parses widget deep links (`daydo://today`, `daydo://compose`, `daydo://task/<id>`,
     /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`, `daydo://calendar/<yyyy-MM-dd>/day`). Invite links
     /// (`daydo://invite/<code>`) are intentionally ignored so
     /// `SyncEngine.parseInviteCode(from:)` handles them exclusively.
@@ -43,6 +46,9 @@ public enum WidgetDeepLink: Equatable, Sendable {
         case "today":
             guard segments.isEmpty else { return nil }
             self = .today
+        case "compose":
+            guard segments.isEmpty else { return nil }
+            self = .compose
         case "task":
             guard segments.count == 1, !segments[0].isEmpty else { return nil }
             self = .task(segments[0])
@@ -141,6 +147,95 @@ public struct WidgetTodayData: Equatable, Sendable {
         )
         let tomorrowData = build(sections: tomorrowSections, today: tomorrow)
         return [(now, todayData), (nextMidnight, tomorrowData)]
+    }
+}
+
+/// Snapshot for the 今日（依清單） widget. Groups today's (and overdue) tasks
+/// by their list, ordered by list `sortKey`.
+public struct WidgetTodayByListData: Equatable, Sendable {
+    public struct ListGroup: Hashable, Sendable, Identifiable {
+        public var projectId: String
+        public var projectName: String
+        public var projectColorHex: String?
+        public var isInbox: Bool
+        public var sortKey: String
+        public var items: [WidgetTodayData.Item]
+        public var id: String { projectId }
+
+        public init(
+            projectId: String,
+            projectName: String,
+            projectColorHex: String?,
+            isInbox: Bool,
+            sortKey: String,
+            items: [WidgetTodayData.Item]
+        ) {
+            self.projectId = projectId
+            self.projectName = projectName
+            self.projectColorHex = projectColorHex
+            self.isInbox = isInbox
+            self.sortKey = sortKey
+            self.items = items
+        }
+    }
+
+    public var today: LocalDay
+    public var groups: [ListGroup]
+    public var totalCount: Int
+
+    public init(today: LocalDay, groups: [ListGroup]) {
+        self.today = today
+        self.groups = groups
+        self.totalCount = groups.reduce(0) { $0 + $1.items.count }
+    }
+
+    /// Groups overdue and today items from `todayData` by list, preserving
+    /// overdue-before-today order inside each list and ordering lists by `sortKey`.
+    public static func build(todayData: WidgetTodayData, projects: [Project]) -> WidgetTodayByListData {
+        let projectsById = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
+        var itemsByProjectId: [String: [WidgetTodayData.Item]] = [:]
+        var seenOrder: [String] = []
+        for item in todayData.allItems {
+            let pid = item.task.projectId
+            if itemsByProjectId[pid] == nil {
+                seenOrder.append(pid)
+            }
+            itemsByProjectId[pid, default: []].append(item)
+        }
+        var groups: [ListGroup] = seenOrder.compactMap { pid in
+            guard let items = itemsByProjectId[pid], !items.isEmpty else { return nil }
+            let project = projectsById[pid]
+            return ListGroup(
+                projectId: pid,
+                projectName: project?.name ?? "清單",
+                projectColorHex: project?.color,
+                isInbox: project?.isInbox ?? false,
+                sortKey: project?.sortKey ?? "\u{FFFF}",
+                items: items
+            )
+        }
+        groups.sort { a, b in
+            if a.sortKey != b.sortKey { return a.sortKey < b.sortKey }
+            return a.projectId < b.projectId
+        }
+        return WidgetTodayByListData(today: todayData.today, groups: groups)
+    }
+
+    public static func load(from api: any DayDoAPI, today: LocalDay) async throws -> WidgetTodayByListData {
+        async let todayData = WidgetTodayData.load(from: api, today: today)
+        async let projects = api.listProjects(includeArchived: false)
+        return try await build(todayData: todayData, projects: projects)
+    }
+
+    public static func loadTimeline(
+        from api: any DayDoAPI,
+        now: Date,
+        timeZone: TimeZone
+    ) async throws -> [(date: Date, data: WidgetTodayByListData)] {
+        async let snapshots = WidgetTodayData.loadTimeline(from: api, now: now, timeZone: timeZone)
+        async let projects = api.listProjects(includeArchived: false)
+        let (todaySnapshots, projectList) = try await (snapshots, projects)
+        return todaySnapshots.map { (date: $0.date, data: build(todayData: $0.data, projects: projectList)) }
     }
 }
 

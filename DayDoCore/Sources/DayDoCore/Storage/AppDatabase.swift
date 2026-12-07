@@ -68,19 +68,62 @@ final class AppDatabase: Sendable {
                 config.foreignKeysEnabled = true
                 config.busyMode = .timeout(5)
                 let pool = try DatabasePool(path: coordinatedURL.path, configuration: config)
-                try pool.read { db in
-                    if try Self.migrator.hasBeenSuperseded(db) {
-                        throw StorageError.databaseSuperseded(coordinatedURL)
-                    }
-                    guard try Self.migrator.hasCompletedMigrations(db) else {
-                        throw StorageError.migrationsIncomplete(coordinatedURL)
-                    }
-                }
+                try Self.verifySchemaCurrent(in: pool, at: coordinatedURL)
                 return AppDatabase(unchecked: pool)
             }
         }
         if let coordinatorError { throw coordinatorError }
         return try result!.get()
+    }
+
+    /// Opens an existing, fully migrated database read-write for short-lived
+    /// extension intents (such as interactive widgets) without creating files
+    /// or running migrations.
+    static func openForExtensionWrite(at url: URL) throws -> AppDatabase {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw StorageError.databaseNotFound(url)
+        }
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinatorError: NSError?
+        var result: Result<AppDatabase, Error>?
+        coordinator.coordinate(writingItemAt: url, options: .forMerging, error: &coordinatorError) { coordinatedURL in
+            result = Result {
+                guard FileManager.default.fileExists(atPath: coordinatedURL.path) else {
+                    throw StorageError.databaseNotFound(coordinatedURL)
+                }
+                var config = Configuration()
+                config.readonly = false
+                config.foreignKeysEnabled = true
+                config.busyMode = .timeout(5)
+                config.prepareDatabase { db in
+                    if db.configuration.readonly == false {
+                        var flag: CInt = 1
+                        let code = withUnsafeMutablePointer(to: &flag) { flagP in
+                            sqlite3_file_control(db.sqliteConnection, nil, SQLITE_FCNTL_PERSIST_WAL, flagP)
+                        }
+                        guard code == SQLITE_OK else {
+                            throw DatabaseError(resultCode: ResultCode(rawValue: code))
+                        }
+                    }
+                }
+                let pool = try DatabasePool(path: coordinatedURL.path, configuration: config)
+                try Self.verifySchemaCurrent(in: pool, at: coordinatedURL)
+                return AppDatabase(unchecked: pool)
+            }
+        }
+        if let coordinatorError { throw coordinatorError }
+        return try result!.get()
+    }
+
+    private static func verifySchemaCurrent(in pool: DatabasePool, at url: URL) throws {
+        try pool.read { db in
+            if try Self.migrator.hasBeenSuperseded(db) {
+                throw StorageError.databaseSuperseded(url)
+            }
+            guard try Self.migrator.hasCompletedMigrations(db) else {
+                throw StorageError.migrationsIncomplete(url)
+            }
+        }
     }
 
     static func inMemory() throws -> AppDatabase {

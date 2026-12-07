@@ -19,6 +19,7 @@ final class DatabaseSuspensionCoordinator {
 
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var isSuspended = false
+    private(set) var isBackgrounded = false
 
     init(
         beginBackgroundTask: @escaping BeginBackgroundTask = { name, handler in
@@ -41,6 +42,7 @@ final class DatabaseSuspensionCoordinator {
     }
 
     func enterBackground() {
+        isBackgrounded = true
         guard backgroundTaskID == .invalid, !isSuspended else { return }
         var finishedDuringBegin = false
         var returnedID: UIBackgroundTaskIdentifier = .invalid
@@ -68,6 +70,7 @@ final class DatabaseSuspensionCoordinator {
     }
 
     func leaveBackground() {
+        isBackgrounded = false
         if backgroundTaskID != .invalid {
             let taskID = backgroundTaskID
             backgroundTaskID = .invalid

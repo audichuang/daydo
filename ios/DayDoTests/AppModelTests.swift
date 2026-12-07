@@ -837,6 +837,66 @@ final class AppModelTests: XCTestCase {
         let monthView = CalendarProjection.Viewport(mode: .month, selected: nextDay, shownMonth: nextDay.firstOfMonth)
         XCTAssertEqual(monthView.landing(on: overflowDay, dayView: true, overview: CalendarScreen.overviewMode).mode, .day)
         XCTAssertEqual(monthView.landing(on: overflowDay, dayView: false, overview: CalendarScreen.overviewMode).mode, .month)
+
+        // Compose deep link: iPhone/iPad opens ComposerSheet defaulting to today; Mac switches to Tasks
+        // Today and requests focus on the inline quick-add field.
+        model.drawerOpen = true
+        model.composing = nil
+        model.handleWidgetDeepLink(.compose)
+        XCTAssertFalse(model.drawerOpen)
+        XCTAssertEqual(model.composing?.day, model.today)
+        XCTAssertNil(model.composing?.projectId)
+
+        // Compose queued before launch ready opens once ready + signed in.
+        let queuedComposeStore = try DeviceStore.inMemory()
+        try await queuedComposeStore.bootstrap()
+        let queuedComposeModel = AppModel(store: queuedComposeStore, tokenStore: InMemorySyncTokenStore(), syncEnabled: false)
+        queuedComposeModel.handleWidgetDeepLink(.compose)
+        XCTAssertEqual(queuedComposeModel.pendingWidgetDeepLink, .compose)
+        await queuedComposeModel.launch()
+        XCTAssertNil(queuedComposeModel.pendingWidgetDeepLink)
+        XCTAssertEqual(queuedComposeModel.composing?.day, queuedComposeModel.today)
+
+        macModel.tab = .calendar
+        macModel.scope = .smart(.inbox)
+        let beforeFocusTrigger = macModel.quickAddFocusTrigger
+        macModel.handleWidgetDeepLink(.compose)
+        XCTAssertEqual(macModel.tab, .tasks)
+        XCTAssertEqual(macModel.scope, .smart(.today))
+        XCTAssertNil(macModel.composing)
+        XCTAssertEqual(macModel.quickAddFocusTrigger, beforeFocusTrigger + 1)
+        XCTAssertTrue(macModel.consumePendingQuickAddFocus())
+        XCTAssertFalse(macModel.consumePendingQuickAddFocus())
+    }
+
+    func testWidgetMutationNotificationReloadsOnlyWhenNotBackgrounded() async throws {
+        let (model, store) = try await makeModel()
+        await model.launch()
+        let coordinator = DatabaseSuspensionCoordinator(
+            beginBackgroundTask: { _, _ in UIBackgroundTaskIdentifier(rawValue: 1) },
+            endBackgroundTask: { _ in },
+            suspend: {},
+            resume: {}
+        )
+
+        // Foreground: external write + widget mutation reloads lookups and bumps revision.
+        _ = try await store.api.createTask(CreateTaskInput(title: "Widget mutated", start: model.today.description, allDay: true))
+        let revBefore = model.revision
+        DayDoApp.handleWidgetMutation(model: model, coordinator: coordinator)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertGreaterThan(model.revision, revBefore)
+        XCTAssertEqual(model.counts.today, 1)
+
+        // Backgrounded: widget mutation must not touch SQLite; foreground return handles reload.
+        coordinator.enterBackground()
+        XCTAssertTrue(coordinator.isBackgrounded)
+        let revInBackground = model.revision
+        DayDoApp.handleWidgetMutation(model: model, coordinator: coordinator)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(model.revision, revInBackground)
+
+        coordinator.leaveBackground()
+        XCTAssertFalse(coordinator.isBackgrounded)
     }
 
     func testScenePhaseChangeBackgroundTaskAndExpirationLifecycle() async throws {

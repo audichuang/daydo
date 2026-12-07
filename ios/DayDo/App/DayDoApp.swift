@@ -6,16 +6,53 @@ import UIKit
 import UserNotifications
 import DayDoCore
 
+/// Observes a Darwin notification posted by another process (such as the
+/// widget extension) and invokes `onReceive` on delivery.
+final class DarwinNotificationObserver: @unchecked Sendable {
+    private let name: CFString
+    private let onReceive: @Sendable () -> Void
+
+    init(name: String, onReceive: @escaping @Sendable () -> Void) {
+        self.name = name as CFString
+        self.onReceive = onReceive
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            observer,
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let instance = Unmanaged<DarwinNotificationObserver>.fromOpaque(observer).takeUnretainedValue()
+                instance.onReceive()
+            },
+            self.name,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    deinit {
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterRemoveObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            observer,
+            CFNotificationName(name),
+            nil
+        )
+    }
+}
+
 @main
 struct DayDoApp: App {
     @State private var model: AppModel
-    @State private var suspensionCoordinator = DatabaseSuspensionCoordinator()
+    @State private var suspensionCoordinator: DatabaseSuspensionCoordinator
     @Environment(\.scenePhase) private var scenePhase
     private let appDefaults: UserDefaults
+    private let widgetMutationObserver: DarwinNotificationObserver
 
     init() {
         let (store, tokenStore, defaults, sharedDefaults) = Self.makeStorage()
         self.appDefaults = defaults
+        let coordinator = DatabaseSuspensionCoordinator()
 #if DEBUG
         let useStub = ProcessInfo.processInfo.arguments.contains("-DayDoDebugStub")
         let effectiveTokenStore: any SyncTokenStore = useStub ? InMemorySyncTokenStore() : tokenStore
@@ -35,6 +72,16 @@ struct DayDoApp: App {
         )
 #endif
         _model = State(initialValue: m)
+        _suspensionCoordinator = State(initialValue: coordinator)
+        let notificationName = Self.isMacDebug
+            ? DayDoStorage.macDebugWidgetDidMutateNotification
+            : DayDoStorage.widgetDidMutateNotification
+        self.widgetMutationObserver = DarwinNotificationObserver(name: notificationName) { [weak m, weak coordinator] in
+            Task { @MainActor in
+                guard let m, let coordinator else { return }
+                Self.handleWidgetMutation(model: m, coordinator: coordinator)
+            }
+        }
         // Match the always-dark LaunchBackground (#0E0F10) on the connecting scene before the
         // first frame; RootView switches to `model.appearance` once SplashOverlay finishes dismissing.
         AppearanceApplier.applyStyle(.dark)
@@ -43,6 +90,16 @@ struct DayDoApp: App {
            !clientID.isEmpty {
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         }
+    }
+
+    @MainActor
+    static func handleWidgetMutation(
+        model: AppModel,
+        coordinator: DatabaseSuspensionCoordinator
+    ) {
+        guard !coordinator.isBackgrounded, model.ready, model.isSignedIn else { return }
+        Task { await model.reloadData() }
+        model.triggerSyncNow()
     }
 
     @MainActor
@@ -76,7 +133,7 @@ struct DayDoApp: App {
     static func makeStorage() -> (DeviceStore, KeychainSyncTokenStore, UserDefaults, UserDefaults?) {
         let isMacDebug = Self.isMacDebug
         let dir: URL = isMacDebug
-            ? URL.applicationSupportDirectory.appendingPathComponent("DayDo-Debug", isDirectory: true)
+            ? DayDoStorage.macDebugDirectory()
             : DayDoStorage.defaultDirectory()
         let tokenStore = KeychainSyncTokenStore()
         let defaultsSuite: String? = isMacDebug

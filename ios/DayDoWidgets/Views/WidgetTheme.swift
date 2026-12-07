@@ -16,6 +16,7 @@ enum WidgetPalette {
     }
 
     static let background = dynamic(dark: "#1A1B1D", light: "#FFFFFF")
+    static let cellBackground = dynamic(dark: "#222427", light: "#F5F6F7")
     static let border = dynamic(dark: "#26282A", light: "#E3E5E7")
     static let divider = dynamic(dark: "#26282A", light: "#E7E9EB")
     static let dividerSoft = dynamic(dark: "#2A2C2E", light: "#E7E9EB")
@@ -40,6 +41,14 @@ enum WidgetPalette {
 
     static func listColor(_ hex: String?) -> Color {
         color(hex ?? "#5B6461")
+    }
+
+    /// Legible colored header text for a list card in light and dark widget themes.
+    static func listHeaderText(_ hex: String?) -> Color {
+        guard let hex, !hex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return textSection
+        }
+        return tintedListText(hex, darkAmount: 0.15, lightAmount: 0.35)
     }
 
     private static func dynamic(dark: SRGBColor, light: SRGBColor) -> Color {
@@ -136,7 +145,7 @@ struct WidgetAccent: Equatable, Sendable {
     }
 
     static func fromSharedDefaults() -> WidgetAccent {
-        let hex = UserDefaults(suiteName: DayDoStorage.appGroup)?.string(forKey: defaultsKey)
+        let hex = WidgetStorage.sharedDefaults()?.string(forKey: defaultsKey)
         if let hex, !hex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return WidgetAccent(hex: hex)
         }
@@ -153,7 +162,7 @@ struct WidgetAccent: Equatable, Sendable {
 
 enum WidgetAppearance {
     static func fromSharedDefaults() -> AppAppearance {
-        AppAppearance.from(defaults: UserDefaults(suiteName: DayDoStorage.appGroup))
+        AppAppearance.from(defaults: WidgetStorage.sharedDefaults())
     }
 }
 
@@ -183,6 +192,51 @@ struct WidgetPriorityBox: View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .strokeBorder(WidgetPalette.priority(priority), lineWidth: lineWidth)
             .frame(width: size, height: size)
+    }
+}
+
+/// Interactive checkbox button that completes or uncompletes a task directly
+/// from the widget without opening the app.
+struct WidgetTaskCheckboxButton: View {
+    var taskId: String
+    var priority: Priority
+    var size: CGFloat
+    var cornerRadius: CGFloat
+    var lineWidth: CGFloat
+    var hitWidth: CGFloat
+    var hitHeight: CGFloat
+
+    var body: some View {
+        Button(intent: ToggleTaskCompletionIntent(taskId: taskId)) {
+            WidgetPriorityBox(
+                priority: priority,
+                size: size,
+                cornerRadius: cornerRadius,
+                lineWidth: lineWidth
+            )
+            .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("完成任務")
+    }
+}
+
+/// Header "+" link that opens DayDo directly into quick-add compose.
+struct WidgetComposeLink: View {
+    var accent: WidgetAccent
+    var size: CGFloat = 22
+
+    var body: some View {
+        Link(destination: WidgetDeepLink.compose.url) {
+            Image(systemName: "plus")
+                .font(.system(size: size * 0.54, weight: .bold))
+                .foregroundStyle(accent.text)
+                .frame(width: size, height: size)
+                .background(accent.color.opacity(0.16), in: Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("新增任務")
     }
 }
 

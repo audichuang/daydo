@@ -255,6 +255,77 @@ final class WidgetSnapshotTests: XCTestCase {
         }
 
         let accent = WidgetAccent(hex: "#FF8A1E")
+
+        // Grouped-by-list Today fixture (4 lists: 工作/個人/健康/居家 with overdue & overflow, plus 6-list XL fixture).
+        let byListToday = LocalDay(year: 2026, month: 11, day: 15)
+        let byListProjects: [Project] = [
+            Project(id: "work", name: "工作", color: "#4AA8E8", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "a", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            Project(id: "personal", name: "個人", color: "#E98A5B", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "b", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            Project(id: "health", name: "健康", color: "#4FC3A1", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "c", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            Project(id: "home", name: "居家", color: "#E8C14E", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "d", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            Project(id: "finance", name: "財務", color: "#C77DDB", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "e", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+            Project(id: "study", name: "學習", color: "#5EC2E6", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "f", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
+        ]
+        func byListItem(_ id: String, _ title: String, _ projectId: String, priority: Priority = .none, overdue: Bool = false, time: String = "") -> WidgetTodayData.Item {
+            var t = denseTask(id, title, projectId, overdue ? byListToday.adding(days: -1) : byListToday)
+            t.priority = priority
+            return WidgetTodayData.Item(task: t, isOverdue: overdue, timeLabel: overdue ? "逾期" : time)
+        }
+        let fourListTodayData = WidgetTodayData(
+            today: byListToday,
+            overdueItems: [
+                byListItem("bl-w0", "寄出季度報價單", "work", priority: .high, overdue: true),
+                byListItem("bl-h0", "繳納水電帳單", "home", priority: .medium, overdue: true),
+            ],
+            todayItems: [
+                byListItem("bl-w1", "準備週一產品會議簡報", "work", priority: .high, time: "18:00"),
+                byListItem("bl-w2", "回覆設計稿意見", "work", priority: .medium),
+                byListItem("bl-w3", "整理 Sprint 待辦清單", "work"),
+                byListItem("bl-w4", "確認客戶上線排程", "work"),
+                byListItem("bl-w5", "撰寫發版紀錄", "work"),
+                byListItem("bl-p1", "訂高鐵票回台中", "personal", priority: .medium, time: "14:00"),
+                byListItem("bl-p2", "預約牙醫洗牙", "personal"),
+                byListItem("bl-p3", "寄生日卡片給媽媽", "personal", priority: .low),
+                byListItem("bl-he1", "傍晚慢跑五公里", "health", priority: .low, time: "17:30"),
+                byListItem("bl-he2", "補充維他命 D", "health"),
+                byListItem("bl-h1", "買鮮奶與雞蛋", "home"),
+                byListItem("bl-h2", "更換濾水器濾芯", "home"),
+            ]
+        )
+        let fourListData = WidgetTodayByListData.build(todayData: fourListTodayData, projects: Array(byListProjects.prefix(4)))
+        XCTAssertEqual(fourListData.groups.map(\.projectId), ["work", "personal", "health", "home"])
+        XCTAssertEqual(fourListData.groups[0].items.count, 6)
+        XCTAssertTrue(fourListData.groups[0].items[0].isOverdue)
+
+        let sixListTodayData = WidgetTodayData(
+            today: byListToday,
+            overdueItems: fourListTodayData.overdueItems,
+            todayItems: fourListTodayData.todayItems + [
+                byListItem("bl-f1", "核對信用卡帳單", "finance", priority: .medium),
+                byListItem("bl-f2", "轉帳房租", "finance"),
+                byListItem("bl-s1", "閱讀 Swift Concurrency", "study", time: "21:00"),
+                byListItem("bl-s2", "英文口說練習 20 分鐘", "study"),
+            ]
+        )
+        let sixListData = WidgetTodayByListData.build(todayData: sixListTodayData, projects: byListProjects)
+        XCTAssertEqual(sixListData.groups.count, 6)
+        let emptyByListData = WidgetTodayByListData(today: byListToday, groups: [])
+
+        // Verify TodayByListWidgetMetrics across iPhone, iPad mini, and XL canvases.
+        let blMedMetrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 162), family: .systemMedium, groupCount: 4)
+        XCTAssertEqual(blMedMetrics.columns, 2)
+        XCTAssertEqual(blMedMetrics.gridRows, 1)
+        XCTAssertGreaterThanOrEqual(blMedMetrics.maxTaskRowsPerCell, 3)
+
+        let blLargeMetrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 4)
+        XCTAssertEqual(blLargeMetrics.columns, 2)
+        XCTAssertEqual(blLargeMetrics.gridRows, 2)
+        XCTAssertGreaterThanOrEqual(blLargeMetrics.maxTaskRowsPerCell, 4)
+
+        let blXL6Metrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 715, height: 364), family: .systemExtraLarge, groupCount: 6)
+        XCTAssertEqual(blXL6Metrics.columns, 3)
+        XCTAssertEqual(blXL6Metrics.gridRows, 2)
+
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {
             try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -266,6 +337,14 @@ final class WidgetSnapshotTests: XCTestCase {
             ("today-small", .systemSmall, CGSize(width: 162, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemSmall, accent: accent))),
             ("today-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: todayData, family: .systemLarge, accent: accent))),
+            ("today-by-list-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),
+            ("today-by-list-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),
+            ("today-by-list-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayByListWidgetView(data: fourListData, family: .systemLarge, accent: accent))),
+            ("today-by-list-large-ipadmini", .systemLarge, CGSize(width: 253, height: 253), AnyView(TodayByListWidgetView(data: fourListData, family: .systemLarge, accent: accent))),
+            ("today-by-list-xl", .systemExtraLarge, CGSize(width: 715, height: 364), AnyView(TodayByListWidgetView(data: fourListData, family: .systemExtraLarge, accent: accent))),
+            ("today-by-list-xl-6lists", .systemExtraLarge, CGSize(width: 715, height: 364), AnyView(TodayByListWidgetView(data: sixListData, family: .systemExtraLarge, accent: accent))),
+            ("today-by-list-xl-ipadmini", .systemExtraLarge, CGSize(width: 527, height: 253), AnyView(TodayByListWidgetView(data: fourListData, family: .systemExtraLarge, accent: accent))),
+            ("today-by-list-empty", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayByListWidgetView(data: emptyByListData, family: .systemLarge, accent: accent))),
             ("next-small", .systemSmall, CGSize(width: 162, height: 162), AnyView(NextWidgetView(data: nextData, family: .systemSmall, accent: accent))),
             ("next-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(NextWidgetView(data: nextData, family: .systemMedium, accent: accent))),
             ("next-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(NextWidgetView(data: nextData, family: .systemLarge, accent: accent))),
@@ -361,6 +440,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
         let pairs: [(String, Color, String, String)] = [
             ("background", WidgetPalette.background, "#1A1B1D", "#FFFFFF"),
+            ("cellBackground", WidgetPalette.cellBackground, "#222427", "#F5F6F7"),
             ("border", WidgetPalette.border, "#26282A", "#E3E5E7"),
             ("divider", WidgetPalette.divider, "#26282A", "#E7E9EB"),
             ("dividerSoft", WidgetPalette.dividerSoft, "#2A2C2E", "#E7E9EB"),
@@ -391,6 +471,14 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNotEqual(
             hex(WidgetPalette.tintedListText("#4AA8E8"), traits: darkTraits),
             hex(WidgetPalette.tintedListText("#4AA8E8"), traits: lightTraits)
+        )
+        XCTAssertNotEqual(
+            hex(WidgetPalette.listHeaderText("#4AA8E8"), traits: darkTraits),
+            hex(WidgetPalette.listHeaderText("#4AA8E8"), traits: lightTraits)
+        )
+        XCTAssertEqual(
+            hex(WidgetPalette.listHeaderText(nil), traits: darkTraits),
+            hex(WidgetPalette.textSection, traits: darkTraits)
         )
 
         // Event bar fills: opaque, title >= 7:1 and secondary >= 4.5:1 across all list colors and extreme RGBs.

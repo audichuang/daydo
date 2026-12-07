@@ -198,7 +198,20 @@ final class AppModel {
     private(set) var inlineDetailSubpageTaskId: String?
     private(set) var inlineDetailFocusedTaskId: String?
     var searchFocusTrigger = 0
+    var quickAddFocusTrigger = 0
+    private(set) var pendingQuickAddFocus = false
     private(set) var detailFocusTrigger = 0
+
+    func requestQuickAddFocus() {
+        pendingQuickAddFocus = true
+        quickAddFocusTrigger += 1
+    }
+
+    func consumePendingQuickAddFocus() -> Bool {
+        guard pendingQuickAddFocus else { return false }
+        pendingQuickAddFocus = false
+        return true
+    }
 
     func updateVisibleTaskRows(_ rows: [TaskRowSelection]) {
         visibleTaskRows = rows
@@ -1336,6 +1349,7 @@ final class AppModel {
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetDeepLink = nil
+        pendingQuickAddFocus = false
         calendarNavigationDay = nil
         calendarNavigationOpensDayView = false
         composing = nil
@@ -1393,6 +1407,17 @@ final class AppModel {
             drawerOpen = false
             tab = .tasks
             scope = .smart(.today)
+        case .compose:
+            drawerOpen = false
+            if isMac {
+                tab = .tasks
+                scope = .smart(.today)
+                if !hasActiveRootSheet {
+                    requestQuickAddFocus()
+                }
+            } else {
+                openComposer(ComposeRequest(day: today))
+            }
         case .task(let id):
             openDetailFromNotification(id)
         case .calendar(let day):

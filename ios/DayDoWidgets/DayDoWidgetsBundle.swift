@@ -4,7 +4,7 @@ import DayDoCore
 
 private enum WidgetStoreReader {
     static func openAPI(clock: Clock = .system) -> (any DayDoAPI)? {
-        try? DayDoStorage.openReadOnly(in: DayDoStorage.defaultDirectory(), clock: clock)
+        try? DayDoStorage.openReadOnly(in: WidgetStorage.directory(), clock: clock)
     }
 }
 
@@ -93,6 +93,96 @@ struct DayDoTodayWidget: Widget {
         .configurationDisplayName("今日任務")
         .description("今天要做什麼。逾期永遠排最前面。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
+    }
+}
+
+// MARK: - 今日（依清單）
+
+struct TodayByListEntry: TimelineEntry {
+    let date: Date
+    let data: WidgetTodayByListData?
+    let accent: WidgetAccent
+    let appearance: AppAppearance
+}
+
+struct TodayByListProvider: TimelineProvider {
+    func placeholder(in context: Context) -> TodayByListEntry {
+        let today = LocalDay(date: Date(), in: .current)
+        return TodayByListEntry(
+            date: Date(),
+            data: WidgetTodayByListData(today: today, groups: []),
+            accent: WidgetAccent.fromSharedDefaults(),
+            appearance: WidgetAppearance.fromSharedDefaults()
+        )
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (TodayByListEntry) -> Void) {
+        let now = Date()
+        let accent = WidgetAccent.fromSharedDefaults()
+        let appearance = WidgetAppearance.fromSharedDefaults()
+        let finish = SendableBox(call: completion)
+        Task {
+            let data = await loadCurrent(now: now)
+            finish.call(TodayByListEntry(date: now, data: data, accent: accent, appearance: appearance))
+        }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<TodayByListEntry>) -> Void) {
+        let now = Date()
+        let tz = TimeZone.current
+        let accent = WidgetAccent.fromSharedDefaults()
+        let appearance = WidgetAppearance.fromSharedDefaults()
+        let finish = SendableBox(call: completion)
+        Task {
+            guard let api = WidgetStoreReader.openAPI() else {
+                let nextRefresh = LocalDay(date: now, in: tz).adding(days: 1).date(minute: 0, in: tz)
+                let entry = TodayByListEntry(date: now, data: nil, accent: accent, appearance: appearance)
+                finish.call(Timeline(entries: [entry], policy: .after(nextRefresh)))
+                return
+            }
+            do {
+                let snapshots = try await WidgetTodayByListData.loadTimeline(from: api, now: now, timeZone: tz)
+                let entries = snapshots.map { TodayByListEntry(date: $0.date, data: $0.data, accent: accent, appearance: appearance) }
+                finish.call(Timeline(entries: entries, policy: .atEnd))
+            } catch {
+                let nextRefresh = LocalDay(date: now, in: tz).adding(days: 1).date(minute: 0, in: tz)
+                finish.call(Timeline(entries: [TodayByListEntry(date: now, data: nil, accent: accent, appearance: appearance)], policy: .after(nextRefresh)))
+            }
+        }
+    }
+
+    private func loadCurrent(now: Date) async -> WidgetTodayByListData? {
+        guard let api = WidgetStoreReader.openAPI() else { return nil }
+        let today = LocalDay(date: now, in: .current)
+        return try? await WidgetTodayByListData.load(from: api, today: today)
+    }
+}
+
+private struct TodayByListEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    var entry: TodayByListEntry
+
+    var body: some View {
+        TodayByListWidgetView(data: entry.data, family: family, accent: entry.accent)
+            .widgetAppearance(entry.appearance)
+            .containerBackground(for: .widget) {
+                WidgetPalette.background
+                    .widgetAppearance(entry.appearance)
+            }
+    }
+}
+
+struct DayDoTodayByListWidget: Widget {
+    let kind = "DayDoTodayByListWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: TodayByListProvider()) { entry in
+            TodayByListEntryView(entry: entry)
+        }
+        .configurationDisplayName("今日（依清單）")
+        .description("依清單分格顯示今天的任務，可直接勾選完成。")
+        .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
     }
 }
@@ -192,7 +282,7 @@ struct CalendarEntry: TimelineEntry {
 
 struct CalendarProvider: TimelineProvider {
     private static func showCompletedPreference() -> Bool {
-        let defaults = UserDefaults(suiteName: DayDoStorage.appGroup)
+        let defaults = WidgetStorage.sharedDefaults()
         if let value = defaults?.object(forKey: "calendarShowCompleted") as? Bool {
             return value
         }
@@ -352,6 +442,7 @@ struct DayDoMonthAgendaWidget: Widget {
 struct DayDoWidgetsBundle: WidgetBundle {
     var body: some Widget {
         DayDoTodayWidget()
+        DayDoTodayByListWidget()
         DayDoNextWidget()
         DayDoCalendarWidget()
         DayDoMonthAgendaWidget()

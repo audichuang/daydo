@@ -84,6 +84,10 @@ extension FileBackedDatabaseTests {
 
     @Test func deepLinksRoundTripAndDoNotCollideWithInvites() {
         #expect(WidgetDeepLink(url: WidgetDeepLink.today.url) == .today)
+        #expect(WidgetDeepLink(url: WidgetDeepLink.compose.url) == .compose)
+        #expect(WidgetDeepLink.compose.url.absoluteString == "daydo://compose")
+        #expect(WidgetDeepLink(url: URL(string: "daydo://compose")!) == .compose)
+        #expect(WidgetDeepLink(url: URL(string: "daydo://compose/extra")!) == nil)
         #expect(WidgetDeepLink(url: WidgetDeepLink.task("t-123").url) == .task("t-123"))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(nil).url) == .calendar(nil))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(day("2026-11-15")).url) == .calendar(day("2026-11-15")))
@@ -98,6 +102,7 @@ extension FileBackedDatabaseTests {
         // Invite links must not parse as widget links, and widget links must not parse as invites.
         #expect(WidgetDeepLink(url: URL(string: "daydo://invite/abc123")!) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.today.url) == nil)
+        #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.compose.url) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.task("t-123").url) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.calendar(day("2026-11-15")).url) == nil)
         #expect(SyncEngine.parseInviteCode(from: WidgetDeepLink.dayView(day("2026-11-15")).url) == nil)
@@ -453,6 +458,95 @@ extension FileBackedDatabaseTests {
         #expect(entries[1].data.weekDays[2].day == day("2026-12-01"))
         #expect(entries[1].data.weekDays[2].events.map(\.task.title) == ["十二月驗收"])
         #expect(entries[1].data.weekDays[2].events.first?.timeText == "13:00")
+    }
+
+    @Test func todayByListGroupsByProjectSortKeyWithOverdueFirstAndSkipsEmptyLists() async throws {
+        let today = day("2026-11-15")
+        func proj(_ id: String, _ name: String, _ color: String?, sortKey: String, isInbox: Bool = false) -> Project {
+            Project(
+                id: id, name: name, color: color, viewMode: "list", kind: "TASK",
+                isInbox: isInbox, ownerId: "me", sortKey: sortKey, showInSmart: "all",
+                notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0,
+                createdAt: 0, updatedAt: 0
+            )
+        }
+        let projects = [
+            proj("home", "居家", "#E8C14E", sortKey: "d"),
+            proj("work", "工作", "#4AA8E8", sortKey: "a"),
+            proj("empty", "空清單", "#C77DDB", sortKey: "b"),
+            proj("health", "健康", "#4FC3A1", sortKey: "c"),
+        ]
+        let overdueHome = WidgetTodayData.Item(
+            task: makeTask("h-over", title: "繳水電費", projectId: "home", schedule: .allDay(day("2026-11-14"))),
+            isOverdue: true,
+            timeLabel: "逾期"
+        )
+        let todayHome = WidgetTodayData.Item(
+            task: makeTask("h-today", title: "買牛奶", projectId: "home", schedule: .allDay(today)),
+            isOverdue: false,
+            timeLabel: ""
+        )
+        let todayWork = WidgetTodayData.Item(
+            task: makeTask("w-1", title: "產品會議", projectId: "work", schedule: .timed(today, start: 10 * 60, end: 11 * 60, timeZone: "Asia/Taipei")),
+            isOverdue: false,
+            timeLabel: "10:00"
+        )
+        let overdueWork = WidgetTodayData.Item(
+            task: makeTask("w-over", title: "寄出報價", projectId: "work", schedule: .allDay(day("2026-11-13"))),
+            isOverdue: true,
+            timeLabel: "逾期"
+        )
+        let todayHealth = WidgetTodayData.Item(
+            task: makeTask("he-1", title: "慢跑 5 公里", projectId: "health", schedule: .timed(today, start: 18 * 60, end: 19 * 60, timeZone: "Asia/Taipei")),
+            isOverdue: false,
+            timeLabel: "18:00"
+        )
+
+        let todayData = WidgetTodayData(
+            today: today,
+            overdueItems: [overdueHome, overdueWork],
+            todayItems: [todayHome, todayWork, todayHealth]
+        )
+        let grouped = WidgetTodayByListData.build(todayData: todayData, projects: projects)
+        #expect(grouped.today == today)
+        #expect(grouped.totalCount == 5)
+        // Ordered strictly by sortKey ("a", "c", "d"); empty list ("b") is omitted.
+        #expect(grouped.groups.map(\.projectId) == ["work", "health", "home"])
+        #expect(grouped.groups.map(\.projectName) == ["工作", "健康", "居家"])
+        #expect(grouped.groups.map(\.projectColorHex) == ["#4AA8E8", "#4FC3A1", "#E8C14E"])
+        // Overdue items appear ahead of today items inside each list group.
+        #expect(grouped.groups[0].items.map(\.task.id) == ["w-over", "w-1"])
+        #expect(grouped.groups[0].items[0].isOverdue == true)
+        #expect(grouped.groups[0].items[0].timeLabel == "逾期")
+        #expect(grouped.groups[2].items.map(\.task.id) == ["h-over", "h-today"])
+
+        // End-to-end timeline load & midnight rollover from SQLite.
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-bylist-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = today.date(minute: 17 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            let allProjects = try await store.api.listProjects(includeArchived: false)
+            let work = try #require(allProjects.first { $0.name == "工作" })
+            let personal = try #require(allProjects.first { $0.name == "個人" })
+            _ = try await store.api.createTask(CreateTaskInput(projectId: personal.id, title: "個人任務", start: "2026-11-15", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "工作任務", start: "2026-11-15", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "明天工作", start: "2026-11-16", allDay: true))
+        }
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let timeline = try await WidgetTodayByListData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        #expect(timeline.count == 2)
+        #expect(timeline[0].data.groups.map(\.projectName) == ["工作", "個人"])
+        #expect(timeline[0].data.totalCount == 2)
+        // After midnight, today's tasks become overdue and tomorrow's work task joins 工作.
+        #expect(timeline[1].data.today == day("2026-11-16"))
+        #expect(timeline[1].data.totalCount == 3)
+        #expect(timeline[1].data.groups.first(where: { $0.projectName == "工作" })?.items.map(\.task.title) == ["工作任務", "明天工作"])
+        #expect(timeline[1].data.groups.first(where: { $0.projectName == "工作" })?.items.first?.isOverdue == true)
     }
 }
 }

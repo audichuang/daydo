@@ -172,6 +172,12 @@ struct TaskListScreen: View {
                 quickAddKeepFocus = false
             }
         }
+        .onAppear {
+            focusQuickAddIfRequested()
+        }
+        .onChange(of: model.quickAddFocusTrigger) { _, _ in
+            focusQuickAddIfRequested()
+        }
         .onChange(of: isActive) { _, active in
             if active {
                 // Looks redundant with ResidentQuery's isStale, but removing it left the app never
@@ -188,6 +194,7 @@ struct TaskListScreen: View {
                 }
                 kanbanScrollResetToken += 1
                 model.updateVisibleTaskRows(orderedVisibleTaskRows)
+                focusQuickAddIfRequested()
             } else if quickAddFocused {
                 quickAddKeepFocus = false
                 quickAddFocused = false
@@ -398,6 +405,11 @@ struct TaskListScreen: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
         )
+    }
+
+    private func focusQuickAddIfRequested() {
+        guard showQuickAdd, isActive, !model.hasActiveRootSheet, model.consumePendingQuickAddFocus() else { return }
+        quickAddFocused = true
     }
 
     private func submitQuickAdd() {

@@ -56,8 +56,16 @@ struct TodayWidgetView: View {
                 Spacer(minLength: 0)
             } else {
                 ForEach(items) { item in
-                    HStack(spacing: 7) {
-                        WidgetPriorityBox(priority: item.task.priority, size: 12, cornerRadius: 4, lineWidth: 1.6)
+                    HStack(spacing: 3) {
+                        WidgetTaskCheckboxButton(
+                            taskId: item.task.id,
+                            priority: item.task.priority,
+                            size: 12,
+                            cornerRadius: 4,
+                            lineWidth: 1.6,
+                            hitWidth: 18,
+                            hitHeight: 20
+                        )
                         Text(item.task.title)
                             .font(.system(size: 12))
                             .foregroundStyle(WidgetPalette.text)
@@ -96,7 +104,16 @@ struct TodayWidgetView: View {
             .frame(width: 84, alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .topLeading)
 
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 4) {
+                    Text("今天")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accent.text)
+                    Spacer(minLength: 4)
+                    WidgetComposeLink(accent: accent, size: 20)
+                }
+                .frame(height: 20)
+
                 if items.isEmpty {
                     Spacer(minLength: 0)
                     Text("今天沒有待辦")
@@ -104,30 +121,44 @@ struct TodayWidgetView: View {
                         .foregroundStyle(WidgetPalette.textTertiary)
                     Spacer(minLength: 0)
                 } else {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                        Link(destination: WidgetDeepLink.task(item.task.id).url) {
-                            HStack(spacing: 8) {
-                                WidgetPriorityBox(priority: item.task.priority, size: 15, cornerRadius: 5, lineWidth: 1.8)
-                                Text(item.task.title)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(WidgetPalette.text)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                if !item.timeLabel.isEmpty {
-                                    Text(item.timeLabel)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                            HStack(spacing: 2) {
+                                WidgetTaskCheckboxButton(
+                                    taskId: item.task.id,
+                                    priority: item.task.priority,
+                                    size: 15,
+                                    cornerRadius: 5,
+                                    lineWidth: 1.8,
+                                    hitWidth: 21,
+                                    hitHeight: 26
+                                )
+                                Link(destination: WidgetDeepLink.task(item.task.id).url) {
+                                    HStack(spacing: 4) {
+                                        Text(item.task.title)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(WidgetPalette.text)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        if !item.timeLabel.isEmpty {
+                                            Text(item.timeLabel)
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
                             }
-                            .frame(height: 30)
+                            .frame(height: 26)
+                            if idx < items.count - 1 {
+                                Spacer(minLength: 0)
+                            }
                         }
-                        if idx < items.count - 1 {
+                        if items.count < 4 {
                             Spacer(minLength: 0)
                         }
-                    }
-                    if items.count < 4 {
-                        Spacer(minLength: 0)
                     }
                 }
             }
@@ -144,14 +175,19 @@ struct TodayWidgetView: View {
         let extra = max(0, data.totalCount - shownCount)
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("今天")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(accent.text)
-                Text("\(data.today.month) 月 \(data.today.day) 日 週\(LocalDay.weekdaySymbols[data.today.weekday])・\(data.totalCount) 項")
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(WidgetPalette.textTertiary)
+            HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("今天")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(accent.text)
+                    Text("\(data.today.month) 月 \(data.today.day) 日 週\(LocalDay.weekdaySymbols[data.today.weekday])・\(data.totalCount) 項")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(WidgetPalette.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                WidgetComposeLink(accent: accent, size: 22)
             }
 
             if data.totalCount == 0 {
@@ -187,29 +223,41 @@ struct TodayWidgetView: View {
                 .padding(.top, 4)
 
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                Link(destination: WidgetDeepLink.task(item.task.id).url) {
-                    HStack(spacing: 8) {
-                        WidgetPriorityBox(priority: item.task.priority, size: 15, cornerRadius: 5, lineWidth: 1.8)
-                        Text(item.task.title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(WidgetPalette.text)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 4)
-                        if !item.timeLabel.isEmpty {
-                            Text(item.timeLabel)
-                                .font(.system(size: 11, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                HStack(spacing: 2) {
+                    WidgetTaskCheckboxButton(
+                        taskId: item.task.id,
+                        priority: item.task.priority,
+                        size: 15,
+                        cornerRadius: 5,
+                        lineWidth: 1.8,
+                        hitWidth: 21,
+                        hitHeight: 34
+                    )
+                    Link(destination: WidgetDeepLink.task(item.task.id).url) {
+                        HStack(spacing: 4) {
+                            Text(item.task.title)
+                                .font(.system(size: 13))
+                                .foregroundStyle(WidgetPalette.text)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 4)
+                            if !item.timeLabel.isEmpty {
+                                Text(item.timeLabel)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                            }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 34)
-                    .overlay(alignment: .top) {
-                        if index > 0 {
-                            Rectangle()
-                                .fill(WidgetPalette.divider)
-                                .frame(height: 1)
-                        }
+                }
+                .frame(minHeight: 34)
+                .overlay(alignment: .top) {
+                    if index > 0 {
+                        Rectangle()
+                            .fill(WidgetPalette.divider)
+                            .frame(height: 1)
                     }
                 }
             }

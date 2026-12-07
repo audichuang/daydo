@@ -85,8 +85,19 @@ public struct DeviceStore: Sendable {
 public enum DayDoStorage {
     public static let appGroup = "group.com.audichuang.daydo"
     public static let directoryName = "DayDo"
+    public static let macDebugDirectoryName = "DayDo-Debug"
     public static let databaseFileName = "daydo.sqlite"
     public static let attachmentsDirectoryName = "Attachments"
+    public static let widgetDidMutateNotification = "com.audichuang.daydo.widgetDidMutate"
+    public static let macDebugWidgetDidMutateNotification = "com.audichuang.daydo.debug.widgetDidMutate"
+
+    /// Isolated storage directory used by Mac Debug builds so they never touch
+    /// the release (Homebrew) App Group database.
+    public static func macDebugDirectory(
+        applicationSupportURL: URL = URL.applicationSupportDirectory
+    ) -> URL {
+        applicationSupportURL.appendingPathComponent(macDebugDirectoryName, isDirectory: true)
+    }
 
     /// Resolves the storage directory from an optional App Group container URL,
     /// falling back to Application Support when the group is not provisioned
@@ -137,6 +148,21 @@ public enum DayDoStorage {
         clock: Clock = .system
     ) throws -> any DayDoAPI {
         let db = try AppDatabase.openReadOnly(at: databaseURL(in: directory))
+        return LocalDayDoAPI(
+            database: db,
+            clock: clock,
+            attachmentsDirectory: attachmentsURL(in: directory)
+        )
+    }
+
+    /// Opens an existing, migrated database read-write for extension processes
+    /// (such as interactive widget intents). Never creates the database file
+    /// or runs migrations; throws if missing or schema-mismatched.
+    public static func openForExtensionWrite(
+        in directory: URL = defaultDirectory(),
+        clock: Clock = .system
+    ) throws -> any DayDoAPI {
+        let db = try AppDatabase.openForExtensionWrite(at: databaseURL(in: directory))
         return LocalDayDoAPI(
             database: db,
             clock: clock,
