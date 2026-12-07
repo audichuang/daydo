@@ -35,9 +35,13 @@ struct DayDoApp: App {
         )
 #endif
         _model = State(initialValue: m)
-        // Match the always-dark LaunchBackground (#0E0F10) on the connecting scene before the
+        MacWindowCoordinator.shared.installObserversIfNeeded()
+        m.onRevealMainWindow = {
+            MacWindowCoordinator.shared.bringMainWindowToFront()
+        }
+        // Match the always-dark LaunchBackground (#0E0F10) on the connecting main scene before the
         // first frame; RootView switches to `model.appearance` once SplashOverlay finishes dismissing.
-        AppearanceApplier.applyStyle(.dark)
+        AppearanceApplier.beginSplashDark(appStyle: m.appearance.userInterfaceStyle)
         UNUserNotificationCenter.current().delegate = m.notificationDelegate
         if let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
            !clientID.isEmpty {
@@ -105,8 +109,8 @@ struct DayDoApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            RootView()
+        WindowGroup(id: DayDoWindowID.main) {
+            RootView(skipSplash: model.ready)
                 .environment(model)
                 .environment(\.accent, model.accent)
                 .appTextScale(model.textScale)
@@ -117,6 +121,7 @@ struct DayDoApp: App {
                 }
                 .onOpenURL { url in
                     if GIDSignIn.sharedInstance.handle(url) { return }
+                    MacWindowCoordinator.shared.activateExistingMainWindowIfPresent()
                     if let code = SyncEngine.parseInviteCode(from: url) {
                         model.handleIncomingInvite(code: code)
                         return
@@ -200,5 +205,24 @@ struct DayDoApp: App {
                 }
             }
         }
+
+#if targetEnvironment(macCatalyst)
+        WindowGroup(id: DayDoWindowID.stickyNote, for: String.self) { $taskId in
+            MacStickyNoteView(taskId: taskId)
+                .environment(model)
+                .environment(\.accent, model.accent)
+                .appTextScale(model.textScale)
+                .defaultAppStorage(appDefaults)
+                .tint(model.accent.color)
+                .task {
+                    await model.launch()
+                }
+        }
+        .defaultSize(
+            width: StickyNoteMetrics.defaultSize.width,
+            height: StickyNoteMetrics.defaultSize.height
+        )
+        .handlesExternalEvents(matching: [])
+#endif
     }
 }

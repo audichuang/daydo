@@ -3,34 +3,59 @@ import UIKit
 import DayDoCore
 
 struct WindowAppearanceBridge: UIViewRepresentable {
-    var style: UIUserInterfaceStyle
+    var appStyle: UIUserInterfaceStyle
+    var holdSplashDark: Bool
 
     func makeUIView(context: Context) -> BridgeView {
         let view = BridgeView()
-        view.style = style
+        view.appStyle = appStyle
+        view.holdSplashDark = holdSplashDark
         return view
     }
 
     func updateUIView(_ uiView: BridgeView, context: Context) {
-        uiView.style = style
-        AppearanceApplier.applyStyle(style)
-        if Platform.isMac, let scene = uiView.window?.windowScene {
-            Platform.hideMacWindowTitle(in: scene)
-        }
+        uiView.appStyle = appStyle
+        uiView.holdSplashDark = holdSplashDark
+        uiView.syncScene()
+    }
+
+    static func dismantleUIView(_ uiView: BridgeView, coordinator: ()) {
+        uiView.detachScene()
     }
 
     final class BridgeView: UIView {
-        var style: UIUserInterfaceStyle = .dark
+        var appStyle: UIUserInterfaceStyle = .dark
+        var holdSplashDark = true
+        private weak var registeredScene: UIWindowScene?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window {
-                window.overrideUserInterfaceStyle = style
-                if Platform.isMac, let scene = window.windowScene {
+            syncScene()
+        }
+
+        func syncScene() {
+            if let scene = window?.windowScene {
+                if registeredScene !== scene {
+                    detachScene()
+                    registeredScene = scene
+                    MacWindowCoordinator.shared.registerMainScene(scene)
+                }
+                if Platform.isMac, !MacWindowCoordinator.shared.isStickyNoteScene(scene) {
                     Platform.hideMacWindowTitle(in: scene)
                 }
             }
-            AppearanceApplier.applyStyle(style)
+            if holdSplashDark {
+                AppearanceApplier.beginSplashDark(appStyle: appStyle)
+            } else {
+                AppearanceApplier.endSplashDark(appStyle: appStyle)
+            }
+        }
+
+        func detachScene() {
+            if let scene = registeredScene {
+                MacWindowCoordinator.shared.unregisterMainScene(scene)
+                registeredScene = nil
+            }
         }
     }
 }

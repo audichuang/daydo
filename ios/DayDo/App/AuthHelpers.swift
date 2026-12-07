@@ -86,7 +86,9 @@ enum AuthErrorMessage {
 enum AuthPresentationHelper {
     static func keyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
+        let primaryScenes = scenes.filter { !MacWindowCoordinator.shared.isStickyNoteScene($0) }
+        let candidates = primaryScenes.isEmpty ? scenes : primaryScenes
+        return candidates.flatMap(\.windows).first(where: \.isKeyWindow) ?? candidates.flatMap(\.windows).first
     }
 
     static func topViewController() -> UIViewController? {

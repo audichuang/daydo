@@ -65,6 +65,9 @@ final class AppModel {
     private(set) var revision = 0
     /// False until initial launch state is resolved.
     var ready = false
+    private var hasStartedLaunch = false
+    /// Invoked on Mac when an external open (notification or deep link) needs the main window forward.
+    var onRevealMainWindow: (@MainActor () -> Void)?
     var isSignedIn = false
     var isSigningIn = false
     var isSyncing = false
@@ -377,12 +380,33 @@ final class AppModel {
 
     /// Opens a task's detail without replacing a sheet that is already open.
     func openDetailFromNotification(_ id: String) {
+        onRevealMainWindow?()
         if detailTaskId == id { return }
         if hasActiveRootSheet {
             pendingDetailTaskId = id
         } else {
             openTask(id)
         }
+    }
+
+    /// Opens a task requested from a Mac sticky note in the main window using the
+    /// existing single-editor presentation transitions (never mounting a second editor).
+    func openTaskFromStickyNote(_ id: String) {
+        guard isSignedIn else { return }
+        onRevealMainWindow?()
+        if detailTaskId == id { return }
+        if hasActiveRootSheet {
+            pendingDetailTaskId = id
+            return
+        }
+        if isMac && tab == .calendar && calendarInspectorTaskId == nil {
+            openCalendarTask(id)
+            return
+        }
+        if isMac && tab == .settings {
+            tab = .tasks
+        }
+        openTask(id, focusIfAlreadyInline: true)
     }
 
     var canComposeForCurrentScope: Bool {
@@ -648,6 +672,10 @@ final class AppModel {
     /// `completeTask` finishes for repeating tasks so the next occurrence can be tapped right away.
     private var completingLocks: [String: UUID] = [:]
     private var completionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Optimistic visual state for in-flight checklist item toggles, keyed by item id.
+    private(set) var togglingChecklistItems: [String: Bool] = [:]
+    private var checklistToggleLocks: [String: UUID] = [:]
+    private var checklistToggleTasks: [UUID: Task<Void, Never>] = [:]
     var completionHapticTrigger = 0
     var uncompletionHapticTrigger = 0
     var deleteHapticTrigger = 0
@@ -672,6 +700,48 @@ final class AppModel {
                 await task.value
             }
         }
+    }
+
+    func displaysChecklistItemDone(_ item: ChecklistItem) -> Bool {
+        togglingChecklistItems[item.id] ?? item.isDone
+    }
+
+    func waitForChecklistToggles() async {
+        while !checklistToggleTasks.isEmpty {
+            for task in Array(checklistToggleTasks.values) {
+                await task.value
+            }
+        }
+    }
+
+    /// Toggles a checklist item optimistically and re-reads the latest task from the API
+    /// before writing so concurrent edits, deletions, or permission changes are respected.
+    func toggleChecklistItem(taskId: String, item: ChecklistItem, inProject projectId: String?) {
+        guard !isViewer(projectId: projectId) else { return }
+        let itemId = item.id
+        guard checklistToggleLocks[itemId] == nil else { return }
+        let targetDone = !displaysChecklistItemDone(item)
+        let token = UUID()
+        checklistToggleLocks[itemId] = token
+        togglingChecklistItems[itemId] = targetDone
+        let work = Task {
+            defer {
+                checklistToggleTasks.removeValue(forKey: token)
+                if checklistToggleLocks[itemId] == token {
+                    checklistToggleLocks.removeValue(forKey: itemId)
+                    togglingChecklistItems.removeValue(forKey: itemId)
+                }
+            }
+            guard let current = try? await api.getTask(id: taskId),
+                  current.deletedAt == nil,
+                  !isViewer(projectId: current.projectId),
+                  let latestItem = current.items.first(where: { $0.id == itemId }) else {
+                return
+            }
+            guard latestItem.isDone != targetDone else { return }
+            _ = await perform { try await $0.updateChecklistItem(id: itemId, title: nil, done: targetDone) }
+        }
+        checklistToggleTasks[token] = work
     }
 
     let reminders = ReminderScheduler()
@@ -799,6 +869,8 @@ final class AppModel {
     var inbox: Project? { projects.first(where: \.isInbox) }
 
     func launch() async {
+        guard !hasStartedLaunch else { return }
+        hasStartedLaunch = true
         if !syncEnabled {
             try? await store.bootstrap()
 #if DEBUG
@@ -1333,6 +1405,7 @@ final class AppModel {
         hasPushedNavigation = false
         detailTaskId = nil
         clearInlineDetails()
+        togglingChecklistItems.removeAll()
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetDeepLink = nil
@@ -1388,6 +1461,7 @@ final class AppModel {
     }
 
     private func applyWidgetDeepLink(_ link: WidgetDeepLink) {
+        onRevealMainWindow?()
         switch link {
         case .today:
             drawerOpen = false

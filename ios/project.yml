@@ -24,6 +24,8 @@ targets:
     platform: iOS
     sources:
       - path: DayDo
+        excludes:
+          - Info-mac.plist
     configFiles:
       Debug: Config.xcconfig
       Release: Config.xcconfig
@@ -75,6 +77,8 @@ targets:
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         # Developer ID (Homebrew) profiles for Catalyst cannot carry Sign in with Apple.
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: DayDo/DayDo-mac.entitlements
+        # Multi-window support (sticky note windows) is Mac Catalyst only; iPad stays single-scene.
+        INFOPLIST_FILE[sdk=macosx*]: DayDo/Info-mac.plist
         ENABLE_HARDENED_RUNTIME[sdk=macosx*]: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES

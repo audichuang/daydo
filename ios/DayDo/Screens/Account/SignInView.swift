@@ -856,6 +856,7 @@ private struct MacWindowMinSizeBridge: UIViewRepresentable {
         func applyIfNeeded() {
             guard Platform.isMac,
                   let scene = window?.windowScene,
+                  !MacWindowCoordinator.shared.isStickyNoteScene(scene),
                   let restrictions = scene.sizeRestrictions else { return }
             if configuredScene !== scene {
                 restore()

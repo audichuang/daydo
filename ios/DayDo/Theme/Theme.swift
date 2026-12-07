@@ -48,6 +48,9 @@ enum Palette {
     }
 
     static let background = dynamic(dark: "#0E0F10", light: "#F2F3F5")
+    static let stickyBackground = dynamic(dark: "#2B2617", light: "#FFF7D1")
+    static let stickySeparator = dynamic(dark: "#403923", light: "#EDE0A8")
+    static let stickyControl = dynamic(dark: "#3A331E", light: "#F5E9B4")
     static let card = dynamic(dark: "#18191B", light: "#FFFFFF")
     // Light uses #F4F5F7 so nested cards on white sheets stay distinct.
     static let raised = dynamic(dark: "#1F2123", light: "#F4F5F7")
@@ -282,19 +285,61 @@ extension AppAppearance {
 @MainActor
 enum AppearanceApplier {
     private(set) static var currentStyle: UIUserInterfaceStyle = .dark
+    private(set) static var currentAppStyle: UIUserInterfaceStyle = .dark
+    private static var isHoldingSplashDark = false
     private static var installedObserver = false
+    /// Identifies secondary scenes (Mac sticky notes) that follow `currentAppStyle`
+    /// instead of the main window's temporary launch-splash dark hold.
+    static var isSecondaryScene: (@MainActor (UIWindowScene) -> Bool)?
 
     static func apply(_ appearance: AppAppearance) {
         applyStyle(appearance.userInterfaceStyle)
     }
 
     static func applyStyle(_ style: UIUserInterfaceStyle) {
+        isHoldingSplashDark = false
+        currentAppStyle = style
         currentStyle = style
         installObserverIfNeeded()
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             apply(style, to: windowScene)
         }
+    }
+
+    /// Holds `.dark` on primary launch scenes before the first frame without overriding
+    /// the user's chosen `appStyle` for secondary windows (such as Mac sticky notes).
+    static func beginSplashDark(appStyle: UIUserInterfaceStyle) {
+        currentAppStyle = appStyle
+        isHoldingSplashDark = true
+        currentStyle = .dark
+        installObserverIfNeeded()
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            apply(effectiveStyle(for: windowScene), to: windowScene)
+        }
+    }
+
+    static func endSplashDark(appStyle: UIUserInterfaceStyle) {
+        currentAppStyle = appStyle
+        isHoldingSplashDark = false
+        currentStyle = appStyle
+        installObserverIfNeeded()
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            apply(appStyle, to: windowScene)
+        }
+    }
+
+    static func applyCurrentStyle(to windowScene: UIWindowScene) {
+        apply(effectiveStyle(for: windowScene), to: windowScene)
+    }
+
+    private static func effectiveStyle(for windowScene: UIWindowScene) -> UIUserInterfaceStyle {
+        if isHoldingSplashDark, !(isSecondaryScene?(windowScene) ?? false) {
+            return .dark
+        }
+        return currentAppStyle
     }
 
     private static func apply(_ style: UIUserInterfaceStyle, to windowScene: UIWindowScene) {
@@ -320,7 +365,7 @@ enum AppearanceApplier {
             let windowScene = notification.object as? UIWindowScene
             runOnMain {
                 if let windowScene {
-                    apply(currentStyle, to: windowScene)
+                    apply(effectiveStyle(for: windowScene), to: windowScene)
                 }
             }
         }
@@ -332,11 +377,12 @@ enum AppearanceApplier {
             let window = notification.object as? UIWindow
             runOnMain {
                 guard let window else { return }
+                let style = window.windowScene.map(effectiveStyle(for:)) ?? currentStyle
                 if let windowScene = window.windowScene {
-                    apply(currentStyle, to: windowScene)
+                    apply(style, to: windowScene)
                 }
-                if window.overrideUserInterfaceStyle != currentStyle {
-                    window.overrideUserInterfaceStyle = currentStyle
+                if window.overrideUserInterfaceStyle != style {
+                    window.overrideUserInterfaceStyle = style
                     window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
                 }
             }
