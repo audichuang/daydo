@@ -7,7 +7,25 @@ struct NextWidgetView: View {
     var family: WidgetFamily
     var accent: WidgetAccent
 
+    @ViewBuilder
     var body: some View {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        switch family {
+        case .accessoryRectangular:
+            accessoryRectangular(data)
+                .widgetURL(primaryURL)
+        case .accessoryInline:
+            accessoryInline(data)
+                .widgetURL(primaryURL)
+        default:
+            homeScreenBody
+        }
+#else
+        homeScreenBody
+#endif
+    }
+
+    private var homeScreenBody: some View {
         Group {
             if let data {
                 switch family {
@@ -32,6 +50,54 @@ struct NextWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(primaryURL)
     }
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    private func accessoryRectangular(_ data: WidgetNextData?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let summary = data?.accessorySummary {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(WidgetAccessoryTypography.rectangularIcon)
+                    Text(summary.timeLine)
+                        .font(WidgetAccessoryTypography.rectangularHeadline)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .widgetAccentable()
+
+                if let title = summary.title {
+                    Text(title)
+                        .font(WidgetAccessoryTypography.rectangularBody)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                } else {
+                    Text("沒有即將開始的行程")
+                        .font(WidgetAccessoryTypography.rectangularBody)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            } else {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(WidgetAccessoryTypography.rectangularIcon)
+                    Text("接下來")
+                        .font(WidgetAccessoryTypography.rectangularHeadline)
+                        .lineLimit(1)
+                }
+                .widgetAccentable()
+                Text("開啟 DayDo")
+                    .font(WidgetAccessoryTypography.rectangularBody)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func accessoryInline(_ data: WidgetNextData?) -> some View {
+        Label(data?.accessorySummary.inlineText ?? "DayDo 行程", systemImage: "calendar")
+    }
+#endif
 
     private var primaryURL: URL {
         if let id = data?.currentOrNext?.task.id {

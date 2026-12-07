@@ -90,6 +90,41 @@ public struct WidgetTodayData: Equatable, Sendable {
     public var allItems: [Item] { overdueItems + todayItems }
     public var totalCount: Int { overdueItems.count + todayItems.count }
 
+    /// Compact summary for iOS Lock Screen accessory widgets (circular, rectangular, inline).
+    public struct AccessorySummary: Equatable, Sendable {
+        public var headline: String
+        public var nextTaskTitle: String?
+        public var nextTaskTimeLabel: String
+        public var inlineText: String
+        public var remainingCount: Int
+
+        public init(
+            headline: String,
+            nextTaskTitle: String?,
+            nextTaskTimeLabel: String,
+            inlineText: String,
+            remainingCount: Int
+        ) {
+            self.headline = headline
+            self.nextTaskTitle = nextTaskTitle
+            self.nextTaskTimeLabel = nextTaskTimeLabel
+            self.inlineText = inlineText
+            self.remainingCount = remainingCount
+        }
+    }
+
+    public var accessorySummary: AccessorySummary {
+        let count = totalCount
+        let first = allItems.first
+        return AccessorySummary(
+            headline: count > 0 ? "今天剩 \(count) 項" : "今天沒有待辦",
+            nextTaskTitle: first?.task.title,
+            nextTaskTimeLabel: first?.timeLabel ?? "",
+            inlineText: "今天 \(count) 項",
+            remainingCount: count
+        )
+    }
+
     public init(today: LocalDay, overdueItems: [Item], todayItems: [Item]) {
         self.today = today
         self.overdueItems = overdueItems
@@ -281,6 +316,58 @@ public struct WidgetNextData: Equatable, Sendable {
     public var windowStartHour: Int
     public var windowEndHour: Int
     public var timelineBlocks: [TimelineBlock]
+
+    /// Compact summary for iOS Lock Screen accessory widgets (rectangular, inline).
+    public struct AccessorySummary: Equatable, Sendable {
+        public var timeLine: String
+        public var title: String?
+        public var inlineText: String
+        public var isOngoing: Bool
+
+        public init(
+            timeLine: String,
+            title: String?,
+            inlineText: String,
+            isOngoing: Bool
+        ) {
+            self.timeLine = timeLine
+            self.title = title
+            self.inlineText = inlineText
+            self.isOngoing = isOngoing
+        }
+    }
+
+    public var accessorySummary: AccessorySummary {
+        guard let item = currentOrNext else {
+            return AccessorySummary(
+                timeLine: "接下來",
+                title: nil,
+                inlineText: "無即將開始的行程",
+                isOngoing: false
+            )
+        }
+        let dayPrefix: String
+        if let startDay = item.task.schedule?.startDay, startDay != today {
+            dayPrefix = DateText.relative(startDay, today: today) + " "
+        } else {
+            dayPrefix = ""
+        }
+        let timeLine: String
+        let inlineText: String
+        if item.isOngoing {
+            timeLine = "進行中・\(dayPrefix)\(item.timeRangeText)"
+            inlineText = "進行中 \(item.task.title)"
+        } else {
+            timeLine = "\(dayPrefix)\(item.timeRangeText)"
+            inlineText = "\(dayPrefix)\(item.startTimeText) \(item.task.title)"
+        }
+        return AccessorySummary(
+            timeLine: timeLine,
+            title: item.task.title,
+            inlineText: inlineText,
+            isOngoing: item.isOngoing
+        )
+    }
 
     public static func build(
         tasks: [TodoTask],

@@ -73,6 +73,11 @@ struct DayDoApp: App {
 #endif
         _model = State(initialValue: m)
         _suspensionCoordinator = State(initialValue: coordinator)
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        WidgetControlRouter.shared.register { [weak m] link in
+            m?.handleWidgetDeepLink(link)
+        }
+#endif
         let notificationName = Self.isMacDebug
             ? DayDoStorage.macDebugWidgetDidMutateNotification
             : DayDoStorage.widgetDidMutateNotification

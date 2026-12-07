@@ -7,7 +7,28 @@ struct TodayWidgetView: View {
     var family: WidgetFamily
     var accent: WidgetAccent
 
+    @ViewBuilder
     var body: some View {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        switch family {
+        case .accessoryCircular:
+            accessoryCircular(data)
+                .widgetURL(WidgetDeepLink.today.url)
+        case .accessoryRectangular:
+            accessoryRectangular(data)
+                .widgetURL(WidgetDeepLink.today.url)
+        case .accessoryInline:
+            accessoryInline(data)
+                .widgetURL(WidgetDeepLink.today.url)
+        default:
+            homeScreenBody
+        }
+#else
+        homeScreenBody
+#endif
+    }
+
+    private var homeScreenBody: some View {
         Group {
             if let data {
                 switch family {
@@ -32,6 +53,80 @@ struct TodayWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(WidgetDeepLink.today.url)
     }
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    private func accessoryCircular(_ data: WidgetTodayData?) -> some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Text(data.map { "\($0.accessorySummary.remainingCount)" } ?? "—")
+                    .font(WidgetAccessoryTypography.circularCount)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    .widgetAccentable()
+                Text("今天")
+                    .font(WidgetAccessoryTypography.circularCaption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(4)
+        }
+    }
+
+    private func accessoryRectangular(_ data: WidgetTodayData?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let summary = data?.accessorySummary {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(WidgetAccessoryTypography.rectangularIcon)
+                    Text(summary.headline)
+                        .font(WidgetAccessoryTypography.rectangularHeadline)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .widgetAccentable()
+
+                if let nextTitle = summary.nextTaskTitle {
+                    Text(nextTitle)
+                        .font(WidgetAccessoryTypography.rectangularBody)
+                        .lineLimit(summary.nextTaskTimeLabel.isEmpty ? 2 : 1)
+                        .multilineTextAlignment(.leading)
+                    if !summary.nextTaskTimeLabel.isEmpty {
+                        Text(summary.nextTaskTimeLabel)
+                            .font(WidgetAccessoryTypography.rectangularMeta)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text("全部完成")
+                        .font(WidgetAccessoryTypography.rectangularBody)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(WidgetAccessoryTypography.rectangularIcon)
+                    Text("今天")
+                        .font(WidgetAccessoryTypography.rectangularHeadline)
+                        .lineLimit(1)
+                }
+                .widgetAccentable()
+                Text("開啟 DayDo")
+                    .font(WidgetAccessoryTypography.rectangularBody)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func accessoryInline(_ data: WidgetTodayData?) -> some View {
+        Label(data?.accessorySummary.inlineText ?? "DayDo 今天", systemImage: "checkmark.circle")
+    }
+#endif
 
     private func small(_ data: WidgetTodayData) -> some View {
         let items = Array(data.allItems.prefix(3))

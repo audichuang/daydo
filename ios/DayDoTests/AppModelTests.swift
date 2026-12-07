@@ -899,6 +899,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(coordinator.isBackgrounded)
     }
 
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    func testOpenQuickAddControlIntentOpensComposerWarmAndCold() async throws {
+        let router = WidgetControlRouter.shared
+        defer { router.resetForTesting() }
+
+        // Warm launch: handler already registered and model ready + signed in.
+        router.resetForTesting()
+        let (warmModel, _) = try await makeModel()
+        await warmModel.launch()
+        router.register { [weak warmModel] link in
+            warmModel?.handleWidgetDeepLink(link)
+        }
+        XCTAssertNil(warmModel.composing)
+        _ = try await OpenQuickAddIntent().perform()
+        XCTAssertEqual(warmModel.composing?.day, warmModel.today)
+
+        // Cold launch: intent performs before DayDoApp registers handler or model.launch() completes.
+        router.resetForTesting()
+        _ = try await OpenQuickAddIntent().perform()
+        let coldStore = try DeviceStore.inMemory()
+        try await coldStore.bootstrap()
+        let coldModel = AppModel(store: coldStore, tokenStore: InMemorySyncTokenStore(), syncEnabled: false)
+        router.register { [weak coldModel] link in
+            coldModel?.handleWidgetDeepLink(link)
+        }
+        XCTAssertEqual(coldModel.pendingWidgetDeepLink, .compose)
+        XCTAssertNil(coldModel.composing)
+        await coldModel.launch()
+        XCTAssertNil(coldModel.pendingWidgetDeepLink)
+        XCTAssertEqual(coldModel.composing?.day, coldModel.today)
+    }
+#endif
+
     func testScenePhaseChangeBackgroundTaskAndExpirationLifecycle() async throws {
         let (model, _) = try await makeModel()
         var events: [String] = []

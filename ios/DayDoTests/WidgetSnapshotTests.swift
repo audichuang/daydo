@@ -420,6 +420,86 @@ final class WidgetSnapshotTests: XCTestCase {
                 }
             }
         }
+
+        // Quick Capture widget (uses accent-tinted QuickCaptureBackground on iPhone, iPad mini, and alternate accents).
+        let captureSpecs: [(String, CGSize, WidgetAccent)] = [
+            ("quick-capture-small", CGSize(width: 162, height: 162), accent),
+            ("quick-capture-small-ipadmini", CGSize(width: 117, height: 117), accent),
+            ("quick-capture-small-blue", CGSize(width: 162, height: 162), WidgetAccent(hex: "#4772FA")),
+            ("quick-capture-small-purple", CGSize(width: 162, height: 162), WidgetAccent(hex: "#8B6CE8")),
+        ]
+        for (name, size, captureAccent) in captureSpecs {
+            for (schemeName, scheme) in [("dark", ColorScheme.dark), ("light", ColorScheme.light)] {
+                let framed = QuickCaptureWidgetView(accent: captureAccent)
+                    .frame(width: size.width, height: size.height)
+                    .background(QuickCaptureBackground(accent: captureAccent))
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(WidgetPalette.border, lineWidth: 1)
+                    )
+                    .environment(\.colorScheme, scheme)
+
+                let renderer = ImageRenderer(content: framed)
+                renderer.scale = 2.0
+                let image = renderer.uiImage
+                XCTAssertNotNil(image, "Expected rendered \(schemeName) image for \(name)")
+                if let image, let outDir {
+                    let data = try XCTUnwrap(image.pngData())
+                    let prefix = schemeName == "dark" ? "" : "\(schemeName)-"
+                    let fileURL = URL(fileURLWithPath: outDir).appendingPathComponent("\(prefix)\(name).png")
+                    try data.write(to: fileURL)
+                }
+            }
+        }
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        // Lock Screen accessory widget layouts rendered over a dark wallpaper-like backdrop.
+        let emptyTodayData = WidgetTodayData(today: today, overdueItems: [], todayItems: [])
+        let ongoingNow = LocalDay(year: 2026, month: 11, day: 15).date(minute: 18 * 60 + 10, in: taipei)
+        let ongoingNextData = WidgetNextData.build(
+            tasks: [
+                denseTask("on-1", "準備週一產品會議簡報", "w", today, 18 * 60, 18 * 60 + 30),
+            ],
+            projectsById: denseProjects,
+            now: ongoingNow,
+            timeZone: taipei
+        )
+        let emptyNextData = WidgetNextData.build(tasks: [], projectsById: [:], now: now, timeZone: taipei)
+
+        let accessorySpecs: [(String, CGSize, Bool, AnyView)] = [
+            ("today-accessory-circular", CGSize(width: 56, height: 56), true, AnyView(TodayWidgetView(data: todayData, family: .accessoryCircular, accent: accent))),
+            ("today-accessory-circular-empty", CGSize(width: 56, height: 56), true, AnyView(TodayWidgetView(data: emptyTodayData, family: .accessoryCircular, accent: accent))),
+            ("today-accessory-rectangular", CGSize(width: 172, height: 76), false, AnyView(TodayWidgetView(data: todayData, family: .accessoryRectangular, accent: accent))),
+            ("today-accessory-rectangular-empty", CGSize(width: 172, height: 76), false, AnyView(TodayWidgetView(data: emptyTodayData, family: .accessoryRectangular, accent: accent))),
+            ("today-accessory-inline", CGSize(width: 240, height: 28), false, AnyView(TodayWidgetView(data: todayData, family: .accessoryInline, accent: accent))),
+            ("next-accessory-rectangular", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: nextData, family: .accessoryRectangular, accent: accent))),
+            ("next-accessory-rectangular-ongoing", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: ongoingNextData, family: .accessoryRectangular, accent: accent))),
+            ("next-accessory-rectangular-empty", CGSize(width: 172, height: 76), false, AnyView(NextWidgetView(data: emptyNextData, family: .accessoryRectangular, accent: accent))),
+            ("next-accessory-inline", CGSize(width: 240, height: 28), false, AnyView(NextWidgetView(data: nextData, family: .accessoryInline, accent: accent))),
+            ("next-accessory-inline-empty", CGSize(width: 240, height: 28), false, AnyView(NextWidgetView(data: emptyNextData, family: .accessoryInline, accent: accent))),
+        ]
+
+        let lockBackdrop = Color(red: 0.11, green: 0.13, blue: 0.17)
+        for (name, size, isCircular, content) in accessorySpecs {
+            let framed = content
+                .padding(isCircular ? 0 : 8)
+                .frame(width: size.width + (isCircular ? 16 : 16), height: size.height + (isCircular ? 16 : 16))
+                .background(lockBackdrop)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .environment(\.colorScheme, .dark)
+
+            let renderer = ImageRenderer(content: framed)
+            renderer.scale = 2.0
+            let image = renderer.uiImage
+            XCTAssertNotNil(image, "Expected rendered lock-screen image for \(name)")
+            if let image, let outDir {
+                let data = try XCTUnwrap(image.pngData())
+                let fileURL = URL(fileURLWithPath: outDir).appendingPathComponent("\(name).png")
+                try data.write(to: fileURL)
+            }
+        }
+#endif
     }
 
     func testWidgetPaletteDarkTokensMatchOriginalHexAndLightDiffers() throws {

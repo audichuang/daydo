@@ -74,17 +74,35 @@ private struct TodayEntryView: View {
     var entry: TodayEntry
 
     var body: some View {
-        TodayWidgetView(data: entry.data, family: family, accent: entry.accent)
-            .widgetAppearance(entry.appearance)
-            .containerBackground(for: .widget) {
+        let view = TodayWidgetView(data: entry.data, family: family, accent: entry.accent)
+        Group {
+            if family.isAccessory {
+                view
+            } else {
+                view.widgetAppearance(entry.appearance)
+            }
+        }
+        .containerBackground(for: .widget) {
+            if family.isAccessory {
+                Color.clear
+            } else {
                 WidgetPalette.background
                     .widgetAppearance(entry.appearance)
             }
+        }
     }
 }
 
 struct DayDoTodayWidget: Widget {
     let kind = "DayDoTodayWidget"
+
+    private static var families: [WidgetFamily] {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        [.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline]
+#else
+        [.systemSmall, .systemMedium, .systemLarge]
+#endif
+    }
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: TodayProvider()) { entry in
@@ -92,7 +110,7 @@ struct DayDoTodayWidget: Widget {
         }
         .configurationDisplayName("今日任務")
         .description("今天要做什麼。逾期永遠排最前面。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies(Self.families)
         .contentMarginsDisabled()
     }
 }
@@ -248,17 +266,35 @@ private struct NextEntryView: View {
     var entry: NextEntry
 
     var body: some View {
-        NextWidgetView(data: entry.data, family: family, accent: entry.accent)
-            .widgetAppearance(entry.appearance)
-            .containerBackground(for: .widget) {
+        let view = NextWidgetView(data: entry.data, family: family, accent: entry.accent)
+        Group {
+            if family.isAccessory {
+                view
+            } else {
+                view.widgetAppearance(entry.appearance)
+            }
+        }
+        .containerBackground(for: .widget) {
+            if family.isAccessory {
+                Color.clear
+            } else {
                 WidgetPalette.background
                     .widgetAppearance(entry.appearance)
             }
+        }
     }
 }
 
 struct DayDoNextWidget: Widget {
     let kind = "DayDoNextWidget"
+
+    private static var families: [WidgetFamily] {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline]
+#else
+        [.systemSmall, .systemMedium, .systemLarge]
+#endif
+    }
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: NextProvider()) { entry in
@@ -266,7 +302,7 @@ struct DayDoNextWidget: Widget {
         }
         .configurationDisplayName("下一個行程")
         .description("接下來要去哪裡。只看有時間的項目。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies(Self.families)
         .contentMarginsDisabled()
     }
 }
@@ -436,6 +472,86 @@ struct DayDoMonthAgendaWidget: Widget {
     }
 }
 
+// MARK: - 快速記錄
+
+struct QuickCaptureEntry: TimelineEntry {
+    let date: Date
+    let accent: WidgetAccent
+    let appearance: AppAppearance
+}
+
+struct QuickCaptureProvider: TimelineProvider {
+    func placeholder(in context: Context) -> QuickCaptureEntry {
+        QuickCaptureEntry(
+            date: Date(),
+            accent: WidgetAccent.fromSharedDefaults(),
+            appearance: WidgetAppearance.fromSharedDefaults()
+        )
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (QuickCaptureEntry) -> Void) {
+        completion(QuickCaptureEntry(
+            date: Date(),
+            accent: WidgetAccent.fromSharedDefaults(),
+            appearance: WidgetAppearance.fromSharedDefaults()
+        ))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<QuickCaptureEntry>) -> Void) {
+        let entry = QuickCaptureEntry(
+            date: Date(),
+            accent: WidgetAccent.fromSharedDefaults(),
+            appearance: WidgetAppearance.fromSharedDefaults()
+        )
+        completion(Timeline(entries: [entry], policy: .never))
+    }
+}
+
+private struct QuickCaptureEntryView: View {
+    var entry: QuickCaptureEntry
+
+    var body: some View {
+        QuickCaptureWidgetView(accent: entry.accent)
+            .widgetAppearance(entry.appearance)
+            .containerBackground(for: .widget) {
+                QuickCaptureBackground(accent: entry.accent)
+                    .widgetAppearance(entry.appearance)
+            }
+    }
+}
+
+struct DayDoQuickCaptureWidget: Widget {
+    let kind = "DayDoQuickCaptureWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: QuickCaptureProvider()) { entry in
+            QuickCaptureEntryView(entry: entry)
+        }
+        .configurationDisplayName("快速記錄")
+        .description("點一下立刻記下想法或計畫。")
+        .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
+    }
+}
+
+// MARK: - 控制中心
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+struct DayDoQuickAddControlWidget: ControlWidget {
+    let kind = "DayDoQuickAddControlWidget"
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: kind) {
+            ControlWidgetButton(action: OpenQuickAddIntent()) {
+                Label("新增任務", systemImage: "plus")
+            }
+        }
+        .displayName("新增任務")
+        .description("快速開啟 DayDo 新增一筆任務。")
+    }
+}
+#endif
+
 // MARK: - Bundle
 
 @main
@@ -447,5 +563,9 @@ struct DayDoWidgetsBundle: WidgetBundle {
         DayDoCalendarWidget()
         DayDoMonthAgendaWidget()
         DayDoWeekWidget()
+        DayDoQuickCaptureWidget()
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        DayDoQuickAddControlWidget()
+#endif
     }
 }

@@ -83,6 +83,7 @@ targets:
     platform: iOS
     sources:
       - path: DayDoWidgets
+      - path: DayDo/App/QuickAddControlIntent.swift
     dependencies:
       - package: DayDoCore
     entitlements:

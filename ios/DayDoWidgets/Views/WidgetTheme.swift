@@ -261,22 +261,74 @@ struct WidgetUnavailableView: View {
     }
 }
 
+/// Named typography tokens for iOS Lock Screen accessory widgets.
+enum WidgetAccessoryTypography {
+    static let circularCount: Font = .system(size: 22, weight: .bold, design: .rounded)
+    static let circularCaption: Font = .system(size: 10, weight: .semibold)
+    static let rectangularIcon: Font = .caption2.weight(.semibold)
+    static let rectangularHeadline: Font = .caption.weight(.bold)
+    static let rectangularBody: Font = .subheadline.weight(.semibold)
+    static let rectangularMeta: Font = .caption2
+}
+
+/// Subtle accent-tinted surface used by the Quick Capture widget container background.
+struct QuickCaptureBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var accent: WidgetAccent
+
+    var body: some View {
+        let topOpacity = colorScheme == .dark ? 0.24 : 0.14
+        let bottomOpacity = colorScheme == .dark ? 0.05 : 0.03
+        ZStack {
+            WidgetPalette.background
+            LinearGradient(
+                colors: [
+                    accent.color.opacity(topOpacity),
+                    accent.color.opacity(bottomOpacity),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+}
+
+extension WidgetFamily {
+    var isAccessory: Bool {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        switch self {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            return true
+        default:
+            return false
+        }
+#else
+        return false
+#endif
+    }
+}
+
 extension View {
     func widgetAppearance(_ appearance: AppAppearance) -> some View {
         modifier(WidgetAppearanceModifier(appearance: appearance))
     }
 
+    @ViewBuilder
     func widgetPadding(for family: WidgetFamily) -> some View {
-        let insets: EdgeInsets = switch family {
-        case .systemSmall:
-            EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
-        case .systemMedium:
-            EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
-        case .systemLarge:
-            EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14)
-        default:
-            EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+        if family.isAccessory {
+            self
+        } else {
+            let insets: EdgeInsets = switch family {
+            case .systemSmall:
+                EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+            case .systemMedium:
+                EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+            case .systemLarge:
+                EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14)
+            default:
+                EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+            }
+            self.padding(insets)
         }
-        return self.padding(insets)
     }
 }

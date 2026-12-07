@@ -548,5 +548,98 @@ extension FileBackedDatabaseTests {
         #expect(timeline[1].data.groups.first(where: { $0.projectName == "工作" })?.items.map(\.task.title) == ["工作任務", "明天工作"])
         #expect(timeline[1].data.groups.first(where: { $0.projectName == "工作" })?.items.first?.isOverdue == true)
     }
+
+    @Test func todayAccessorySummaryCoversOverdueTodayAndEmpty() {
+        let today = day("2026-11-15")
+        let overdue = WidgetTodayData.Item(
+            task: makeTask("o1", title: "繳納水電帳單", schedule: .allDay(day("2026-11-14"))),
+            isOverdue: true,
+            timeLabel: "逾期"
+        )
+        let timed = WidgetTodayData.Item(
+            task: makeTask("t1", title: "產品會議簡報", schedule: .timed(today, start: 18 * 60, end: 18 * 60 + 30, timeZone: "Asia/Taipei")),
+            isOverdue: false,
+            timeLabel: "18:00"
+        )
+
+        // Overdue appears first in accessory summary.
+        let withOverdue = WidgetTodayData(today: today, overdueItems: [overdue], todayItems: [timed]).accessorySummary
+        #expect(withOverdue.headline == "今天剩 2 項")
+        #expect(withOverdue.nextTaskTitle == "繳納水電帳單")
+        #expect(withOverdue.nextTaskTimeLabel == "逾期")
+        #expect(withOverdue.inlineText == "今天 2 項")
+        #expect(withOverdue.remainingCount == 2)
+
+        // Today-only summary picks the first today item and its time label.
+        let todayOnly = WidgetTodayData(today: today, overdueItems: [], todayItems: [timed]).accessorySummary
+        #expect(todayOnly.headline == "今天剩 1 項")
+        #expect(todayOnly.nextTaskTitle == "產品會議簡報")
+        #expect(todayOnly.nextTaskTimeLabel == "18:00")
+        #expect(todayOnly.inlineText == "今天 1 項")
+        #expect(todayOnly.remainingCount == 1)
+
+        // Empty today state.
+        let empty = WidgetTodayData(today: today, overdueItems: [], todayItems: []).accessorySummary
+        #expect(empty.headline == "今天沒有待辦")
+        #expect(empty.nextTaskTitle == nil)
+        #expect(empty.nextTaskTimeLabel == "")
+        #expect(empty.inlineText == "今天 0 項")
+        #expect(empty.remainingCount == 0)
+    }
+
+    @Test func nextAccessorySummaryCoversUpcomingOngoingTomorrowAndEmpty() {
+        let today = day("2026-11-15")
+        let projects = ["work": makeProject("work", name: "工作", color: "#4AA8E8")]
+        let brief = makeTask("brief", title: "產品會議簡報", projectId: "work", schedule: .timed(today, start: 18 * 60, end: 18 * 60 + 30, timeZone: "Asia/Taipei"))
+        let tomorrowStandup = makeTask("tmr", title: "週一站會", projectId: "work", schedule: .timed(today.adding(days: 1), start: 10 * 60, end: 10 * 60 + 30, timeZone: "Asia/Taipei"))
+
+        // Upcoming today.
+        let upcoming = WidgetNextData.build(
+            tasks: [brief, tomorrowStandup],
+            projectsById: projects,
+            now: today.date(minute: 17 * 60 + 30, in: taipei),
+            timeZone: taipei
+        ).accessorySummary
+        #expect(upcoming.timeLine == "18:00 – 18:30")
+        #expect(upcoming.title == "產品會議簡報")
+        #expect(upcoming.inlineText == "18:00 產品會議簡報")
+        #expect(upcoming.isOngoing == false)
+
+        // Ongoing right now.
+        let ongoing = WidgetNextData.build(
+            tasks: [brief, tomorrowStandup],
+            projectsById: projects,
+            now: today.date(minute: 18 * 60 + 10, in: taipei),
+            timeZone: taipei
+        ).accessorySummary
+        #expect(ongoing.timeLine == "進行中・18:00 – 18:30")
+        #expect(ongoing.title == "產品會議簡報")
+        #expect(ongoing.inlineText == "進行中 產品會議簡報")
+        #expect(ongoing.isOngoing == true)
+
+        // Tomorrow's event includes relative day prefix.
+        let tomorrow = WidgetNextData.build(
+            tasks: [tomorrowStandup],
+            projectsById: projects,
+            now: today.date(minute: 19 * 60, in: taipei),
+            timeZone: taipei
+        ).accessorySummary
+        #expect(tomorrow.timeLine == "明天 10:00 – 10:30")
+        #expect(tomorrow.title == "週一站會")
+        #expect(tomorrow.inlineText == "明天 10:00 週一站會")
+        #expect(tomorrow.isOngoing == false)
+
+        // Empty state.
+        let empty = WidgetNextData.build(
+            tasks: [],
+            projectsById: projects,
+            now: today.date(minute: 19 * 60, in: taipei),
+            timeZone: taipei
+        ).accessorySummary
+        #expect(empty.timeLine == "接下來")
+        #expect(empty.title == nil)
+        #expect(empty.inlineText == "無即將開始的行程")
+        #expect(empty.isOngoing == false)
+    }
 }
 }
