@@ -9,8 +9,7 @@ import DayDoCore
 @main
 struct DayDoApp: App {
     @State private var model: AppModel
-    @State private var suspensionCoordinator = DatabaseSuspensionCoordinator()
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var lifecycleCoordinator: AppLifecycleCoordinator
     private let appDefaults: UserDefaults
 
     init() {
@@ -34,7 +33,11 @@ struct DayDoApp: App {
             sharedDefaults: sharedDefaults
         )
 #endif
+        let suspension = DatabaseSuspensionCoordinator()
+        let lifecycle = AppLifecycleCoordinator(model: m, suspensionCoordinator: suspension)
+        lifecycle.start()
         _model = State(initialValue: m)
+        _lifecycleCoordinator = State(initialValue: lifecycle)
         MacWindowCoordinator.shared.installObserversIfNeeded()
         m.onRevealMainWindow = {
             MacWindowCoordinator.shared.bringMainWindowToFront()
@@ -130,18 +133,7 @@ struct DayDoApp: App {
                         model.handleWidgetDeepLink(link)
                     }
                 }
-                // Database suspension & foreground refresh/sync.
-                .onChange(of: scenePhase) { oldPhase, phase in
-                    Self.handleScenePhaseChange(
-                        from: oldPhase,
-                        to: phase,
-                        model: model,
-                        coordinator: suspensionCoordinator
-                    )
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                    if model.ready && model.isSignedIn { Task { await model.reloadData() } }
-                }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -217,6 +209,7 @@ struct DayDoApp: App {
                 .task {
                     await model.launch()
                 }
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
         .defaultSize(
             width: StickyNoteMetrics.defaultSize.width,

@@ -37,8 +37,10 @@ struct WindowAppearanceBridge: UIViewRepresentable {
             if let scene = window?.windowScene {
                 if registeredScene !== scene {
                     detachScene()
+                    guard MacWindowCoordinator.shared.registerMainScene(scene) else {
+                        return
+                    }
                     registeredScene = scene
-                    MacWindowCoordinator.shared.registerMainScene(scene)
                 }
                 if Platform.isMac, !MacWindowCoordinator.shared.isStickyNoteScene(scene) {
                     Platform.hideMacWindowTitle(in: scene)

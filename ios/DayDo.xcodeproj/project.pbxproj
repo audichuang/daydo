@@ -15,6 +15,7 @@
 		0CF57854367538CB7E9D633C /* DataSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A90D02BCBCF71D04D4C5C8 /* DataSettingsView.swift */; };
 		0D9ADC077D5DA3C1736876FC /* DayDoPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3169730DAA2FAB58744EC60A /* DayDoPerfTests.swift */; };
 		0E897BC85DA0ED546D97EB62 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3AC93921B8246DF3D1A2F32B /* Assets.xcassets */; };
+		1490D6316DEE3F515A0AF67C /* AppLifecycleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */; };
 		16104A169093F72131F10770 /* MonthAgendaWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547B607BAF9308107711D110 /* MonthAgendaWidgetView.swift */; };
 		16A81357976B1446AD579D34 /* PadIconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = D091DE10DF7F8BA5E190F203 /* PadIconRail.swift */; };
 		1A60C16B480E63A7338BC019 /* DrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92BBD38C666C741FC6CE6D2 /* DrawerView.swift */; };
@@ -173,6 +174,7 @@
 		547B607BAF9308107711D110 /* MonthAgendaWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthAgendaWidgetView.swift; sourceTree = "<group>"; };
 		550EFD129C4C0E515133339B /* TestClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestClock.swift; sourceTree = "<group>"; };
 		594680A49FAEE5598CF0B3E6 /* KanbanDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanDropTests.swift; sourceTree = "<group>"; };
+		59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLifecycleCoordinator.swift; sourceTree = "<group>"; };
 		6133FAA132BD71F91058784C /* MacIconRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIconRail.swift; sourceTree = "<group>"; };
 		615E31EA2D033F846C07B08E /* DayDoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoApp.swift; sourceTree = "<group>"; };
 		6797E97CCA68C6FB31E5196E /* DebugAvatar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatar.png; sourceTree = "<group>"; };
@@ -239,7 +241,7 @@
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
 		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_F482E7BC-8B4A-4826-83FC-578B9D843092" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_43B15F44-8A82-4880-8680-553F3CD42F49" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -274,6 +276,7 @@
 		1423A950B283C97E410EF450 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */,
 				6984AFAE49745EDDDFF3BDB4 /* AppModel.swift */,
 				79993C7D027C693E1C9C59F6 /* AuthHelpers.swift */,
 				44682041F8BDAD03BA5CD1FC /* DatabaseSuspensionCoordinator.swift */,
@@ -540,10 +543,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_A647C8E7-410C-4E1D-850F-B0A06CFBA9F0" /* ios */ = {
+		"TEMP_8D1896CF-A522-4D50-93EF-00C29419D03C" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_F482E7BC-8B4A-4826-83FC-578B9D843092" /* Config.xcconfig */,
+				"TEMP_43B15F44-8A82-4880-8680-553F3CD42F49" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -747,6 +750,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1490D6316DEE3F515A0AF67C /* AppLifecycleCoordinator.swift in Sources */,
 				BA526A6B810BD3379EC9BA14 /* AppModel.swift in Sources */,
 				BABF96BD75248ED5E02BEC1C /* AppearanceSettingsView.swift in Sources */,
 				BA30B4265F989181DEED86B9 /* ArchivedProjectsView.swift in Sources */,
@@ -892,7 +896,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_F482E7BC-8B4A-4826-83FC-578B9D843092" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_43B15F44-8A82-4880-8680-553F3CD42F49" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -901,8 +905,9 @@
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayDo/Info.plist;
-				"INFOPLIST_FILE[sdk=macosx*]" = "DayDo/Info-mac.plist";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]" = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1010,7 +1015,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_F482E7BC-8B4A-4826-83FC-578B9D843092" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_43B15F44-8A82-4880-8680-553F3CD42F49" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -1019,8 +1024,9 @@
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayDo/Info.plist;
-				"INFOPLIST_FILE[sdk=macosx*]" = "DayDo/Info-mac.plist";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]" = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

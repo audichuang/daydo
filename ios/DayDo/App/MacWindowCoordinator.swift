@@ -19,19 +19,32 @@ struct StickyNoteWindowRouter: Equatable {
         case ignore
     }
 
-    private(set) var mainSceneIDs: [String] = []
+    enum MainSceneRegistrationResult: Equatable {
+        case accepted
+        case duplicate(existingPrimaryID: String)
+    }
+
+    private(set) var primaryMainSceneID: String?
     private(set) var isOpeningMainWindow = false
     private(set) var secondarySceneIDs: Set<String> = []
     private(set) var stickyNoteSceneByTaskID: [String: String] = [:]
     private(set) var stickyNoteTaskBySceneID: [String: String] = [:]
 
-    mutating func registerMainScene(_ sessionID: String) {
-        guard !sessionID.isEmpty else { return }
-        isOpeningMainWindow = false
-        if !mainSceneIDs.contains(sessionID) {
-            mainSceneIDs.append(sessionID)
+    @discardableResult
+    mutating func registerMainScene(
+        _ sessionID: String,
+        connectedSessionIDs: Set<String>? = nil
+    ) -> MainSceneRegistrationResult {
+        guard !sessionID.isEmpty else { return .accepted }
+        if let existing = primaryMainSceneID,
+           existing != sessionID,
+           connectedSessionIDs == nil || connectedSessionIDs!.contains(existing) {
+            return .duplicate(existingPrimaryID: existing)
         }
+        primaryMainSceneID = sessionID
+        isOpeningMainWindow = false
         unregisterStickyNote(sessionID: sessionID)
+        return .accepted
     }
 
     mutating func markMainWindowOpening(_ opening: Bool) {
@@ -39,13 +52,15 @@ struct StickyNoteWindowRouter: Equatable {
     }
 
     mutating func unregisterMainScene(_ sessionID: String) {
-        mainSceneIDs.removeAll { $0 == sessionID }
+        if primaryMainSceneID == sessionID {
+            primaryMainSceneID = nil
+        }
     }
 
     mutating func registerStickyNote(taskId: String?, sessionID: String) {
         guard !sessionID.isEmpty else { return }
         secondarySceneIDs.insert(sessionID)
-        mainSceneIDs.removeAll { $0 == sessionID }
+        unregisterMainScene(sessionID)
         if let previousTask = stickyNoteTaskBySceneID[sessionID], previousTask != taskId {
             if stickyNoteSceneByTaskID[previousTask] == sessionID {
                 stickyNoteSceneByTaskID.removeValue(forKey: previousTask)
@@ -95,7 +110,8 @@ struct StickyNoteWindowRouter: Equatable {
         connectedSessionIDs: Set<String>? = nil
     ) -> WindowAction {
         guard isMac else { return .ignore }
-        if let existing = mainSceneIDs.first(where: { connectedSessionIDs == nil || connectedSessionIDs!.contains($0) }) {
+        if let existing = primaryMainSceneID,
+           connectedSessionIDs == nil || connectedSessionIDs!.contains(existing) {
             return .activateScene(sessionID: existing)
         }
         if isOpeningMainWindow {
@@ -145,9 +161,26 @@ final class MacWindowCoordinator {
         openWindowAction = action
     }
 
-    func registerMainScene(_ scene: UIWindowScene) {
+    @discardableResult
+    func registerMainScene(_ scene: UIWindowScene) -> Bool {
         installObserversIfNeeded()
-        router.registerMainScene(scene.session.persistentIdentifier)
+        let connected = connectedWindowScenesBySessionID()
+        let result = router.registerMainScene(
+            scene.session.persistentIdentifier,
+            connectedSessionIDs: Set(connected.keys)
+        )
+        switch result {
+        case .accepted:
+            return true
+        case .duplicate(let existingPrimaryID):
+            if let existingScene = connected[existingPrimaryID] {
+                activate(existingScene)
+            }
+            if Platform.isMac {
+                closeScene(scene)
+            }
+            return false
+        }
     }
 
     func unregisterMainScene(_ scene: UIWindowScene) {

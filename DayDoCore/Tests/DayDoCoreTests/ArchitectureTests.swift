@@ -3628,8 +3628,9 @@ private let guards: [Guard] = [
         #expect(!editCheck(sharedCall + "\nlet move = PendingBlockMove(scheduleOverride: override)", "move"))
     }
 
-    /// Mac sticky notes must never mount a second text editor for the same task (single-editor rule)
-    /// and must share the app's single AppModel / DeviceStore.
+    /// Mac sticky notes must never mount a second text editor for the same task (single-editor rule),
+    /// must share the app's single AppModel / DeviceStore and checklist toggle flow, and must meet
+    /// sticky-note contrast/date-role rules.
     @Test func macStickyNoteIsReadOnlyAndSharesSingleAppModel() throws {
         let code = try codeLines("ios/DayDo/Screens/Tasks/MacStickyNoteView.swift")
         let check: (String) -> Bool = { src in
@@ -3637,64 +3638,76 @@ private let guards: [Guard] = [
                 && src.contains("model.openTaskFromStickyNote(")
                 && src.contains("model.toggleComplete(")
                 && src.contains("model.toggleChecklistItem(")
+                && src.contains("FlatTaskRowColors.dateRole(")
+                && !src.contains("Palette.done")
                 && !src.contains("updateTask(")
                 && !src.contains("TextField(")
                 && !src.contains("TextEditor(")
                 && !src.contains("DeviceStore")
                 && !src.contains("DayDoStorage")
         }
-        #expect(check(code), "MacStickyNoteView must stay read-only for title/description and share AppModel")
+        #expect(check(code), "MacStickyNoteView must stay read-only, use FlatTaskRowColors.dateRole, avoid low-contrast Palette.done, and share AppModel")
         #expect(!check(code + "\nmodel.updateTask(id) { $0.title = \"x\" }"))
         #expect(!check(code + "\nTextField(\"標題\", text: $title)"))
         #expect(!check(code + "\nTextEditor(text: $content)"))
         #expect(!check(code + "\nlet store = try DeviceStore.inMemory()"))
+        #expect(!check(code + "\n.foregroundStyle(Palette.done)"))
+        #expect(!check(code.replacingOccurrences(of: "FlatTaskRowColors.dateRole(", with: "TaskGrouping.isOverdue(")))
+
+        // All checklist toggles (main detail + sticky note) must share AppModel.toggleChecklistItem.
+        let screenFiles = swiftFiles(in: ["ios/DayDo/Screens"])
+        var directChecklistMutators: [String] = []
+        for rel in screenFiles where try codeLines(rel).contains(".updateChecklistItem(") {
+            directChecklistMutators.append(rel)
+        }
+        #expect(directChecklistMutators.isEmpty, "Screens must toggle checklist items via AppModel.toggleChecklistItem, not directly: \(directChecklistMutators)")
     }
 
-    /// Multi-window Info.plist configuration and the sticky-note WindowGroup stay Mac Catalyst-only
-    /// so iPad never gains multi-scene support and deep links / external events never enter sticky notes.
+    /// Multi-window Info.plist configuration comes from a single Info.plist plus a Mac Catalyst-only
+    /// SDK build setting, so iPad never gains multi-scene support; external events prefer the single
+    /// main window, and app lifecycle observers live at the App level rather than inside RootView.
     @Test func multiSceneSupportIsMacOnlyAndIsolated() throws {
         let yml = try String(contentsOf: repoRoot.appendingPathComponent("ios/project.yml"), encoding: .utf8)
         let iosPlistData = try Data(contentsOf: repoRoot.appendingPathComponent("ios/DayDo/Info.plist"))
-        let macPlistData = try Data(contentsOf: repoRoot.appendingPathComponent("ios/DayDo/Info-mac.plist"))
         let iosPlist = try #require(
             PropertyListSerialization.propertyList(from: iosPlistData, format: nil) as? [String: Any]
         )
-        let macPlist = try #require(
-            PropertyListSerialization.propertyList(from: macPlistData, format: nil) as? [String: Any]
+
+        #expect(
+            !FileManager.default.fileExists(atPath: repoRoot.appendingPathComponent("ios/DayDo/Info-mac.plist").path),
+            "Info-mac.plist must stay deleted so ios/DayDo/Info.plist remains the single source of truth"
         )
-
         #expect(!yml.contains("UIApplicationSupportsMultipleScenes"), "ios/project.yml shared info must not enable multiple scenes")
-        #expect(!yml.contains("UIApplicationSceneManifest"), "ios/project.yml shared info must not define a scene manifest")
-        #expect(yml.contains("INFOPLIST_FILE[sdk=macosx*]: DayDo/Info-mac.plist"), "Mac Catalyst must bind INFOPLIST_FILE[sdk=macosx*] to DayDo/Info-mac.plist")
-        #expect(yml.contains("- Info-mac.plist"), "Info-mac.plist must be excluded from bundle resources")
-
+        #expect(!yml.contains("UIApplicationSceneManifest:"), "ios/project.yml shared info must not define a scene manifest")
+        #expect(!yml.contains("INFOPLIST_KEY_UIApplicationSceneManifest_Generation:"), "UIApplicationSceneManifest generation must be scoped to [sdk=macosx*]")
+        #expect(yml.contains("GENERATE_INFOPLIST_FILE: YES"), "DayDo target must enable GENERATE_INFOPLIST_FILE to merge Mac-only INFOPLIST_KEY_* settings")
+        #expect(
+            yml.contains("INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=macosx*]: YES"),
+            "Mac Catalyst must enable UIApplicationSceneManifest generation via [sdk=macosx*]"
+        )
         #expect(iosPlist["UIApplicationSceneManifest"] == nil, "iOS/iPadOS Info.plist must not declare UIApplicationSceneManifest")
-        let manifest = try #require(macPlist["UIApplicationSceneManifest"] as? [String: Any])
-        #expect(manifest["UIApplicationSupportsMultipleScenes"] as? Bool == true, "Info-mac.plist must enable UIApplicationSupportsMultipleScenes")
-
-        // Every shared key in Info.plist must stay identical in Info-mac.plist so they cannot drift.
-        for (key, iosValue) in iosPlist {
-            let macValue = try #require(macPlist[key], "Info-mac.plist is missing key \(key) from Info.plist")
-            #expect(
-                (iosValue as? NSObject) == (macValue as? NSObject),
-                "Info-mac.plist drifted from Info.plist on key \(key)"
-            )
-        }
-        #expect(Set(macPlist.keys) == Set(iosPlist.keys).union(["UIApplicationSceneManifest"]))
 
         let appCode = try codeLines("ios/DayDo/App/DayDoApp.swift")
         let appCheck: (String) -> Bool = { src in
             guard let macBlockRange = src.range(of: "#if targetEnvironment(macCatalyst)") else { return false }
             let macBlock = String(src[macBlockRange.lowerBound...])
-            return src.contains("WindowGroup(id: DayDoWindowID.main)")
+            return src.contains("AppLifecycleCoordinator(")
+                && !src.contains(".onChange(of: scenePhase)")
+                && !src.contains("significantTimeChangeNotification")
+                && src.contains("WindowGroup(id: DayDoWindowID.main)")
+                && src.contains(".handlesExternalEvents(preferring: [\"*\"], allowing: [\"*\"])")
                 && !src.contains(".handlesExternalEvents(matching: [\"*\"])")
                 && macBlock.contains("WindowGroup(id: DayDoWindowID.stickyNote, for: String.self)")
                 && macBlock.contains(".handlesExternalEvents(matching: [])")
+                && macBlock.contains(".handlesExternalEvents(preferring: [], allowing: [])")
                 && !macBlock.contains(".onOpenURL")
         }
-        #expect(appCheck(appCode), "Sticky-note WindowGroup must be Mac Catalyst-only, reject external events, and have no onOpenURL")
+        #expect(appCheck(appCode), "DayDoApp must keep lifecycle at App level, prefer existing main window for external events, and isolate sticky-note scenes")
         #expect(!appCheck(appCode.replacingOccurrences(of: "#if targetEnvironment(macCatalyst)", with: "")))
+        #expect(!appCheck(appCode.replacingOccurrences(of: ".handlesExternalEvents(preferring: [\"*\"], allowing: [\"*\"])", with: "")))
         #expect(!appCheck(appCode.replacingOccurrences(of: ".handlesExternalEvents(matching: [])", with: "")))
+        #expect(!appCheck(appCode.replacingOccurrences(of: "AppLifecycleCoordinator(", with: "OldCoordinator(")))
+        #expect(!appCheck(appCode + "\n.onChange(of: scenePhase) { _, _ in }"))
         #expect(!appCheck(appCode.replacingOccurrences(of: "MacStickyNoteView(taskId: taskId)", with: "MacStickyNoteView(taskId: taskId).onOpenURL { _ in }")))
 
         let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")

@@ -77,6 +77,9 @@ final class AppModel {
     private var identitiesGeneration: UInt64 = 0
     private(set) var isConfirmingSignOut = false
     private var isSigningOut = false
+    /// Blocks new local mutations while sign-out confirmation or sign-out is active so
+    /// unsynced change counts stay accurate and writes cannot race database wipe.
+    var isSignOutLocked: Bool { isConfirmingSignOut || isSigningOut }
     private(set) var duplicationLocks: [String: UUID] = [:]
     private var duplicationTasks: [UUID: Task<Void, Never>] = [:]
     private var retiredDuplicationTasks: [UUID: Task<Void, Never>] = [:]
@@ -658,10 +661,37 @@ final class AppModel {
         }
     }
 
-    struct CompletingOccurrence: Equatable {
-        let token = UUID()
+    struct TaskOccurrence: Equatable {
         var startDay: LocalDay?
         var startMinute: Int?
+
+        init(startDay: LocalDay?, startMinute: Int?) {
+            self.startDay = startDay
+            self.startMinute = startMinute
+        }
+
+        init(task: TodoTask) {
+            self.startDay = task.schedule?.startDay
+            self.startMinute = task.schedule?.startMinute
+        }
+
+        func matches(_ task: TodoTask) -> Bool {
+            task.schedule?.startDay == startDay && task.schedule?.startMinute == startMinute
+        }
+    }
+
+    struct CompletingOccurrence: Equatable {
+        let token = UUID()
+        var occurrence: TaskOccurrence
+        var startDay: LocalDay? { occurrence.startDay }
+        var startMinute: Int? { occurrence.startMinute }
+    }
+
+    struct PendingChecklistToggle: Equatable {
+        let token = UUID()
+        var isDone: Bool
+        var isRepeating: Bool
+        var occurrence: TaskOccurrence
     }
 
     static let completionCommitDelay: Duration = .milliseconds(350)
@@ -672,8 +702,8 @@ final class AppModel {
     /// `completeTask` finishes for repeating tasks so the next occurrence can be tapped right away.
     private var completingLocks: [String: UUID] = [:]
     private var completionTasks: [UUID: Task<Void, Never>] = [:]
-    /// Optimistic visual state for in-flight checklist item toggles, keyed by item id.
-    private(set) var togglingChecklistItems: [String: Bool] = [:]
+    /// Optimistic visual state for in-flight checklist item toggles, keyed by item id -> clicked occurrence.
+    private(set) var togglingChecklistItems: [String: PendingChecklistToggle] = [:]
     private var checklistToggleLocks: [String: UUID] = [:]
     private var checklistToggleTasks: [UUID: Task<Void, Never>] = [:]
     var completionHapticTrigger = 0
@@ -689,7 +719,7 @@ final class AppModel {
     private func isCompleting(_ task: TodoTask) -> Bool {
         guard let occ = completingIds[task.id] else { return false }
         if task.repeat != nil {
-            return task.schedule?.startDay == occ.startDay && task.schedule?.startMinute == occ.startMinute
+            return occ.occurrence.matches(task)
         }
         return true
     }
@@ -702,8 +732,12 @@ final class AppModel {
         }
     }
 
-    func displaysChecklistItemDone(_ item: ChecklistItem) -> Bool {
-        togglingChecklistItems[item.id] ?? item.isDone
+    func displaysChecklistItemDone(_ item: ChecklistItem, in task: TodoTask) -> Bool {
+        guard let pending = togglingChecklistItems[item.id] else { return item.isDone }
+        if pending.isRepeating || task.repeat != nil {
+            return pending.occurrence.matches(task) ? pending.isDone : item.isDone
+        }
+        return pending.isDone
     }
 
     func waitForChecklistToggles() async {
@@ -714,34 +748,52 @@ final class AppModel {
         }
     }
 
-    /// Toggles a checklist item optimistically and re-reads the latest task from the API
-    /// before writing so concurrent edits, deletions, or permission changes are respected.
-    func toggleChecklistItem(taskId: String, item: ChecklistItem, inProject projectId: String?) {
-        guard !isViewer(projectId: projectId) else { return }
+    /// Toggles a checklist item optimistically (scoped to the clicked occurrence for repeating
+    /// tasks) and re-reads the latest task from the API before writing so concurrent edits,
+    /// recurrence advances, deletions, sign-out locks, or permission changes are respected.
+    func toggleChecklistItem(_ item: ChecklistItem, in task: TodoTask) {
+        guard !isSignOutLocked, task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }
+        let taskId = task.id
         let itemId = item.id
         guard checklistToggleLocks[itemId] == nil else { return }
-        let targetDone = !displaysChecklistItemDone(item)
-        let token = UUID()
-        checklistToggleLocks[itemId] = token
-        togglingChecklistItems[itemId] = targetDone
+        let clickedRepeat = task.repeat
+        let occ = TaskOccurrence(task: task)
+        let targetDone = !displaysChecklistItemDone(item, in: task)
+        let pending = PendingChecklistToggle(
+            isDone: targetDone,
+            isRepeating: clickedRepeat != nil,
+            occurrence: occ
+        )
+        checklistToggleLocks[itemId] = pending.token
+        togglingChecklistItems[itemId] = pending
         let work = Task {
             defer {
-                checklistToggleTasks.removeValue(forKey: token)
-                if checklistToggleLocks[itemId] == token {
+                checklistToggleTasks.removeValue(forKey: pending.token)
+                if checklistToggleLocks[itemId] == pending.token {
                     checklistToggleLocks.removeValue(forKey: itemId)
+                }
+                if togglingChecklistItems[itemId]?.token == pending.token {
                     togglingChecklistItems.removeValue(forKey: itemId)
                 }
             }
+            guard !Task.isCancelled, !isSignOutLocked else { return }
             guard let current = try? await api.getTask(id: taskId),
+                  !Task.isCancelled,
+                  !isSignOutLocked,
                   current.deletedAt == nil,
-                  !isViewer(projectId: current.projectId),
-                  let latestItem = current.items.first(where: { $0.id == itemId }) else {
+                  !isViewer(projectId: current.projectId) else {
                 return
             }
-            guard latestItem.isDone != targetDone else { return }
+            if clickedRepeat != nil || current.repeat != nil {
+                guard occ.matches(current) else { return }
+            }
+            guard let latestItem = current.items.first(where: { $0.id == itemId }),
+                  latestItem.isDone != targetDone else {
+                return
+            }
             _ = await perform { try await $0.updateChecklistItem(id: itemId, title: nil, done: targetDone) }
         }
-        checklistToggleTasks[token] = work
+        checklistToggleTasks[pending.token] = work
     }
 
     let reminders = ReminderScheduler()
@@ -951,9 +1003,10 @@ final class AppModel {
     }
 
     /// Runs a write, then refreshes lookups, bumps the revision and
-    /// reschedules local notifications.
+    /// reschedules local notifications. Blocked while sign-out confirmation or sign-out is active.
     @discardableResult
     func perform<T>(_ work: @escaping @Sendable (any DayDoAPI) async throws -> T) async -> T? {
+        guard !isSignOutLocked else { return nil }
         do {
             let result = try await work(api)
             await didWrite()
@@ -1017,11 +1070,23 @@ final class AppModel {
     func prepareSignOutConfirmation() async -> Int {
         isConfirmingSignOut = true
         await cancelAndWaitProjectDuplications()
+        await cancelAndWaitPendingOptimisticWrites()
         return await unsyncedChangeCount()
     }
 
     func cancelSignOutConfirmation() {
         isConfirmingSignOut = false
+    }
+
+    func cancelAndWaitPendingOptimisticWrites() async {
+        for task in completionTasks.values {
+            task.cancel()
+        }
+        for task in checklistToggleTasks.values {
+            task.cancel()
+        }
+        await waitForCompletions()
+        await waitForChecklistToggles()
     }
 
     func cancelAndWaitProjectDuplications() async {
@@ -1075,20 +1140,32 @@ final class AppModel {
 
     /// Completes or uncompletes a task while preventing double-tap re-entry.
     func toggleComplete(_ task: TodoTask) {
-        guard task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }
+        guard !isSignOutLocked, task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }
         let id = task.id
         guard completingLocks[id] == nil else { return }
         if task.isCompleted {
+            let token = UUID()
+            completingLocks[id] = token
             uncompletionHapticTrigger += 1
-            Task { await perform { try await $0.uncompleteTask(id: id) } }
+            let work = Task {
+                defer {
+                    completionTasks.removeValue(forKey: token)
+                    if completingLocks[id] == token {
+                        completingLocks.removeValue(forKey: id)
+                    }
+                }
+                guard !Task.isCancelled, !isSignOutLocked else { return }
+                _ = await perform { try await $0.uncompleteTask(id: id) }
+            }
+            completionTasks[token] = work
             return
         }
         let clickedRepeat = task.repeat
-        let occ = CompletingOccurrence(startDay: task.schedule?.startDay, startMinute: task.schedule?.startMinute)
+        let occ = CompletingOccurrence(occurrence: TaskOccurrence(task: task))
         completingLocks[id] = occ.token
         completingIds[id] = occ
         completionHapticTrigger += 1
-        let task = Task {
+        let work = Task {
             defer {
                 completionTasks.removeValue(forKey: occ.token)
                 if completingLocks[id] == occ.token {
@@ -1099,14 +1176,16 @@ final class AppModel {
                 }
             }
             try? await clock.sleep(for: Self.completionCommitDelay)
+            guard !Task.isCancelled, !isSignOutLocked else { return }
             guard let current = try? await api.getTask(id: id),
+                  !Task.isCancelled,
+                  !isSignOutLocked,
                   current.deletedAt == nil,
                   !current.isCompleted else {
                 return
             }
             if clickedRepeat != nil || current.repeat != nil {
-                guard current.schedule?.startDay == occ.startDay,
-                      current.schedule?.startMinute == occ.startMinute else {
+                guard occ.occurrence.matches(current) else {
                     return
                 }
             }
@@ -1122,7 +1201,7 @@ final class AppModel {
                 try? await clock.sleep(for: Motion.layoutSettle(reduceMotion()))
             }
         }
-        completionTasks[occ.token] = task
+        completionTasks[occ.token] = work
     }
 
     /// Reloads UI state and reminders without triggering sync. Used for remote
@@ -1345,6 +1424,7 @@ final class AppModel {
         isSigningOut = true
         defer { isSigningOut = false }
         cancelProjectDuplications()
+        await cancelAndWaitPendingOptimisticWrites()
         stopSyncObservers()
         GIDSignIn.sharedInstance.signOut()
         if syncEnabled {
@@ -1375,6 +1455,7 @@ final class AppModel {
         // If refresh fails, existing local data stays untouched.
         let freshAuth = syncEnabled ? try await syncEngine.refreshLoginState(for: auth) : auth
         cancelProjectDuplications()
+        await cancelAndWaitPendingOptimisticWrites()
         stopSyncObservers()
         if case .google = credential {
             // Keep the newly authenticated Google session for avatar lookup.

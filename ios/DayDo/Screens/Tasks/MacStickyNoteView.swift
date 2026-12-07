@@ -113,15 +113,15 @@ struct MacStickyNoteView: View {
                         }
                         .buttonStyle(.press(scale: 0.9, opacity: 0.85))
                         .hoverEffect(.highlight)
-                        .disabled(readOnly)
+                        .disabled(readOnly || model.isSignOutLocked)
                         .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
                         .accessibilityIdentifier("stickyNote.completeButton")
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(task.title)
                                 .txt(17, .bold)
-                                .foregroundStyle(isDone ? Palette.done : Palette.text)
-                                .strikethrough(isDone, color: Palette.done)
+                                .foregroundStyle(isDone ? Palette.textTertiary : Palette.text)
+                                .strikethrough(isDone, color: Palette.textTertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityIdentifier("stickyNote.title")
@@ -224,16 +224,18 @@ struct MacStickyNoteView: View {
                         .font(.system(size: 11, weight: .medium))
                 }
             }
-            .foregroundStyle(dateColor(for: task, schedule: schedule, isDone: isDone))
+            .foregroundStyle(dateColor(for: task, isDone: isDone))
             .accessibilityIdentifier("stickyNote.date")
         }
     }
 
-    private func dateColor(for task: TodoTask, schedule: Schedule, isDone: Bool) -> Color {
-        if isDone { return Palette.done }
-        if TaskGrouping.isOverdue(task, today: model.today) { return Palette.overdue }
-        if schedule.occurs(on: model.today) { return accent.text }
-        return Palette.textSecondary
+    private func dateColor(for task: TodoTask, isDone: Bool) -> Color {
+        switch FlatTaskRowColors.dateRole(for: task, isDone: isDone, today: model.today) {
+        case .done: Palette.textTertiary
+        case .overdue: Palette.flatRowOverdue
+        case .today: Palette.flatRowAccentText(accent)
+        case .secondary: Palette.textSecondary
+        }
     }
 
     @ViewBuilder
@@ -243,7 +245,7 @@ struct MacStickyNoteView: View {
             Text(linked)
                 .txt(13)
                 .lineSpacing(4)
-                .foregroundStyle(isDone ? Palette.done : Palette.textSecondary)
+                .foregroundStyle(isDone ? Palette.textTertiary : Palette.textSecondary)
                 .tint(accent.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("stickyNote.description")
@@ -251,7 +253,7 @@ struct MacStickyNoteView: View {
             Text(content)
                 .txt(13)
                 .lineSpacing(4)
-                .foregroundStyle(isDone ? Palette.done : Palette.textSecondary)
+                .foregroundStyle(isDone ? Palette.textTertiary : Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("stickyNote.description")
         }
@@ -259,7 +261,7 @@ struct MacStickyNoteView: View {
 
     @ViewBuilder
     private func checklistSection(_ task: TodoTask, readOnly: Bool) -> some View {
-        let doneCount = task.items.filter { model.displaysChecklistItemDone($0) }.count
+        let doneCount = task.items.filter { model.displaysChecklistItemDone($0, in: task) }.count
         VStack(alignment: .leading, spacing: 4) {
             Rectangle()
                 .fill(Palette.stickySeparator)
@@ -279,10 +281,10 @@ struct MacStickyNoteView: View {
             .padding(.bottom, 4)
 
             ForEach(task.items) { item in
-                let itemDone = model.displaysChecklistItemDone(item)
+                let itemDone = model.displaysChecklistItemDone(item, in: task)
                 HStack(alignment: .top, spacing: 8) {
                     Button {
-                        model.toggleChecklistItem(taskId: task.id, item: item, inProject: task.projectId)
+                        model.toggleChecklistItem(item, in: task)
                     } label: {
                         Circle()
                             .strokeBorder(itemDone ? accent.color : Palette.checkboxMuted, lineWidth: 1.5)
@@ -300,13 +302,13 @@ struct MacStickyNoteView: View {
                     }
                     .buttonStyle(.press(scale: 0.9, opacity: 0.85))
                     .hoverEffect(.highlight)
-                    .disabled(readOnly)
+                    .disabled(readOnly || model.isSignOutLocked)
                     .accessibilityLabel((itemDone ? "取消完成：" : "完成：") + item.title)
 
                     Text(item.title)
                         .txt(13)
-                        .foregroundStyle(itemDone ? Palette.done : Palette.text)
-                        .strikethrough(itemDone, color: Palette.done)
+                        .foregroundStyle(itemDone ? Palette.textTertiary : Palette.text)
+                        .strikethrough(itemDone, color: Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
