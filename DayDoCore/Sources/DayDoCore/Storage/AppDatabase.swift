@@ -365,10 +365,9 @@ final class AppDatabase: Sendable {
                 UPDATE attachment
                 SET fileUploadFailed = 1
                 WHERE fileUploadFailed = 0
-                  AND EXISTS (
-                      SELECT 1 FROM "change"
+                  AND id IN (
+                      SELECT entityId FROM "change"
                       WHERE entity = 'attachment'
-                        AND entityId = attachment.id
                         AND op = 'upsert'
                         AND result = 'rejected'
                         AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')

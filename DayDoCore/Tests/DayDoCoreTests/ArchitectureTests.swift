@@ -3760,6 +3760,17 @@ private let guards: [Guard] = [
         #expect(taskRowCode.contains("\"以便利貼開啟\""), "TaskRow context menu must expose 以便利貼開啟")
     }
 
+    /// The v10 backfill runs synchronously at launch over an un-pruned change history: it must scan
+    /// change once (uncorrelated IN) instead of once per attachment (correlated EXISTS).
+    @Test func v10BackfillScansChangeOnce() throws {
+        let code = try codeLines("DayDoCore/Sources/DayDoCore/Storage/AppDatabase.swift")
+        let start = try #require(code.range(of: "registerMigration(\"v10\")"))
+        let body = String(code[start.lowerBound...])
+        let normalized = body.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        #expect(normalized.contains("id IN ( SELECT entityId FROM \"change\""), "v10 backfill must use an uncorrelated IN subquery")
+        #expect(!normalized.contains("entityId = attachment.id"), "v10 backfill must not correlate change with attachment")
+    }
+
     /// Guards outbox performance & hygiene invariants introduced in migration v10:
     /// `AttachmentRecord.pendingUploadWhereClause` relies on `fileUploadFailed = 0` rather than
     /// scanning rejected change rows with `json_each`, the v10 partial indexes exist on `change`,
