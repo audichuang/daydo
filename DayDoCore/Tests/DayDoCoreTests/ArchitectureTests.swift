@@ -1,5 +1,6 @@
 @testable import DayDoCore
 import Foundation
+import GRDB
 import Testing
 
 /// Source-text architecture guards (mirrors server/tests/architecture.test.ts).
@@ -3757,6 +3758,58 @@ private let guards: [Guard] = [
         let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
         #expect(taskRowCode.contains("if Platform.isMac"), "TaskRow context menu must gate Mac-only actions with Platform.isMac")
         #expect(taskRowCode.contains("\"以便利貼開啟\""), "TaskRow context menu must expose 以便利貼開啟")
+    }
+
+    /// Guards outbox performance & hygiene invariants introduced in migration v10:
+    /// `AttachmentRecord.pendingUploadWhereClause` relies on `fileUploadFailed = 0` rather than
+    /// scanning rejected change rows with `json_each`, the v10 partial indexes exist on `change`,
+    /// and `performPush` prunes acked `change` rows older than the retention window.
+    @Test func outboxPartialIndexesAndPendingUploadClause() throws {
+        let clause = AttachmentRecord.pendingUploadWhereClause
+        let rejectedRegex = try NSRegularExpression(pattern: #"result\s*=\s*'rejected'|\bjson_each\b"#)
+        #expect(clause.contains("fileUploadFailed = 0"), "pendingUploadWhereClause must filter by fileUploadFailed = 0")
+        #expect(!matches(rejectedRegex, clause), "pendingUploadWhereClause must not scan change for result='rejected' or json_each")
+        #expect(matches(rejectedRegex, "AND result = 'rejected'"))
+        #expect(matches(rejectedRegex, "AND result='rejected'"))
+        #expect(matches(rejectedRegex, "EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')"))
+
+        let db = try AppDatabase.inMemory()
+        let indexSQLByName = try db.writer.read { db -> [String: String] in
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'change' AND sql IS NOT NULL"
+            )
+            var map: [String: String] = [:]
+            for row in rows {
+                if let name: String = row["name"], let sql: String = row["sql"] {
+                    map[name] = sql
+                }
+            }
+            return map
+        }
+
+        let entityIdxSQL = try #require(
+            indexSQLByName["change_unacked_entity"],
+            "v10 partial index change_unacked_entity must exist on change"
+        )
+        let seqIdxSQL = try #require(
+            indexSQLByName["change_unacked_seq"],
+            "v10 partial index change_unacked_seq must exist on change"
+        )
+        let normalizedEntitySQL = entityIdxSQL.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        let normalizedSeqSQL = seqIdxSQL.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        #expect(normalizedEntitySQL.contains("(entity, entityId, seq)"))
+        #expect(normalizedEntitySQL.contains("WHERE ackedAt IS NULL"))
+        #expect(normalizedSeqSQL.contains("(seq)"))
+        #expect(normalizedSeqSQL.contains("WHERE ackedAt IS NULL"))
+
+        let syncEngineCode = try codeLines("DayDoCore/Sources/DayDoCore/Sync/SyncEngine.swift")
+        let performPushBody = try functionBody(named: "performPush", in: syncEngineCode)
+        let pruneCheck: (String) -> Bool = { src in
+            src.contains("DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt <")
+        }
+        #expect(pruneCheck(performPushBody), "performPush must prune acked change rows older than the retention window")
+        #expect(!pruneCheck(performPushBody.replacingOccurrences(of: "DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt <", with: "")))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {

@@ -29,6 +29,7 @@ public actor SyncEngine {
     public static let pullCursorsMetaKey = "pullCursors"
     public static let signedInUserIdMetaKey = "signedInUserId"
     public static let meAvatarUrlMetaKey = "meAvatarUrl"
+    static let ackedChangeRetentionMs: EpochMillis = 7 * 24 * 60 * 60 * 1000
 
     let database: AppDatabase
     private let transport: any SyncTransport
@@ -688,6 +689,11 @@ public actor SyncEngine {
                 if try SyncApplier.retryStagedRows(in: db) {
                     changed = true
                 }
+
+                try db.execute(
+                    sql: "DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt < ?",
+                    arguments: [now - Self.ackedChangeRetentionMs]
+                )
 
                 return (applied, rejected, changed)
             }

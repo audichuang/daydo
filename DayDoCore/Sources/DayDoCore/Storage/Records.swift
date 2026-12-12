@@ -169,14 +169,6 @@ struct AttachmentRecord: Codable, Hashable, Sendable, FetchableRecord, Persistab
     static let pendingUploadWhereClause = """
         \(localOnlyFileWhereClause)
         AND fileUploadFailed = 0
-        AND NOT EXISTS (
-            SELECT 1 FROM "change"
-            WHERE entity = 'attachment'
-              AND entityId = attachment.id
-              AND op = 'upsert'
-              AND result = 'rejected'
-              AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')
-        )
         """
 
     var id: String
@@ -193,7 +185,8 @@ struct AttachmentRecord: Codable, Hashable, Sendable, FetchableRecord, Persistab
     var deletedAt: EpochMillis?
     /// Local-only: epoch ms when file content was confirmed stored on the server.
     var fileUploadedAt: EpochMillis? = nil
-    /// Local-only: true when file upload hit a permanent error (400/403/410/413).
+    /// Local-only: true when file upload hit a permanent error (400/403/410/413)
+    /// or the attachment create op was rejected by the server.
     var fileUploadFailed: Bool = false
 
     enum CodingKeys: String, CodingKey {

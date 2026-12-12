@@ -350,6 +350,31 @@ final class AppDatabase: Sendable {
                 arguments: [SyncEngine.pullCursorsMetaKey]
             )
         }
+        m.registerMigration("v10") { db in
+            try db.execute(sql: """
+                CREATE INDEX change_unacked_entity
+                ON change(entity, entityId, seq)
+                WHERE ackedAt IS NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX change_unacked_seq
+                ON change(seq)
+                WHERE ackedAt IS NULL
+                """)
+            try db.execute(sql: """
+                UPDATE attachment
+                SET fileUploadFailed = 1
+                WHERE fileUploadFailed = 0
+                  AND EXISTS (
+                      SELECT 1 FROM "change"
+                      WHERE entity = 'attachment'
+                        AND entityId = attachment.id
+                        AND op = 'upsert'
+                        AND result = 'rejected'
+                        AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')
+                  )
+                """)
+        }
         return m
     }
 }
