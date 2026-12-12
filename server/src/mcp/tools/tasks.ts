@@ -36,7 +36,7 @@ import {
 } from '../toolkit';
 import { idOf, num, PROJECT_ID, requireLiveProject, TASK_ID, taskIn } from './tasksRead';
 
-export { SEARCH_LIMIT, taskReadTools } from './tasksRead';
+export { taskReadTools } from './tasksRead';
 
 // MARK: - Write tools
 

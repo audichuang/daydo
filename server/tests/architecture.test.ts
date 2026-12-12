@@ -582,3 +582,9 @@ describe('architecture guards', () => {
     }
   });
 });
+
+describe('MCP result cap', () => {
+  it('has a single cap constant (MAX_LIMIT), no second copy of the 200 rule', () => {
+    expect(matchingFiles(['src/mcp'], /\bSEARCH_LIMIT\b/)).toEqual([]);
+  });
+});

@@ -15,7 +15,6 @@ import { bySortKey, compareKeys, isLiveRow, rowSchedule } from '../../serverops/
 import { formatTask, summarizeTask } from '../format';
 import { openSession, requireStr, resolveTimeZone, ToolValidationError, type ToolDef } from '../toolkit';
 
-export const SEARCH_LIMIT = 200;
 export const MAX_LIMIT = 200;
 const DEFAULT_RECENT_LIMIT = 10;
 const DEFAULT_COMPLETED_LIMIT = 50;
@@ -276,7 +275,7 @@ export function taskReadTools(): ToolDef[] {
     },
     {
       name: 'search_tasks',
-      description: `Case-insensitive substring search across task titles, content, tags and checklist item titles. The query is matched as one string (not split into words), so search one keyword at a time. By default includes completed tasks; set active_only to restrict to pending. Set include_deleted to also search trashed tasks (marked with deleted: true, e.g. to find a task_id before calling restore_task). Active tasks come first, newest update first; at most ${SEARCH_LIMIT} results. Returns task summaries (see get_task).`,
+      description: `Case-insensitive substring search across task titles, content, tags and checklist item titles. The query is matched as one string (not split into words), so search one keyword at a time. By default includes completed tasks; set active_only to restrict to pending. Set include_deleted to also search trashed tasks (marked with deleted: true, e.g. to find a task_id before calling restore_task). Active tasks come first, newest update first; at most ${MAX_LIMIT} results. Returns task summaries (see get_task).`,
       inputSchema: {
         type: 'object',
         required: ['query'],
@@ -306,7 +305,7 @@ export function taskReadTools(): ToolDef[] {
             );
           })
           .sort((a, b) => num(a, 'status') - num(b, 'status') || byUpdatedDesc(a, b))
-          .slice(0, SEARCH_LIMIT)
+          .slice(0, MAX_LIMIT)
           .map((t) => ({
             ...summarizeTask(snapshot, t),
             ...(t.row.deletedAt != null && { deleted: true }),
