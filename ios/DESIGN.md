@@ -8,6 +8,7 @@
 - 每種顏色只做一件事：主題色給今天、選取、主要按鈕、未來日期文字；清單色只上小方點與日曆長條；優先級只上勾選框外框與旗標；逾期紅只上日期字。
 - 日期圈：選取日＝主題色實心；今天（未選）＝`Palette.todayFill` 淡底。
 - Mac 便利貼視窗：`Palette.stickyBackground`（淺色 `#FFF7D1`／深色 `#2B2617`）、分隔線 `Palette.stickySeparator`（淺色 `#EDE0A8`／深色 `#403923`）、次要控制底 `Palette.stickyControl`（淺色 `#F5E9B4`／深色 `#3A331E`）；文字沿用 `text`／`textSecondary`／`textTertiary`，淺深色皆 ≥ 4.5。
+- 標籤膠囊：自己的標籤走 `Palette.tagStyle` 的粉彩色（未指定色時依名稱雜湊）；他人或未收錄於自己標籤表的標籤（例如共享任務上的陌生標籤）走中性樣式 `Palette.neutralTagStyle`（`Palette.chip` 底、`Palette.textSecondary` 字，淺深色對比皆 ≥ 4.5）。
 - 深色值不動。改版只調淺色，深色是使用者已經習慣的樣子。
 
 ## 灰字三階

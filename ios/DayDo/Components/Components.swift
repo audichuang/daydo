@@ -253,8 +253,9 @@ struct TagChip: View {
     var name: String
     var label: String
     var color: String?
+    var neutral: Bool = false
     var body: some View {
-        let (bg, fg) = Palette.tagStyle(name, color: color)
+        let (bg, fg) = Palette.tagStyle(name, color: color, neutral: neutral)
         Text("# " + label)
             .txt(12, .medium)
             .foregroundStyle(fg)

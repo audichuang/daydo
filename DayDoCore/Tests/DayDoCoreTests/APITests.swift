@@ -1176,4 +1176,139 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         let decodedPatch = try DayDoJSON.decoder.decode(UpdateTaskInput.self, from: encodedPatch)
         #expect(decodedPatch.repeatFrom == .set("completion"))
     }
+
+    @Test func updateTagInPlaceForCaseOrColorAndRenameWithCreateReviveAndMerge() async throws {
+        let api = try await makeAPI()
+        let projects = try await api.listProjects(includeArchived: false)
+        let inbox = try #require(projects.first { $0.isInbox })
+        let work = try #require(projects.first { $0.name == "工作" })
+
+        let alpha = try await api.createTag(label: "alpha", color: "#B6C1FF")
+        #expect(alpha.name == "alpha")
+        #expect(alpha.label == "alpha")
+        #expect(alpha.color == "#B6C1FF")
+
+        let inboxTask = try await api.createTask(CreateTaskInput(projectId: inbox.id, title: "信箱任務", tags: ["alpha", "keep"]))
+        let workTask = try await api.createTask(CreateTaskInput(projectId: work.id, title: "工作任務", tags: ["alpha"]))
+
+        // 1. Case-only change updates in place without touching tasks.
+        let seqBeforeCase = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let cased = try await api.updateTag(name: "alpha", label: "Alpha", color: nil)
+        #expect(cased.name == "alpha")
+        #expect(cased.label == "Alpha")
+        #expect(cased.color == "#B6C1FF")
+        let caseChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeCase }
+        #expect(caseChanges.filter { $0.entity == "task" }.isEmpty)
+        #expect(caseChanges.map(\.entityId) == ["alpha"])
+
+        // 2. Color-only change updates in place without touching tasks.
+        let seqBeforeColor = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let colored = try await api.updateTag(name: "alpha", label: nil, color: "#9FE0C4")
+        #expect(colored.name == "alpha")
+        #expect(colored.label == "Alpha")
+        #expect(colored.color == "#9FE0C4")
+        let colorChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeColor }
+        #expect(colorChanges.filter { $0.entity == "task" }.isEmpty)
+        #expect(colorChanges.map(\.entityId) == ["alpha"])
+
+        // 3. Key-changing rename to a brand-new key creates new row, soft-deletes old, rewrites own non-shared tasks.
+        let seqBeforeRename = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let renamed = try await api.updateTag(name: "alpha", label: "#Beta", color: nil)
+        #expect(renamed.name == "beta")
+        #expect(renamed.label == "Beta")
+        #expect(renamed.color == "#9FE0C4")
+        let tagsAfterRename = try await api.listTags()
+        #expect(!tagsAfterRename.contains { $0.name == "alpha" })
+        #expect(tagsAfterRename.contains { $0.name == "beta" && $0.label == "Beta" && $0.color == "#9FE0C4" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["beta", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["beta"])
+        let renameChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeRename }
+        #expect(renameChanges.contains { $0.entity == "tag" && $0.entityId == "beta" })
+        #expect(renameChanges.contains { $0.entity == "tag" && $0.entityId == "alpha" })
+        #expect(Set(renameChanges.filter { $0.entity == "task" }.map(\.entityId)) == Set([inboxTask.id, workTask.id]))
+
+        // 4. Key-changing rename to a previously soft-deleted key revives it (inheriting old color, or using passed color).
+        _ = try await api.createTag(label: "gamma", color: "#FFB3A8")
+        try await api.deleteTag(name: "gamma")
+        #expect(!(try await api.listTags().contains { $0.name == "gamma" }))
+        let revivedGamma = try await api.updateTag(name: "beta", label: "Gamma", color: nil)
+        #expect(revivedGamma.name == "gamma")
+        #expect(revivedGamma.label == "Gamma")
+        #expect(revivedGamma.color == "#9FE0C4")
+        let tagsAfterRevive = try await api.listTags()
+        #expect(!tagsAfterRevive.contains { $0.name == "beta" })
+        #expect(tagsAfterRevive.contains { $0.name == "gamma" && $0.label == "Gamma" && $0.color == "#9FE0C4" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["gamma", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["gamma"])
+
+        // 5. Key-changing rename with an explicit color applies the new color to the created row.
+        let recolored = try await api.updateTag(name: "gamma", label: "Delta", color: "#8FD3FF")
+        #expect(recolored.name == "delta")
+        #expect(recolored.label == "Delta")
+        #expect(recolored.color == "#8FD3FF")
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["delta", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["delta"])
+
+        // 6. Key-changing rename to an existing live tag merges into it, keeps target color, and deduplicates task tags.
+        let targetLive = try await api.createTag(label: "Target", color: "#D6B3FF")
+        #expect(targetLive.color == "#D6B3FF")
+        var addBoth = UpdateTaskInput(taskId: inboxTask.id)
+        addBoth.tags = ["target", "delta", "keep"]
+        _ = try await api.updateTask(addBoth)
+
+        let seqBeforeMerge = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let merged = try await api.updateTag(name: "delta", label: "target", color: "#111111")
+        #expect(merged.name == "target")
+        #expect(merged.label == "Target")
+        #expect(merged.color == "#D6B3FF")
+        let tagsAfterMerge = try await api.listTags()
+        #expect(!tagsAfterMerge.contains { $0.name == "delta" })
+        #expect(tagsAfterMerge.contains { $0.name == "target" && $0.color == "#D6B3FF" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["target", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["target"])
+        let mergeChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeMerge }
+        #expect(!mergeChanges.contains { $0.entity == "tag" && $0.entityId == "target" })
+        #expect(mergeChanges.contains { $0.entity == "tag" && $0.entityId == "delta" })
+
+        // 7. Invalid label and missing/deleted tag are rejected.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTag(name: "target", label: "  ###  ", color: nil)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTag(name: "delta", label: "Nope", color: nil)
+        }
+    }
+
+    @Test func deleteAndRenameTagFollowLiveMemberCountAfterUnsharing() async throws {
+        let api = try await makeAPI()
+        let work = try #require(try await api.listProjects(includeArchived: false).first { $0.name == "工作" })
+        let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
+        try await api.database.writer.write { db in
+            try MemberRecord(
+                id: "partner-1", name: "夥伴", initial: "夥", color: "#4AA8E8",
+                isMe: false, createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+            try ProjectMemberRecord(
+                projectId: work.id, memberId: "partner-1", role: "editor",
+                createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+        }
+        #expect(try await api.getProject(id: work.id).isShared == true)
+
+        let task = try await api.createTask(CreateTaskInput(projectId: work.id, title: "清單任務", tags: ["solo", "shared"]))
+
+        // While shared (2 live members), deleteTag keeps the tag on the task.
+        try await api.deleteTag(name: "shared")
+        #expect(try await api.getTask(id: task.id).tags == ["solo", "shared"])
+
+        // After removing the other member (back to 1 live member), Project.isShared is false so rename/delete apply.
+        try await api.removeMember(projectId: work.id, memberId: "partner-1")
+        #expect(try await api.getProject(id: work.id).isShared == false)
+
+        _ = try await api.updateTag(name: "solo", label: "Renamed", color: nil)
+        #expect(try await api.getTask(id: task.id).tags == ["renamed", "shared"])
+
+        try await api.deleteTag(name: "renamed")
+        #expect(try await api.getTask(id: task.id).tags == ["shared"])
+    }
 }

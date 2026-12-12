@@ -613,7 +613,7 @@ struct TaskDetailContent: View {
                         if !isInline { onClose() }
                     }
                 } label: {
-                    TagChip(name: name, label: tag?.label ?? name, color: tag?.color)
+                    TagChip(name: name, label: tag?.label ?? name, color: tag?.color, neutral: tag == nil)
                 }
             }
             if !readOnly {

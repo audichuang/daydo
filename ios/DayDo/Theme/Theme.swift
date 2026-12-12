@@ -205,8 +205,15 @@ enum Palette {
         Color(hex: hex ?? fallback)
     }
 
-    /// Pastel chip colors for a tag (stable per name when no color is set).
-    static func tagStyle(_ name: String, color: String?) -> (Color, Color) {
+    /// Neutral chip colors for tags absent from the user's own tag list (e.g. another member's tag on a shared task).
+    static let neutralTagStyle: (Color, Color) = (chip, textSecondary)
+
+    /// Pastel chip colors for a tag (stable per name when no color is set),
+    /// or `neutralTagStyle` when `neutral` is true.
+    static func tagStyle(_ name: String, color: String?, neutral: Bool = false) -> (Color, Color) {
+        if neutral {
+            return neutralTagStyle
+        }
         let hex = color ?? tagColors[name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % tagColors.count]
         let (r, g, b, _) = Color.parseRGBA(hex)
         let darkFg = UIColor(red: r, green: g, blue: b, alpha: 1)

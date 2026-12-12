@@ -1440,11 +1440,103 @@ extension LocalDayDoAPI {
         }
     }
 
+    private func canRewriteTaskTags(
+        projectId: String,
+        in db: Database,
+        permissionCache: inout [String: Bool],
+        nonSharedCache: inout [String: Bool]
+    ) throws -> Bool {
+        guard try canWriteTasks(projectId: projectId, in: db, cache: &permissionCache) else {
+            return false
+        }
+        if let cached = nonSharedCache[projectId] { return cached }
+        let isNonShared: Bool
+        if let p = try ProjectRecord.fetchOne(db, key: projectId), p.deletedAt == nil {
+            isNonShared = p.isInbox ? true : !(try project(db, p)).isShared
+        } else {
+            isNonShared = false
+        }
+        nonSharedCache[projectId] = isNonShared
+        return isNonShared
+    }
+
+    private static func normalizedTagLabel(_ raw: String) throws -> String {
+        let label = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else {
+            throw DayDoError.invalid("Tag label is required")
+        }
+        return label
+    }
+
     public func updateTag(name: String, label: String?, color: String?) async throws -> Tag {
+        let normalizedLabel = try label.map(Self.normalizedTagLabel)
         let now = now()
+        let oldKey = name.lowercased()
         return try await writer.write { db in
-            guard var rec = try TagRecord.fetchOne(db, key: name.lowercased()), rec.deletedAt == nil else { throw DayDoError.notFound("tag", name) }
-            if let label { rec.label = label }
+            guard var rec = try TagRecord.fetchOne(db, key: oldKey), rec.deletedAt == nil else {
+                throw DayDoError.notFound("tag", name)
+            }
+            if let normalizedLabel {
+                let newKey = normalizedLabel.lowercased()
+                if newKey != rec.name {
+                    let target: TagRecord
+                    if var existing = try TagRecord.fetchOne(db, key: newKey) {
+                        if existing.deletedAt == nil {
+                            // TODO: spec keeps the live target tag's color on merge; also preserving its existing label.
+                            target = existing
+                        } else {
+                            existing.label = normalizedLabel
+                            existing.color = color ?? rec.color
+                            existing.deletedAt = nil
+                            existing.updatedAt = now
+                            try Outbox.save(existing, entity: "tag", id: newKey, key: ["name": newKey], in: db, now: now)
+                            target = existing
+                        }
+                    } else {
+                        let created = TagRecord(
+                            name: newKey,
+                            label: normalizedLabel,
+                            color: color ?? rec.color,
+                            sortKey: rec.sortKey,
+                            createdAt: now,
+                            updatedAt: now
+                        )
+                        try Outbox.save(created, entity: "tag", id: newKey, key: ["name": newKey], in: db, now: now)
+                        target = created
+                    }
+                    rec.deletedAt = now
+                    rec.updatedAt = now
+                    try Outbox.save(rec, entity: "tag", id: oldKey, key: ["name": oldKey], in: db, now: now)
+
+                    var permissionCache: [String: Bool] = [:]
+                    var nonSharedCache: [String: Bool] = [:]
+                    for var t in try TaskRecord.fetchAll(db) where t.tags.contains(oldKey) {
+                        guard try self.canRewriteTaskTags(
+                            projectId: t.projectId,
+                            in: db,
+                            permissionCache: &permissionCache,
+                            nonSharedCache: &nonSharedCache
+                        ) else { continue }
+                        var rewritten: [String] = []
+                        for tag in t.tags {
+                            let mapped = tag == oldKey ? newKey : tag
+                            if !rewritten.contains(mapped) {
+                                rewritten.append(mapped)
+                            }
+                        }
+                        if rewritten != t.tags {
+                            t.tags = rewritten
+                            t.updatedAt = now
+                            try self.saveTask(db, t)
+                        }
+                    }
+                    return Tag(name: target.name, label: target.label, color: target.color, activeCount: 0)
+                }
+                rec.label = normalizedLabel
+            }
             if let color { rec.color = color }
             rec.updatedAt = now
             try Outbox.save(rec, entity: "tag", id: rec.name, key: ["name": rec.name], in: db, now: now)
@@ -1456,10 +1548,18 @@ extension LocalDayDoAPI {
         let now = now()
         let key = name.lowercased()
         try await writer.write { db in
-            guard var rec = try TagRecord.fetchOne(db, key: key), rec.deletedAt == nil else { throw DayDoError.notFound("tag", name) }
+            guard var rec = try TagRecord.fetchOne(db, key: key), rec.deletedAt == nil else {
+                throw DayDoError.notFound("tag", name)
+            }
             var permissionCache: [String: Bool] = [:]
+            var nonSharedCache: [String: Bool] = [:]
             for var t in try TaskRecord.fetchAll(db) where t.tags.contains(key) {
-                guard try self.canWriteTasks(projectId: t.projectId, in: db, cache: &permissionCache) else { continue }
+                guard try self.canRewriteTaskTags(
+                    projectId: t.projectId,
+                    in: db,
+                    permissionCache: &permissionCache,
+                    nonSharedCache: &nonSharedCache
+                ) else { continue }
                 t.tags.removeAll { $0 == key }
                 t.updatedAt = now
                 try self.saveTask(db, t)

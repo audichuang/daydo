@@ -527,12 +527,13 @@ paths:
     parameters: [{ name: name, in: path, required: true, description: Lowercased tag key, schema: { type: string } }]
     patch:
       operationId: update_tag
+      description: Updates a tag's label and/or color. Case-only or color-only changes update in place. When the lowercased label changes, creates or revives the tag under the new key (or merges into an existing live tag, keeping its color), soft-deletes the old tag row, and rewrites the key only on writable tasks in non-shared projects (inbox or member count <= 1); shared tasks keep the old key.
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { label: { type: string }, color: { type: string } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Tag" } } } }
     delete:
       operationId: delete_tag
-      description: Removes the tag from every task.
+      description: Soft-deletes the tag and removes it only from writable tasks in non-shared projects (inbox or member count <= 1); tasks in shared projects keep the tag key.
       responses: { "204": { description: Deleted } }
 components:
   securitySchemes:

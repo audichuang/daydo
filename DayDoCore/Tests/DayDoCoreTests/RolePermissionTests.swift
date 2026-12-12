@@ -396,11 +396,15 @@ private func makeRoleFixture() async throws -> RoleFixture {
         #expect(viewerAfter.schedule?.startDay == LocalDay("2026-11-10"))
     }
 
-    @Test func deleteTagSkipsViewerTasksWithoutWritingOutbox() async throws {
+    @Test func deleteTagSkipsSharedAndViewerTasksWithoutWritingOutbox() async throws {
         let f = try await makeRoleFixture()
         let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
 
-        _ = try await f.api.createTag(label: "work", color: nil)
+        let inbox = try #require(try await f.api.listProjects(includeArchived: false).first { $0.isInbox })
+        let personalList = try await f.api.createProject(CreateProjectInput(name: "Personal Only", viewMode: "list", kind: "TASK"))
+        let inboxTask = try await f.api.createTask(CreateTaskInput(projectId: inbox.id, title: "Inbox Task", tags: ["work", "keep"]))
+        let personalTask = try await f.api.createTask(CreateTaskInput(projectId: personalList.id, title: "Personal Task", tags: ["work"]))
+        let sharedOwnerTask = try await f.api.createTask(CreateTaskInput(projectId: f.ownerListId, title: "Shared Owner Task", tags: ["work"]))
         _ = try await f.api.updateTask(makeTaskUpdate(f.editorTaskId) { $0.tags = ["work"] })
         try await f.db.writer.write { db in
             var viewerTask = try #require(try TaskRecord.fetchOne(db, key: f.viewerTaskId))
@@ -409,22 +413,69 @@ private func makeRoleFixture() async throws -> RoleFixture {
             try viewerTask.update(db)
         }
 
-        let pendingBefore = try await f.api.pendingChanges(limit: 1000)
-        let viewerOpsBefore = pendingBefore.filter { $0.entity == "task" && $0.entityId == f.viewerTaskId }.count
+        let seqBefore = (try await f.api.pendingChanges(limit: 1000).last?.seq) ?? 0
 
         try await f.api.deleteTag(name: "work")
 
         let tagsAfter = try await f.api.listTags()
         #expect(!tagsAfter.contains { $0.name == "work" })
 
-        let editorAfter = try await f.api.getTask(id: f.editorTaskId)
-        let viewerAfter = try await f.api.getTask(id: f.viewerTaskId)
-        #expect(editorAfter.tags.isEmpty)
-        #expect(viewerAfter.tags == ["work"])
+        // Non-shared own tasks have the tag stripped.
+        #expect(try await f.api.getTask(id: inboxTask.id).tags == ["keep"])
+        #expect(try await f.api.getTask(id: personalTask.id).tags.isEmpty)
 
-        let pendingAfter = try await f.api.pendingChanges(limit: 1000)
-        let viewerOpsAfter = pendingAfter.filter { $0.entity == "task" && $0.entityId == f.viewerTaskId }.count
-        #expect(viewerOpsAfter == viewerOpsBefore)
+        // Shared tasks (owner, editor, and viewer lists) keep the tag key.
+        #expect(try await f.api.getTask(id: sharedOwnerTask.id).tags == ["work"])
+        #expect(try await f.api.getTask(id: f.editorTaskId).tags == ["work"])
+        #expect(try await f.api.getTask(id: f.viewerTaskId).tags == ["work"])
+
+        let newChanges = try await f.api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBefore }
+        let touchedTaskIds = Set(newChanges.filter { $0.entity == "task" }.map(\.entityId))
+        #expect(touchedTaskIds == Set([inboxTask.id, personalTask.id]))
+        #expect(newChanges.contains { $0.entity == "tag" && $0.entityId == "work" })
+    }
+
+    @Test func updateTagRenameSkipsSharedAndViewerTasksWithoutWritingOutbox() async throws {
+        let f = try await makeRoleFixture()
+        let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
+
+        let inbox = try #require(try await f.api.listProjects(includeArchived: false).first { $0.isInbox })
+        let personalList = try await f.api.createProject(CreateProjectInput(name: "Personal Only", viewMode: "list", kind: "TASK"))
+        let inboxTask = try await f.api.createTask(CreateTaskInput(projectId: inbox.id, title: "Inbox Task", tags: ["work", "other"]))
+        let personalTask = try await f.api.createTask(CreateTaskInput(projectId: personalList.id, title: "Personal Task", tags: ["work"]))
+        let sharedOwnerTask = try await f.api.createTask(CreateTaskInput(projectId: f.ownerListId, title: "Shared Owner Task", tags: ["work"]))
+        _ = try await f.api.updateTask(makeTaskUpdate(f.editorTaskId) { $0.tags = ["work"] })
+        try await f.db.writer.write { db in
+            var viewerTask = try #require(try TaskRecord.fetchOne(db, key: f.viewerTaskId))
+            viewerTask.tags = ["work"]
+            viewerTask.updatedAt = nowMs
+            try viewerTask.update(db)
+        }
+
+        let seqBefore = (try await f.api.pendingChanges(limit: 1000).last?.seq) ?? 0
+
+        let renamed = try await f.api.updateTag(name: "work", label: "Office", color: nil)
+        #expect(renamed.name == "office")
+        #expect(renamed.label == "Office")
+
+        let tagsAfter = try await f.api.listTags()
+        #expect(!tagsAfter.contains { $0.name == "work" })
+        #expect(tagsAfter.contains { $0.name == "office" && $0.label == "Office" })
+
+        // Non-shared own tasks rewrite from old key to new key.
+        #expect(try await f.api.getTask(id: inboxTask.id).tags == ["office", "other"])
+        #expect(try await f.api.getTask(id: personalTask.id).tags == ["office"])
+
+        // Shared tasks (owner, editor, viewer) keep the old key without outbox writes.
+        #expect(try await f.api.getTask(id: sharedOwnerTask.id).tags == ["work"])
+        #expect(try await f.api.getTask(id: f.editorTaskId).tags == ["work"])
+        #expect(try await f.api.getTask(id: f.viewerTaskId).tags == ["work"])
+
+        let newChanges = try await f.api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBefore }
+        let touchedTaskIds = Set(newChanges.filter { $0.entity == "task" }.map(\.entityId))
+        #expect(touchedTaskIds == Set([inboxTask.id, personalTask.id]))
+        #expect(newChanges.contains { $0.entity == "tag" && $0.entityId == "office" })
+        #expect(newChanges.contains { $0.entity == "tag" && $0.entityId == "work" })
     }
 
     @Test func syncApplierCanApplyRemoteUpdateToTaskInViewerList() async throws {
