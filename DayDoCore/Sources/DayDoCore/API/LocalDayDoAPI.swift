@@ -270,7 +270,7 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
     }
 
     static func validateRepeat(_ s: String) throws -> String {
-        guard let r = Recurrence(rrule: s) else { throw DayDoError.invalid("Unsupported repeat rule: \(s)") }
+        guard let r = Recurrence(writableRRule: s) else { throw DayDoError.invalid("Unsupported repeat rule: \(s)") }
         return s.uppercased().hasPrefix("RRULE:") ? s : r.rrule
     }
 }
@@ -1191,7 +1191,9 @@ extension LocalDayDoAPI {
             if let expected = ifUpdatedAt, t.updatedAt != expected {
                 return try self.task(db, t)
             }
-            if let rule = t.repeatRule.flatMap(Recurrence.init(rrule:)), let s = t.schedule {
+            if let rule = t.repeatRule.flatMap(Recurrence.init(rrule:)),
+               let s = t.schedule,
+               let next = rule.nextOccurrence(after: s.startDay, notBefore: self.today) {
                 let minutePart = s.startMinute.map(String.init) ?? ""
                 let deterministicId = ID.v5(name: "\(t.id)|\(s.startDay.description)|\(minutePart)")
                 let cloneId = try PurgedId.contains(entity: "task", id: deterministicId, in: db) ? ID.make() : deterministicId
@@ -1232,10 +1234,6 @@ extension LocalDayDoAPI {
                         try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
                     }
                 }
-                var next = rule.next(after: s.startDay)
-                // Skip occurrences already in the past when catching up.
-                var guardCount = 0
-                while next < self.today && guardCount < 1000 { next = rule.next(after: next); guardCount += 1 }
                 t.schedule = s.moved(to: next)
                 t.updatedAt = max(now, t.updatedAt + 1)
                 try self.saveTask(db, t)

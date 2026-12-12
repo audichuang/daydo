@@ -2,7 +2,7 @@
 // which lists take task writes, where a new task sorts, the intents for create, edit, complete,
 // trash and move, and the completion of a repeating task's occurrence. Callers own argument
 // parsing, error wording and result formatting.
-import { nextOccurrence, type Recurrence } from '../domain/recurrence';
+import { nextOccurrenceOnOrAfter, type Recurrence } from '../domain/recurrence';
 import { movedSchedule, wallClockAt, type Schedule } from '../domain/schedule';
 import { after, before } from '../domain/sortKey';
 import type { NormalizedTag } from '../domain/tags';
@@ -258,8 +258,6 @@ export function patchTaskIntents(
 const COPIED_TASK_COLUMNS = Object.keys(ENTITY_FIELDS.task).filter(
   (k) => !['id', 'status', 'completedAt', 'repeatRule', 'createdAt', 'updatedAt', 'deletedAt'].includes(k),
 );
-/** Catch-up bound for a long-overdue repeating task, as in the App. */
-const MAX_CATCH_UP = 1000;
 
 /**
  * The write that records the completed copy `copyId`, or null when it already exists completed.
@@ -338,10 +336,12 @@ export interface CompleteOccurrenceOptions {
 /**
  * Records a completed copy of the current occurrence and moves the task to its next one on or after
  * today. The next occurrence is computed before anything is written, so a rule it cannot handle
- * writes nothing. Then pushes in the App's order (copy, checklist copies, reopened checklist,
- * original), each only after the previous one succeeded: the original moves last, so a failure
- * leaves it on the same occurrence with its checklist intact, and a retry reuses the same v5 ids.
- * Returns the copy's id and the outcomes of the copy and checklist writes (for withCreated).
+ * writes nothing, and one whose next date is past UNTIL returns null and writes nothing (the caller
+ * completes the task itself). Then pushes in the App's order (copy, checklist copies, reopened
+ * checklist, original), each only after the previous one succeeded: the original moves last, so a
+ * failure leaves it on the same occurrence with its checklist intact, and a retry reuses the same
+ * v5 ids. Returns the copy's id and the outcomes of the copy and checklist writes (for
+ * withCreated), or null when the series has ended past UNTIL.
  */
 export async function completeOccurrence(
   deps: WriterDeps,
@@ -350,17 +350,17 @@ export async function completeOccurrence(
   rule: Recurrence,
   schedule: Schedule,
   { defaultTimeZone, nowMs }: CompleteOccurrenceOptions,
-): Promise<{ copyId: string; outcomes: WriteOutcome[] }> {
+): Promise<{ copyId: string; outcomes: WriteOutcome[] } | null> {
+  const today = wallClockAt(nowMs, schedule.timeZone ?? defaultTimeZone).day;
+  const next = nextOccurrenceOnOrAfter(rule, schedule.startDay, today);
+  if (next === null) return null;
+
   const taskId = String(task.row.id);
   // Taken before any push: pushIntents refreshes cached rows from the response.
   const original = { ...task.row };
   const items = liveChecklist(snapshot, taskId)
     .sort(bySortKey)
     .map((c) => ({ ...c.row }));
-
-  const today = wallClockAt(nowMs, schedule.timeZone ?? defaultTimeZone).day;
-  let next = nextOccurrence(rule, schedule.startDay);
-  for (let n = 0; next < today && n < MAX_CATCH_UP; n++) next = nextOccurrence(rule, next);
 
   const v5 = await uuidv5(`${taskId}|${schedule.startDay}|${schedule.startMinute ?? ''}`);
   let copyId = isNil(snapshot.findRow('task', v5)?.row.purgedAt) ? v5 : uuidv7(nowMs);

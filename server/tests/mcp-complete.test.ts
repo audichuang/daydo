@@ -176,6 +176,37 @@ describe('M12 complete_task, repeating tasks', () => {
     expect(mcpCalls(h)).toEqual([]);
     expect(pulled(await h.pull('u-a'), 'task', await repCopyId())).toBeUndefined();
   });
+
+  it('completes the original task directly when the next occurrence is past UNTIL', async () => {
+    const h = createHarness();
+    await seedRepeating(h, { startDay: '2026-11-15', endDay: '2026-11-15', repeatRule: 'RRULE:FREQ=DAILY;UNTIL=20261115' });
+    await h.devicePush('u-a', [
+      deviceOp(h, 'checklistItem', { id: 'c1', taskId: 'rep', title: 'step', status: 1, sortKey: 'i', createdAt: FIX_NOW, updatedAt: FIX_NOW }),
+    ]);
+    h.calls.length = 0;
+
+    const r = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 'rep' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json).toMatchObject({ id: 'rep', status: 2, completed_at: FIX_NOW });
+    expect(r.json.items.map((i: any) => [i.id, i.status])).toEqual([['c1', 1]]);
+
+    const ops = mcpOps(h);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]!.entityId).toBe('rep');
+    const res = await h.pull('u-a');
+    expect(pulled(res, 'task', 'rep')).toMatchObject({ status: 2, completedAt: FIX_NOW });
+    expect(pulled(res, 'task', await repCopyId())).toBeUndefined();
+    expect(pulled(res, 'checklistItem', 'c1')).toMatchObject({ status: 1 });
+  });
+
+  it('keeps repeating a legacy rule with ordinal BYDAY stored earlier', async () => {
+    const h = createHarness();
+    await seedRepeating(h, { startDay: '2026-11-15', endDay: '2026-11-15', repeatRule: 'RRULE:FREQ=WEEKLY;BYDAY=2TU' });
+    const r = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 'rep' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json).toMatchObject({ id: await repCopyId(), status: 2 });
+    expect(pulled(await h.pull('u-a'), 'task', 'rep')).toMatchObject({ startDay: '2026-11-17', status: 0 });
+  });
 });
 
 describe('complete_task carries one now into every stamp', () => {

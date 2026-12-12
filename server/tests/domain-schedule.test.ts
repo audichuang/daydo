@@ -21,6 +21,7 @@ import {
 import {
   formatRecurrence,
   nextOccurrence,
+  nextOccurrenceOnOrAfter,
   parseRecurrence,
   validateRepeat,
   parseWritableRecurrence,
@@ -385,21 +386,90 @@ describe('recurrence', () => {
       interval: 1,
       byWeekday: [1, 5],
       byMonthDay: null,
+      until: null,
     });
     expect(parseRecurrence('RRULE:INTERVAL=2')).toBeNull();
     expect(parseRecurrence('RRULE:FREQ=HOURLY')).toBeNull();
     // Reading: Swift's Int() overflows to nil and falls back to 1.
     expect(parseRecurrence('FREQ=DAILY;INTERVAL=99999999999999999999999')?.interval).toBe(1);
-    expect(formatRecurrence({ frequency: 'MONTHLY', interval: 2, byWeekday: [], byMonthDay: 15 })).toBe(
-      'RRULE:FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=15',
-    );
+    // Lenient read keeps ignoring unknown parts and ordinal BYDAY prefixes so legacy rules keep repeating.
+    expect(parseRecurrence('RRULE:FREQ=WEEKLY;BYDAY=2TU')?.byWeekday).toEqual([2]);
+    expect(parseRecurrence('RRULE:FREQ=WEEKLY;COUNT=3')).toEqual({
+      frequency: 'WEEKLY',
+      interval: 1,
+      byWeekday: [],
+      byMonthDay: null,
+      until: null,
+    });
+    expect(parseRecurrence('RRULE:FREQ=WEEKLY;WKST=MO;BYSETPOS=1')?.frequency).toBe('WEEKLY');
+    expect(
+      formatRecurrence({ frequency: 'MONTHLY', interval: 2, byWeekday: [], byMonthDay: 15, until: null }),
+    ).toBe('RRULE:FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=15');
+    expect(
+      formatRecurrence({ frequency: 'DAILY', interval: 1, byWeekday: [], byMonthDay: null, until: '2026-12-31' }),
+    ).toBe('RRULE:FREQ=DAILY;UNTIL=20261231');
   });
 
   it('validateRepeat keeps RRULE: strings verbatim and canonicalises bare rules', () => {
-    expect(validateRepeat('RRULE:FREQ=WEEKLY;COUNT=3')).toBe('RRULE:FREQ=WEEKLY;COUNT=3');
+    expect(validateRepeat('RRULE:FREQ=WEEKLY;UNTIL=20261231')).toBe('RRULE:FREQ=WEEKLY;UNTIL=20261231');
+    expect(validateRepeat('RRULE:FREQ=DAILY;UNTIL=20261231T235959Z')).toBe('RRULE:FREQ=DAILY;UNTIL=20261231T235959Z');
     expect(validateRepeat('rrule:freq=daily')).toBe('rrule:freq=daily');
-    expect(validateRepeat('FREQ=WEEKLY;BYDAY=MO;COUNT=3')).toBe('RRULE:FREQ=WEEKLY;BYDAY=MO');
+    expect(validateRepeat('FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231T235959Z')).toBe('RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231');
+    expect(() => validateRepeat('RRULE:FREQ=WEEKLY;COUNT=3')).toThrow('Unsupported repeat rule: RRULE:FREQ=WEEKLY;COUNT=3');
+    expect(() => validateRepeat('FREQ=WEEKLY;BYDAY=MO;COUNT=3')).toThrow(
+      'Unsupported repeat rule: FREQ=WEEKLY;BYDAY=MO;COUNT=3',
+    );
     expect(() => validateRepeat('every day')).toThrow('Unsupported repeat rule: every day');
+  });
+
+  it('refuses to write unsupported RRULE parts, ordinal BYDAY, or invalid UNTIL', () => {
+    for (const bad of [
+      'RRULE:FREQ=WEEKLY;BYDAY=2TU',
+      'RRULE:FREQ=MONTHLY;BYDAY=-1FR',
+      'RRULE:FREQ=WEEKLY;BYDAY=+1MO',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,',
+      'RRULE:FREQ=WEEKLY;COUNT=3',
+      'RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO',
+      'RRULE:FREQ=YEARLY;BYMONTH=1',
+      'RRULE:FREQ=YEARLY;BYYEARDAY=1',
+      'RRULE:FREQ=WEEKLY;WKST=MO',
+      'RRULE:FREQ=DAILY;INTERVAL=0',
+      'RRULE:FREQ=DAILY;INTERVAL=-1',
+      'RRULE:FREQ=DAILY;UNTIL=20260229',
+      'RRULE:FREQ=DAILY;UNTIL=20260230',
+      'RRULE:FREQ=DAILY;UNTIL=2026-12-31',
+      'RRULE:FREQ=DAILY;UNTIL=20261231T240000Z',
+      'RRULE:FREQ=DAILY;UNTIL=20261231T120000',
+      'RRULE:FREQ=DAILY;UNTIL=abc',
+      'RRULE:FREQ=DAILY;FREQ=WEEKLY',
+      'RRULE:FREQ=DAILY;',
+    ]) {
+      expect(() => validateRepeat(bad), bad).toThrow(`Unsupported repeat rule: ${bad}`);
+      expect(parseWritableRecurrence(bad), bad).toBeNull();
+    }
+  });
+
+  it('parses UNTIL and stops nextOccurrenceOnOrAfter past UNTIL', () => {
+    expect(parseWritableRecurrence('RRULE:FREQ=DAILY;UNTIL=20261231')?.until).toBe('2026-12-31');
+    expect(parseWritableRecurrence('RRULE:FREQ=DAILY;UNTIL=20261231T235959Z')?.until).toBe('2026-12-31');
+    expect(parseWritableRecurrence('RRULE:FREQ=DAILY;UNTIL=20280229')?.until).toBe('2028-02-29');
+
+    const daily = parseRecurrence('RRULE:FREQ=DAILY')!;
+    expect(nextOccurrenceOnOrAfter(daily, '2026-11-01', '2026-11-15')).toBe('2026-11-15');
+    expect(nextOccurrenceOnOrAfter(daily, '2020-01-01', '2026-11-15')).toBe(addDays('2020-01-01', 1001));
+
+    const untilTomorrow = parseRecurrence('RRULE:FREQ=DAILY;UNTIL=20261116')!;
+    expect(nextOccurrenceOnOrAfter(untilTomorrow, '2026-11-15', '2026-11-15')).toBe('2026-11-16');
+    expect(nextOccurrenceOnOrAfter(untilTomorrow, '2026-11-16', '2026-11-16')).toBeNull();
+
+    // Catch-up jumping past UNTIL returns null (including years past).
+    const untilPast = parseRecurrence('RRULE:FREQ=DAILY;UNTIL=20261110')!;
+    expect(nextOccurrenceOnOrAfter(untilPast, '2026-11-01', '2026-11-15')).toBeNull();
+    const untilLongPast = parseRecurrence('RRULE:FREQ=DAILY;UNTIL=20230101')!;
+    expect(nextOccurrenceOnOrAfter(untilLongPast, '2020-01-01', '2026-11-15')).toBeNull();
+
+    const weekly = parseRecurrence('RRULE:FREQ=WEEKLY;UNTIL=20261120')!;
+    expect(nextOccurrenceOnOrAfter(weekly, '2026-11-15', '2026-11-15')).toBeNull();
   });
 
   it('refuses to write an INTERVAL above 999, whose next occurrence would overflow or take seconds', () => {

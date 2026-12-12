@@ -33,8 +33,13 @@ info:
       All-day tasks use plain dates and `due` is the inclusive last day.
     - Reminders are TickTick trigger strings: `TRIGGER:-PT15M`, `TRIGGER:PT0S`,
       `TRIGGER:-P1D`, all-day `TRIGGER:P0DT9H0M0S`. They require a date.
-    - repeat is an RRULE (`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`). Completing a
-      repeating task stores a completed copy and moves the task to its next date.
+    - repeat is an RRULE (`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`). Writes accept only
+      `FREQ` (DAILY/WEEKLY/MONTHLY/YEARLY), `INTERVAL` (1–999), non-ordinal `BYDAY`
+      (two-letter codes), single `BYMONTHDAY` (1–31), and `UNTIL` (`YYYYMMDD`, or
+      `YYYYMMDDTHHMMSSZ` truncated to its date); unsupported parts (`COUNT`, ordinal `BYDAY`,
+      `BYSETPOS`, `BYMONTH`, `BYYEARDAY`, `WKST`) are rejected. Reads stay lenient for
+      existing rules. Completing a repeating task stores a completed copy and moves the
+      task to its next date, or completes the task itself when the next date is past `UNTIL`.
     - Partial updates: an absent key leaves a field alone, `null` clears it.
 servers:
   - url: https://api.daydo.example/v1
@@ -687,7 +692,7 @@ components:
         all_day: { type: boolean }
         timezone: { type: [string, "null"] }
         reminders: { type: array, items: { type: string } }
-        repeat: { type: [string, "null"] }
+        repeat: { type: [string, "null"], description: "RRULE using FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD)." }
         tags: { type: array, items: { type: string } }
         items: { type: array, items: { $ref: "#/components/schemas/ChecklistItem" } }
         assignee_id: { type: [string, "null"] }
@@ -735,7 +740,7 @@ components:
         schedule: { $ref: "#/components/schemas/Schedule" }
         reminders: { type: array, items: { type: string }, example: ["TRIGGER:-PT15M"] }
         reminder: { type: string, description: Comma-separated triggers (ticktick-mcp form) }
-        repeat: { type: string, example: "RRULE:FREQ=DAILY" }
+        repeat: { type: string, example: "RRULE:FREQ=DAILY", description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); rejects COUNT, ordinal BYDAY, BYSETPOS, BYMONTH, BYYEARDAY, WKST." }
         subtasks: { type: array, items: { type: string } }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: string }
@@ -756,7 +761,7 @@ components:
         schedule: { oneOf: [{ $ref: "#/components/schemas/Schedule" }, { type: "null" }] }
         reminders: { type: array, items: { type: string } }
         reminder: { type: string }
-        repeat: { type: [string, "null"] }
+        repeat: { type: [string, "null"], description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); null or \"\" clears repeat." }
         subtasks: { type: array, items: { type: string }, description: Replaces the whole checklist }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: [string, "null"] }

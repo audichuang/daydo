@@ -417,17 +417,22 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | `sync_ics_now` | destructive、openWorld | `source_id`、`dry_run`、`include_changes`、`allow_mass_delete`（必須同時帶 `source_id`）；描述保留「至少 5 筆且超過一半」的門檻 |
 | `get_ics_sync_status` | read | `{id, name, enabled, lastSyncAt, lastStatus, lastStats(字串), mappingCount}` |
 
+**`repeat` 驗證規則（`create_task`／`update_task`）**
+- 寫入只接受 `FREQ`（`DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`）、`INTERVAL`（1–999）、無序數 `BYDAY`（兩碼星期）、單一 `BYMONTHDAY`（1–31）、`UNTIL`（`YYYYMMDD`，或 `YYYYMMDDTHHMMSSZ` 截成日期）；拒絕 `COUNT`、序數 `BYDAY`（如 `2TU`、`-1FR`）、`BYSETPOS`、`BYMONTH`、`BYYEARDAY`、`WKST` 與超出範圍的 `INTERVAL`／`BYMONTHDAY`。
+- 讀取（`complete_task`）維持寬鬆，既有的不支援欄位與序數 `BYDAY` 仍可繼續重複。
+
 **`complete_task`**
 - 非重複任務：寫 `status=2` 與 `completedAt`。
 - 重複任務照 `LocalDayDoAPI.completeTask`：
-  1. 副本 id 用 `uuidv5("<taskId>|<startDay>|<startMinute 或空字串>")`。
+  1. 先用 `timeZone ?? DEFAULT_TIMEZONE` 算出的「今天」補進度求下一次日期（最多 1000 次）。若下一次落在 `UNTIL` 之後，不寫副本也不動 checklist，直接照非重複任務完成原任務。
+  2. 副本 id 用 `uuidv5("<taskId>|<startDay>|<startMinute 或空字串>")`。
      - snapshot 裡該 id 有 `purgedAt` 時，改用 v7。
      - push 回應的 row 帶 `purgedAt` 時（tombstone 不在 snapshot 裡），以 v7 再送一次。
-  2. 副本已存在且未刪除時，只更新狀態。
-  3. 複製原任務的未刪除 checklist（v5 id），並把原項目重設成未完成。
-  4. 原任務 `moved(to: next)`。用 `timeZone ?? DEFAULT_TIMEZONE` 算出的「今天」補進度，最多 1000 次。
-  5. `updatedAt=max(now, 舊值+1)`。
-  6. op 順序：副本 → checklist → 原任務。回傳副本。
+  3. 副本已存在且未刪除時，只更新狀態。
+  4. 複製原任務的未刪除 checklist（v5 id），並把原項目重設成未完成。
+  5. 原任務 `moved(to: next)`。
+  6. `updatedAt=max(now, 舊值+1)`。
+  7. op 順序：副本 → checklist → 原任務。回傳副本。
 - 已完成的任務原樣回傳。
 
 不搬的工具：

@@ -296,9 +296,11 @@ export function taskWriteTools(): ToolDef[] {
         const schedule = rowSchedule(task.row);
         if (rule !== null && schedule !== null) {
           const options = { defaultTimeZone: scheduleContext(ctx).defaultTimeZone, nowMs: now };
-          const { copyId, outcomes } = await completeOccurrence(deps, snapshot, task, rule, schedule, options);
-          const { view, row } = session.readBack('task', copyId, outcomes);
-          return formatTask(view, row);
+          const completed = await completeOccurrence(deps, snapshot, task, rule, schedule, options);
+          if (completed !== null) {
+            const { view, row } = session.readBack('task', completed.copyId, completed.outcomes);
+            return formatTask(view, row);
+          }
         }
         await session.write([completeTaskIntent(taskId, now)]);
         const { view, row } = session.readBack('task', taskId);

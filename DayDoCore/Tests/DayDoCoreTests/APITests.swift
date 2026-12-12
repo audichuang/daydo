@@ -85,6 +85,87 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         #expect(next.items.allSatisfy { !$0.isDone })
     }
 
+    @Test func repeatValidationRejectsUnsupportedPartsAndAcceptsUntil() async throws {
+        let api = try await makeAPI()
+        for bad in [
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "RRULE:FREQ=WEEKLY;BYDAY=2TU",
+            "RRULE:FREQ=MONTHLY;BYDAY=-1FR",
+            "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO",
+            "RRULE:FREQ=YEARLY;BYMONTH=1",
+            "RRULE:FREQ=YEARLY;BYYEARDAY=1",
+            "RRULE:FREQ=WEEKLY;WKST=MO",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=0",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=32",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15",
+            "RRULE:FREQ=DAILY;INTERVAL=1000",
+            "RRULE:FREQ=DAILY;UNTIL=20260230",
+        ] {
+            await #expect(throws: DayDoError.self) {
+                _ = try await api.createTask(CreateTaskInput(title: "x", start: "2026-11-15", repeat: bad))
+            }
+        }
+
+        let created = try await api.createTask(CreateTaskInput(title: "有限重複", start: "2026-11-15", repeat: "FREQ=DAILY;UNTIL=20261116T235959Z"))
+        #expect(created.repeat == "RRULE:FREQ=DAILY;UNTIL=20261116")
+
+        // updateTask also enforces strict writable validation.
+        var badUpdate = UpdateTaskInput(taskId: created.id)
+        badUpdate.repeat = .set("RRULE:FREQ=WEEKLY;COUNT=2")
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTask(badUpdate)
+        }
+    }
+
+    @Test func completingRepeatingTaskPastUntilCompletesOriginalWithoutClone() async throws {
+        let api = try await makeAPI()
+        let t = try await api.createTask(CreateTaskInput(
+            title: "吃藥",
+            start: "2026-11-15",
+            repeat: "RRULE:FREQ=DAILY;UNTIL=20261116",
+            subtasks: ["早", "晚"]
+        ))
+        _ = try await api.updateChecklistItem(id: t.items[0].id, title: nil, done: true)
+
+        // First completion: next occurrence 2026-11-16 is <= UNTIL, so it clones and advances.
+        let firstDone = try await api.completeTask(id: t.id)
+        #expect(firstDone.id != t.id && firstDone.isCompleted)
+        let advanced = try await api.getTask(id: t.id)
+        #expect(!advanced.isCompleted)
+        #expect(advanced.schedule?.startDay == LocalDay("2026-11-16"))
+        #expect(advanced.items.allSatisfy { !$0.isDone })
+
+        // Mark one checklist item done on the final occurrence, then complete: next (11-17) is past UNTIL.
+        _ = try await api.updateChecklistItem(id: advanced.items[0].id, title: nil, done: true)
+        let finalDone = try await api.completeTask(id: t.id)
+        #expect(finalDone.id == t.id)
+        #expect(finalDone.isCompleted)
+        #expect(finalDone.items[0].isDone)
+        #expect(!finalDone.items[1].isDone)
+
+        // No extra clone was created on the final completion (only the first clone + the original).
+        let completed = try await api.getCompletedTasks(projectId: nil, limit: 50)
+        #expect(Set(completed.map(\.id)) == Set([firstDone.id, t.id]))
+    }
+
+    @Test func completingLegacyOrdinalByDayRuleStillRepeats() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-tests-\(UUID().uuidString)")
+        let db = try AppDatabase.inMemory()
+        let api = LocalDayDoAPI(database: db, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+        try await api.bootstrap()
+        let t = try await api.createTask(CreateTaskInput(title: "舊規則", start: "2026-11-15", repeat: "RRULE:FREQ=WEEKLY"))
+        // Simulate a legacy rule already stored before strict write validation.
+        try await db.writer.write { conn in
+            try conn.execute(sql: "UPDATE task SET repeatRule = 'RRULE:FREQ=WEEKLY;BYDAY=2TU' WHERE id = ?", arguments: [t.id])
+        }
+        let done = try await api.completeTask(id: t.id)
+        #expect(done.id != t.id && done.isCompleted)
+        let next = try await api.getTask(id: t.id)
+        #expect(!next.isCompleted)
+        #expect(next.schedule?.startDay == LocalDay("2026-11-17")) // Tuesday
+    }
+
     @Test func todaySectionsAndCounts() async throws {
         let api = try await makeAPI()
         _ = try await api.createTask(CreateTaskInput(title: "逾期", start: "2026-11-14T17:00"))

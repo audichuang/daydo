@@ -308,6 +308,7 @@ async function complete(h: Harness, userId: string, taskId: string, defaultTimeZ
     defaultTimeZone,
     nowMs,
   });
+  if (result === null) throw new Error('expected next occurrence');
   const view = withCreated(snapshot, result.outcomes);
   const items = view
     .rows('checklistItem')
@@ -554,5 +555,31 @@ describe('completeOccurrence', () => {
     await expect(complete(h, 'u-a', 'rep')).rejects.toThrow();
     expect(serverCalls(h)).toEqual([]);
     expect(pulled(await h.pull('u-a'), 'task', await repCopyId())).toBeUndefined();
+  });
+
+  it('returns null and writes nothing when the next occurrence is past UNTIL, and advances up to UNTIL', async () => {
+    const h = createHarness();
+    await seedRepeating(h, { startDay: '2026-11-15', endDay: '2026-11-15', repeatRule: 'RRULE:FREQ=DAILY;UNTIL=20261116' });
+    await h.devicePush('u-a', [
+      deviceOp(h, 'checklistItem', { id: 'c1', taskId: 'rep', title: 'step', status: 1, sortKey: 'i', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+    ]);
+
+    // 2026-11-16 <= UNTIL: advances normally.
+    const first = await complete(h, 'u-a', 'rep');
+    expect(first.copyId).toBe(await repCopyId('2026-11-15'));
+    expect(pulled(await h.pull('u-a'), 'task', 'rep')).toMatchObject({ startDay: '2026-11-16', status: 0 });
+
+    // 2026-11-17 > UNTIL: returns null and writes nothing.
+    h.calls.length = 0;
+    const snap = await h.snapshot('u-a');
+    const task = snap.findRow('task', 'rep')!;
+    const rule = parseRecurrence(String(task.row.repeatRule))!;
+    const second = await completeOccurrence(h.deps('u-a'), snap, task, rule, rowSchedule(task.row)!, {
+      defaultTimeZone: 'Asia/Taipei',
+      nowMs: FIX_NOW,
+    });
+    expect(second).toBeNull();
+    expect(serverCalls(h)).toEqual([]);
+    expect(pulled(await h.pull('u-a'), 'task', 'rep')).toMatchObject({ startDay: '2026-11-16', status: 0 });
   });
 });

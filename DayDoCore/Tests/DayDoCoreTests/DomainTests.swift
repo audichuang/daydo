@@ -225,6 +225,99 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
         #expect(Recurrence(frequency: .weekly, byWeekday: [0]).label(anchor: sun) == "每週日")
     }
 
+    @Test func recurrenceLenientReadVsStrictWrite() {
+        // Lenient read keeps accepting legacy rules with unknown parts, ordinal BYDAY, or large INTERVAL.
+        let legacyOrdinal = Recurrence(rrule: "RRULE:FREQ=WEEKLY;BYDAY=2TU")
+        #expect(legacyOrdinal?.byWeekday == [2])
+        #expect(Recurrence(rrule: "RRULE:FREQ=WEEKLY;COUNT=3")?.frequency == .weekly)
+        #expect(Recurrence(rrule: "RRULE:FREQ=WEEKLY;WKST=MO;BYSETPOS=1")?.frequency == .weekly)
+        #expect(Recurrence(rrule: "RRULE:FREQ=YEARLY;INTERVAL=8000")?.interval == 8000)
+        #expect(Recurrence(rrule: "FREQ=DAILY;INTERVAL=99999999999999999999999")?.interval == 1)
+        #expect(Recurrence(rrule: "rrule:freq=monthly;interval=0")?.interval == 1)
+
+        // Even lenient read rejects BYMONTHDAY outside 1...31 (would produce invalid LocalDay).
+        for bad in [
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=0",
+            "FREQ=MONTHLY;BYMONTHDAY=32",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15",
+        ] {
+            #expect(Recurrence(rrule: bad) == nil, "lenient should reject \(bad)")
+            #expect(Recurrence(writableRRule: bad) == nil, "writable should reject \(bad)")
+        }
+
+        // Strict write accepts only FREQ, INTERVAL (1...999), non-ordinal BYDAY, single BYMONTHDAY (1...31), UNTIL.
+        #expect(Recurrence(writableRRule: "RRULE:FREQ=DAILY;INTERVAL=999")?.interval == 999)
+        #expect(Recurrence(writableRRule: "FREQ=WEEKLY;BYDAY=FR,MO")?.byWeekday == [1, 5])
+        #expect(Recurrence(writableRRule: "RRULE:FREQ=MONTHLY;BYMONTHDAY=31")?.byMonthDay == 31)
+        #expect(Recurrence(writableRRule: "RRULE:FREQ=DAILY;UNTIL=20261231")?.until == day("2026-12-31"))
+        #expect(Recurrence(writableRRule: "RRULE:FREQ=DAILY;UNTIL=20261231T235959Z")?.until == day("2026-12-31"))
+        #expect(Recurrence(writableRRule: "RRULE:FREQ=DAILY;UNTIL=20280229")?.until == day("2028-02-29"))
+
+        for bad in [
+            "RRULE:FREQ=WEEKLY;BYDAY=2TU",
+            "RRULE:FREQ=MONTHLY;BYDAY=-1FR",
+            "RRULE:FREQ=WEEKLY;BYDAY=+1MO",
+            "RRULE:FREQ=WEEKLY;BYDAY=MO,",
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO",
+            "RRULE:FREQ=YEARLY;BYMONTH=1",
+            "RRULE:FREQ=YEARLY;BYYEARDAY=1",
+            "RRULE:FREQ=WEEKLY;WKST=MO",
+            "RRULE:FREQ=DAILY;INTERVAL=0",
+            "RRULE:FREQ=DAILY;INTERVAL=-1",
+            "RRULE:FREQ=DAILY;INTERVAL=1000",
+            "RRULE:FREQ=YEARLY;INTERVAL=8000",
+            "RRULE:FREQ=WEEKLY;INTERVAL=9223372036854775807",
+            "FREQ=DAILY;INTERVAL=99999999999999999999999",
+            "RRULE:FREQ=DAILY;INTERVAL=+10000000000000000",
+            "RRULE:FREQ=DAILY;UNTIL=20260229",
+            "RRULE:FREQ=DAILY;UNTIL=20260230",
+            "RRULE:FREQ=DAILY;UNTIL=2026-12-31",
+            "RRULE:FREQ=DAILY;UNTIL=20261231T240000Z",
+            "RRULE:FREQ=DAILY;UNTIL=20261231T120000",
+            "RRULE:FREQ=DAILY;UNTIL=abc",
+            "RRULE:FREQ=DAILY;FREQ=WEEKLY",
+            "RRULE:FREQ=DAILY;",
+            "RRULE:FREQ=HOURLY",
+            "RRULE:INTERVAL=2",
+        ] {
+            #expect(Recurrence(writableRRule: bad) == nil, "writable should reject \(bad)")
+        }
+    }
+
+    @Test func recurrenceUntilFormattingLabelAndNextOccurrence() {
+        let sun = day("2026-11-15")
+        let bounded = Recurrence(frequency: .daily, until: day("2026-12-31"))
+        #expect(bounded.rrule == "RRULE:FREQ=DAILY;UNTIL=20261231")
+        #expect(bounded.label(anchor: sun) == "每天，至 12/31")
+        #expect(Recurrence(frequency: .weekly, byWeekday: [1, 2, 3, 4, 5], until: day("2026-03-05")).label(anchor: sun) == "平日，至 3/5")
+
+        // Date-time UNTIL truncates to date and formats back as YYYYMMDD.
+        let timed = Recurrence(writableRRule: "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231T235959Z")!
+        #expect(timed.until == day("2026-12-31"))
+        #expect(timed.rrule == "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231")
+
+        // Catch-up and UNTIL bounds.
+        let daily = Recurrence(frequency: .daily)
+        #expect(daily.nextOccurrence(after: day("2026-11-01"), notBefore: day("2026-11-15")) == day("2026-11-15"))
+        #expect(daily.nextOccurrence(after: day("2020-01-01"), notBefore: day("2026-11-15")) == day("2020-01-01").adding(days: 1001))
+
+        let untilTomorrow = Recurrence(frequency: .daily, until: day("2026-11-16"))
+        #expect(untilTomorrow.nextOccurrence(after: day("2026-11-15"), notBefore: day("2026-11-15")) == day("2026-11-16"))
+        #expect(untilTomorrow.nextOccurrence(after: day("2026-11-16"), notBefore: day("2026-11-16")) == nil)
+
+        // Catch-up jumping past UNTIL returns nil (even when years past).
+        let untilPast = Recurrence(frequency: .daily, until: day("2026-11-10"))
+        #expect(untilPast.nextOccurrence(after: day("2026-11-01"), notBefore: day("2026-11-15")) == nil)
+        let untilLongPast = Recurrence(frequency: .daily, until: day("2023-01-01"))
+        #expect(untilLongPast.nextOccurrence(after: day("2020-01-01"), notBefore: day("2026-11-15")) == nil)
+
+        // Weekly rule whose next step lands past UNTIL returns nil.
+        let weekly = Recurrence(frequency: .weekly, until: day("2026-11-20"))
+        #expect(weekly.nextOccurrence(after: day("2026-11-15"), notBefore: day("2026-11-15")) == nil)
+    }
+
     @Test func localDayArithmeticMatchesGregorianCalendar() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
