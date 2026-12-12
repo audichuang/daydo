@@ -67,7 +67,7 @@
 - 呼叫端：Swift validateRepeat: LocalDayDoAPI createTask and updateTask. Swift Recurrence(rrule:): LocalDayDoAPI.swift:273 (validateRepeat → switch to writableRRule) and :1194 (completeTask, lenient), ios/DayDo/Screens/Tasks/DatePanel.swift:207 (lenient, unchanged). Recurrence.presets and .rrule: DatePanel.swift:210-213. TS validateRepeat: mcp/tools/tasks.ts (create_task, update_task). TS parseWritableRecurrence: server/src/serverops/writer.ts:215. /sync/push does not validate repeatRule (sync/entities.ts), so App pushes are never rejected. parseRecurrence: tasks.ts complete_task, task-writes.test.ts, domain-schedule.test.ts. nextOccurrence: taskWrites.ts completeOccurrence. completeOccurrence: tasks.ts:299, task-writes.test.ts. Later consumers of the new next-occurrence function: C2 (repeatFrom base), S3 (complete_tasks), U9 (projection).
 - 邏輯位置：Parse, format, writable validation and next-occurrence (with UNTIL) live only in Domain/Recurrence.swift and server/src/domain/recurrence.ts, as ports of each other. completeTask and completeOccurrence call the single function.
 - 驗收：cd DayDoCore && swift test --filter DomainTests && swift test --filter APITests && swift test; cd server && npm run check:fast, then npm run check at ticket end
-- 進度：未開始
+- 進度：已完成（7f54f44）；無偏離（細部補充：嚴格寫入一併拒絕重複 key、尾端空分號、INTERVAL<=0 或非純數字、無 Z 或時間無效的 UNTIL；BYDAY 重複星期碼去重排序；跨欄位組合如非序數 FREQ=MONTHLY;BYDAY=MO 維持依規範不額外拒絕；tasks.ts 僅改 complete_task run，未改 TASK_FIELDS.repeat 描述）
 
 ### C4 Outbox：未 ack change 的部分索引、清除 7 天前已 ack 的列、pending-upload 改用 fileUploadFailed
 - 項目：B3
