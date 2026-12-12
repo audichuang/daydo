@@ -77,7 +77,7 @@
 - 呼叫端：pendingUploadWhereClause / localOnlyFileWhereClause: grep both in DayDoCore/Sources and ios (attachment uploader, sign-out warnings). ChangeRecord readers: SyncApplier.swift (~:224, :286), SyncEngine.swift (push batch, ack, reconcile ~:1606-1796), LocalDayDoAPI pendingChanges (~:1560-1584). Tests that inspect change rows (APITests newChanges, SyncEngineTests) must not rely on acked rows older than 7 days on an injected clock.
 - 邏輯位置：Prune in the existing SyncEngine push-ack transaction; indexes and backfill in the AppDatabase migration.
 - 驗收：cd DayDoCore && swift test --filter SyncEngineTests && swift test --filter ArchitectureTests && swift test
-- 進度：未開始
+- 進度：已完成（4387d5a）；無偏離
 
 ### C2 Schema 與寫入路徑：task.repeatFrom、task.completedBy、checklistItem.completedAt（Swift + server + 同步格式）
 - 項目：D1 (repeat from completion date: data + completion logic)、D3 (completedBy written)、D4 (checklistItem.completedAt)
