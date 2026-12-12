@@ -74,12 +74,21 @@ export function patchTaskIntent(id: string, set: Record<string, unknown>): Write
   return { entity: 'task', entityId: id, set };
 }
 
+/** The completion columns travel together: completedBy is null when no member completed it (ICS). */
+export function completedFields(nowMs: number, completedBy: string | null) {
+  return { status: 2, completedAt: nowMs, completedBy };
+}
+
+export function reopenedFields() {
+  return { status: 0, completedAt: null, completedBy: null };
+}
+
 export function completeTaskIntent(id: string, nowMs: number, completedBy: string | null): WriteIntent {
-  return patchTaskIntent(id, { status: 2, completedAt: nowMs, completedBy });
+  return patchTaskIntent(id, completedFields(nowMs, completedBy));
 }
 
 export function uncompleteTaskIntent(id: string): WriteIntent {
-  return patchTaskIntent(id, { status: 0, completedAt: null, completedBy: null });
+  return patchTaskIntent(id, reopenedFields());
 }
 
 /** Restores a trashed task, optionally moving it (e.g. to the inbox when its original list is gone). */

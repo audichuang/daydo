@@ -2149,6 +2149,8 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
             title: "收件匣待辦",
             assigneeId: localMe.id
         ))
+        // Completed offline before sign-in: completedBy holds the local member id.
+        _ = try await api.completeTask(id: localTask.id)
         // Unacked edit to the inbox after creation.
         var inboxEdit = UpdateProjectInput(projectId: localInbox.id)
         inboxEdit.name = "我的收件匣"
@@ -2216,6 +2218,7 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         #expect(pmRow?.role == "owner")
         #expect(taskRow?.projectId == serverInboxId)
         #expect(taskRow?.assigneeId == serverMeId)
+        #expect(taskRow?.completedBy == serverMeId)
         #expect(commentRow?.authorId == serverMeId)
         #expect(inviteRow?.projectId == serverInboxId)
 
@@ -2255,6 +2258,8 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         let taskRowDict = taskOp["row"]?.objectValue
         #expect(taskRowDict?["projectId"]?.stringValue == serverInboxId)
         #expect(taskRowDict?["assigneeId"]?.stringValue == serverMeId)
+        let pushedCompletedBy = ops.filter { $0["entity"]?.stringValue == "task" }.compactMap { $0["row"]?.objectValue?["completedBy"]?.stringValue }
+        #expect(!pushedCompletedBy.isEmpty && pushedCompletedBy.allSatisfy { $0 == serverMeId })
 
         let commentOp = try #require(ops.first { $0["entity"]?.stringValue == "comment" })
         #expect(commentOp["row"]?.objectValue?["authorId"]?.stringValue == serverMeId)

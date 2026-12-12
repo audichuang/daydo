@@ -438,7 +438,7 @@ describe('M15a update', () => {
     await sync(h, 'u-a', source.id);
     const { taskId } = await onlyMapping(h, source.id);
     await deviceEdit(h, 'u-a', 'task', taskId, {
-      title: 'Edited by hand', status: 2, completedAt: NOW_ISH, tags: ['mine'], priority: 5, reminders: ['TRIGGER:-PT30M'],
+      title: 'Edited by hand', status: 2, completedAt: NOW_ISH, completedBy: 'm-a', tags: ['mine'], priority: 5, reminders: ['TRIGGER:-PT30M'],
     });
     const pushes = h.icsPushes();
     expect(await sync(h, 'u-a', source.id)).toMatchObject({ skipped: 1, updated: 0, errors: 0 });
@@ -453,6 +453,7 @@ describe('M15a update', () => {
       tags: ['mine'], priority: 5, reminders: ['TRIGGER:-PT30M'],
     });
     expect(t?.completedAt ?? null).toBeNull();
+    expect(t?.completedBy ?? null).toBeNull();
     expect(await sync(h, 'u-a', source.id)).toMatchObject({ skipped: 1, updated: 0, errors: 0 });
   });
 

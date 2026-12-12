@@ -125,6 +125,15 @@ const GUARDS: Guard[] = [
     ],
   },
   {
+    // Reopening must also clear completedBy; ICS once wrote status/completedAt by hand and left it stale.
+    name: 'task status 0/2 literal writes only in src/serverops/taskWrites.ts (completedFields/reopenedFields)',
+    dirs: ALL,
+    pattern: /\bstatus\s*(?::|=)\s*[02]\s*[,;}]/,
+    allow: ['src/serverops/taskWrites.ts'],
+    bad: ['delta.status = 0;', 'delta.status = 2;', 'set: { status: 0, completedAt: null }', '{ status: 2 }'],
+    good: ['Each task carries status: 0 active or 2 completed.', 'if (row.status === 2) return;', 'Object.assign(delta, reopenedFields());'],
+  },
+  {
     name: "'u:' scope prefix literal only in src/sync/scopeName.ts",
     dirs: ALL,
     pattern: /['"`]u:/,

@@ -9,9 +9,11 @@ import { before } from '../domain/sortKey';
 import { uuidv7 } from '../domain/uuid';
 import { loadSnapshot, type Snapshot } from '../serverops/snapshot';
 import {
+  completedFields,
   createTaskIntent,
   firstTaskSortKey,
   patchTaskIntent,
+  reopenedFields,
   taskListDenial,
   trashTaskIntent,
 } from '../serverops/taskWrites';
@@ -150,10 +152,7 @@ function ownedDelta(row: Record<string, unknown>, draft: TaskDraft, reopen: bool
   const schedule = scheduleColumns(draft.schedule);
   // The schedule is one LWW group: send all five when any differs.
   if (Object.entries(schedule).some(([k, v]) => !sameValue(row[k], v))) Object.assign(delta, schedule);
-  if (reopen && row.status === 2 && Object.keys(delta).length > 0) {
-    delta.status = 0;
-    delta.completedAt = null;
-  }
+  if (reopen && row.status === 2 && Object.keys(delta).length > 0) Object.assign(delta, reopenedFields());
   return delta;
 }
 
@@ -166,10 +165,7 @@ function cancelDelta(row: Record<string, unknown>, now: number): Record<string, 
   const delta: Record<string, unknown> = {};
   const title = typeof row.title === 'string' ? row.title : '';
   if (!title.startsWith(CANCELLED_PREFIX)) delta.title = `${CANCELLED_PREFIX}${title}`;
-  if (row.status !== 2) {
-    delta.status = 2;
-    delta.completedAt = now;
-  }
+  if (row.status !== 2) Object.assign(delta, completedFields(now, null));
   if (Array.isArray(row.reminders) && row.reminders.length > 0) delta.reminders = [];
   return delta;
 }
