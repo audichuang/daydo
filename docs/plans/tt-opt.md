@@ -168,7 +168,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 邏輯位置：UNTIL formatting, label and next date in DayDoCore Recurrence/DateDraft; views only bind draft fields; the completer name comes from the AppModel members data.
 - 驗收：ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testRepeatEndDateAndCompletionBasis -only-testing:DayDoUITests/DayDoFlowTests/testSharedListShowsWhoCompleted; ios/scripts/uitest.sh ipad -only-testing:DayDoUITests/DayDoIPadTests/testIPadUnconfirmedDateDraftSurvivesRotationAndSidebarToggle; ios/scripts/uitest.sh mac; full ios/scripts/uitest.sh ipad before merge
 - UI 測試：New DayDoFlowTests/testRepeatEndDateAndCompletionBasis (iphone) and DayDoFlowTests/testSharedListShowsWhoCompleted (iphone, two-member fixture, shot). Rerun DayDoIPadTests/testIPadUnconfirmedDateDraftSurvivesRotationAndSidebarToggle. Full ipad suite before merge. Mac via the ios:verify skill.
-- 進度：未開始
+- 進度：已完成（1b5e32f）；偏離：兩人共享已完成任務 fixture 改加在 `ios/DayDo/App/Debug/DebugStubTransport.swift`（`-DayDoSeedSharedCompleted` 旗標，搭配既有 `-DayDoSeedSharedList`），未改 `DebugLaunch.swift`／`DemoData.swift`，因為 App 不可繞過 `DayDoAPI` 寫資料庫且 `completeTask` 固定寫入自己的 `memberId`，他人的 `completedBy` 僅能透過同步 pull 注入；另合併前仍需跑完整 `ios/scripts/uitest.sh ipad` 與 Mac 互動驗證（本票已通過 `uitest.sh build`、`uitest.sh mac`、iPhone 兩項新測試與 iPad `testIPadUnconfirmedDateDraftSurvivesRotationAndSidebarToggle`）
 
 ### C5 標籤：刪除與改名只動自己的非共享任務，改名換 key，別人的標籤不上色
 - 項目：D5
