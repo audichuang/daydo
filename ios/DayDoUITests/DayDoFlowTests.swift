@@ -2613,4 +2613,234 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(contentField.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertFalse(editor.exists, "Tapping a link must not switch the description into edit mode")
     }
+
+    @MainActor
+    func testRepeatEndDateAndCompletionBasis() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
+        dismissNotificationPrompt()
+
+        app.buttons["新增任務"].firstMatch.tap()
+        let titleField = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        titleField.typeText("重複規則測試")
+
+        let composerDate = app.buttons["composerDate"]
+        XCTAssertTrue(composerDate.waitForExistence(timeout: 3), app.debugDescription)
+        composerDate.tap()
+
+        let repeatMenu = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複'")).firstMatch
+        XCTAssertTrue(repeatMenu.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.switches["repeatFromCompletionToggle"].exists)
+        XCTAssertFalse(app.buttons["repeatUntilRow"].exists)
+
+        // Pick 每天 preset and verify the row label + newly revealed options.
+        repeatMenu.tap()
+        let dailyOption = app.buttons["每天"]
+        XCTAssertTrue(dailyOption.waitForExistence(timeout: 3), app.debugDescription)
+        dailyOption.tap()
+
+        let dailyRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS '每天'")).firstMatch
+        XCTAssertTrue(dailyRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        let repeatFromToggle = app.switches["repeatFromCompletionToggle"]
+        XCTAssertTrue(repeatFromToggle.waitForExistence(timeout: 3), app.debugDescription)
+        let repeatUntilRow = app.buttons["repeatUntilRow"]
+        XCTAssertTrue(repeatUntilRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Enable 依完成日 and verify row label appends （依完成日）.
+        repeatFromToggle.tap()
+        let completionRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS '每天（依完成日）'")
+        ).firstMatch
+        XCTAssertTrue(completionRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        // Pick an end date (today + 2 days) using DatePanel's MonthPicker.
+        let targetDate = Calendar.current.date(byAdding: .day, value: 2, to: Date())!
+        let targetComps = Calendar.current.dateComponents([.month, .day], from: targetDate)
+        let targetShort = "\(targetComps.month!)/\(targetComps.day!)"
+        let targetDayId = "monthDay.\(dayString(offset: 2))"
+
+        repeatUntilRow.tap()
+        let untilPicker = app.otherElements["repeatUntilPicker"]
+        XCTAssertTrue(untilPicker.waitForExistence(timeout: 3), app.debugDescription)
+        let targetDayBtn = untilPicker.buttons[targetDayId]
+        let panelScroll = app.scrollViews.allElementsBoundByIndex.last ?? app.scrollViews.firstMatch
+        for _ in 0..<3 where !targetDayBtn.isHittable {
+            panelScroll.swipeUp()
+        }
+        XCTAssertTrue(targetDayBtn.waitForExistence(timeout: 3), app.debugDescription)
+        targetDayBtn.tap()
+
+        let expectedSummary = "每天，至 \(targetShort)（依完成日）"
+        let fullRepeatRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS %@", expectedSummary)
+        ).firstMatch
+        XCTAssertTrue(fullRepeatRow.waitForExistence(timeout: 3), app.debugDescription)
+        shot("c3-date-panel-repeat-options")
+
+        // Confirm date panel and create the task via ComposerSheet.
+        app.buttons["確定"].tap()
+        XCTAssertTrue(app.buttons["新增"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["新增"].tap()
+        XCTAssertTrue(app.buttons["完成：重複規則測試"].waitForExistence(timeout: 5), app.debugDescription)
+
+        app.buttons["composerMore"].tap()
+        app.buttons["關閉"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Open task detail and verify repeatRule (with UNTIL) and repeatFrom persisted.
+        let createdRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '重複規則測試' AND NOT (label BEGINSWITH '完成：')")
+        ).firstMatch
+        XCTAssertTrue(createdRow.waitForExistence(timeout: 5), app.debugDescription)
+        createdRow.tap()
+
+        let detailDateBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '設定日期與時間：'")).firstMatch
+        XCTAssertTrue(detailDateBtn.waitForExistence(timeout: 3), app.debugDescription)
+        detailDateBtn.tap()
+
+        XCTAssertTrue(fullRepeatRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(repeatFromToggle.value as? String, "1")
+
+        // Disable 依完成日 first (verifies end date alone), then clear end date and confirm persistence.
+        repeatFromToggle.tap()
+        let untilOnlyRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS %@ AND NOT (label CONTAINS '依完成日')", "每天，至 \(targetShort)")
+        ).firstMatch
+        XCTAssertTrue(untilOnlyRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(repeatFromToggle.value as? String, "0")
+
+        repeatUntilRow.tap()
+        let clearUntilBtn = app.buttons["clearRepeatUntil"]
+        for _ in 0..<3 where !clearUntilBtn.isHittable {
+            panelScroll.swipeUp()
+        }
+        XCTAssertTrue(clearUntilBtn.waitForExistence(timeout: 3), app.debugDescription)
+        clearUntilBtn.tap()
+        XCTAssertTrue(untilPicker.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        let plainDailyRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '重複' AND label CONTAINS '每天' AND NOT (label CONTAINS '至 ') AND NOT (label CONTAINS '依完成日')")
+        ).firstMatch
+        XCTAssertTrue(plainDailyRow.waitForExistence(timeout: 3), app.debugDescription)
+
+        app.buttons["確定"].tap()
+        XCTAssertTrue(detailDateBtn.waitForExistence(timeout: 3), app.debugDescription)
+        detailDateBtn.tap()
+
+        XCTAssertTrue(plainDailyRow.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(repeatFromToggle.value as? String, "0")
+    }
+
+    @MainActor
+    func testSharedListShowsWhoCompleted() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
+        app.terminate()
+        app.launchArguments = ["-DayDoReset", "-DayDoDebugStub", "-DayDoSeedSharedList", "-DayDoSeedSharedCompleted"]
+        app.launch()
+        dismissNotificationPrompt()
+
+        // Wait for seeded shared list to sync, then open 家庭採買.
+        XCTAssertTrue(app.buttons["完成：買鮮奶"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["開啟清單抽屜"].tap()
+        let sharedList = app.buttons["drawer.list.家庭採買"]
+        XCTAssertTrue(sharedList.waitForExistence(timeout: 5), app.debugDescription)
+        sharedList.tap()
+
+        // Expand 已完成 and open the task completed by 小安.
+        let completedHeader = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '已完成'")).firstMatch
+        XCTAssertTrue(completedHeader.waitForExistence(timeout: 5), app.debugDescription)
+        completedHeader.tap()
+
+        let otherCompletedRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '買雞蛋' AND NOT (label BEGINSWITH '取消完成：')")
+        ).firstMatch
+        XCTAssertTrue(otherCompletedRow.waitForExistence(timeout: 5), app.debugDescription)
+        otherCompletedRow.tap()
+
+        let expandBtn = app.buttons["展開為全屏"]
+        let collapseBtn = app.buttons["收合為半屏"]
+        if expandBtn.waitForExistence(timeout: 3) {
+            expandBtn.tap()
+            XCTAssertTrue(collapseBtn.waitForExistence(timeout: 3), app.debugDescription)
+        }
+
+        let meta = app.staticTexts["taskDetailMeta"]
+        XCTAssertTrue(meta.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(meta.label.contains("完成於"), meta.label)
+        XCTAssertTrue(meta.label.contains("・由 小安 完成"), meta.label)
+        XCTAssertFalse(meta.label.contains("（你）"), meta.label)
+        shot("c3-shared-completed-by-other")
+
+        // Collapse to half-height and dismiss detail sheet by tapping above it.
+        if collapseBtn.exists {
+            collapseBtn.tap()
+            XCTAssertTrue(expandBtn.waitForExistence(timeout: 3), app.debugDescription)
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(meta.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Complete 買鮮奶 as me (測試者) and verify ・由 測試者（你） 完成.
+        let completeMilk = app.buttons["完成：買鮮奶"]
+        XCTAssertTrue(completeMilk.waitForExistence(timeout: 3), app.debugDescription)
+        completeMilk.tap()
+        XCTAssertTrue(completeMilk.waitForNonExistence(timeout: 5), app.debugDescription)
+
+        let myCompletedRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '買鮮奶' AND NOT (label BEGINSWITH '取消完成：')")
+        ).firstMatch
+        XCTAssertTrue(myCompletedRow.waitForExistence(timeout: 5), app.debugDescription)
+        myCompletedRow.tap()
+
+        if expandBtn.waitForExistence(timeout: 3) {
+            expandBtn.tap()
+            XCTAssertTrue(collapseBtn.waitForExistence(timeout: 3), app.debugDescription)
+        }
+        XCTAssertTrue(meta.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(meta.label.contains("完成於"), meta.label)
+        XCTAssertTrue(meta.label.contains("・由 測試者（你） 完成"), meta.label)
+        shot("c3-shared-completed-by-me")
+
+        if collapseBtn.exists {
+            collapseBtn.tap()
+            XCTAssertTrue(expandBtn.waitForExistence(timeout: 3), app.debugDescription)
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(meta.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Verify a non-shared list (收件匣) does not append ・由 ... 完成.
+        app.buttons["開啟清單抽屜"].tap()
+        let inbox = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '收件匣'")).firstMatch
+        XCTAssertTrue(inbox.waitForExistence(timeout: 3), app.debugDescription)
+        inbox.tap()
+
+        app.buttons["新增任務"].firstMatch.tap()
+        let titleField = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        titleField.typeText("個人完成檢查")
+        app.buttons["新增"].tap()
+        XCTAssertTrue(app.buttons["完成：個人完成檢查"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["composerMore"].tap()
+        app.buttons["關閉"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        app.buttons["完成：個人完成檢查"].tap()
+        XCTAssertTrue(app.buttons["完成：個人完成檢查"].waitForNonExistence(timeout: 5), app.debugDescription)
+
+        let inboxCompleted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '已完成'")).firstMatch
+        XCTAssertTrue(inboxCompleted.waitForExistence(timeout: 5), app.debugDescription)
+        if (inboxCompleted.value as? String) == "已收合" {
+            inboxCompleted.tap()
+        }
+
+        let personalRow = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS '個人完成檢查' AND NOT (label BEGINSWITH '取消完成：')")
+        ).firstMatch
+        XCTAssertTrue(personalRow.waitForExistence(timeout: 5), app.debugDescription)
+        personalRow.tap()
+
+        XCTAssertTrue(meta.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(meta.label.contains("完成於"), meta.label)
+        XCTAssertFalse(meta.label.contains("・由 "), meta.label)
+    }
 }

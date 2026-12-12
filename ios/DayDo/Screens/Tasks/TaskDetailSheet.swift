@@ -327,7 +327,10 @@ struct TaskDetailContent: View {
                         checklist(task, readOnly: readOnly)
                         attachments(task, readOnly: readOnly)
                         if task.importNote != nil || task.sourceRaw != nil { importCard(task) }
-                        Text(footer(task)).txt(12).foregroundStyle(Palette.textDisabled)
+                        Text(footer(task))
+                            .txt(12)
+                            .foregroundStyle(Palette.textDisabled)
+                            .accessibilityIdentifier("taskDetailMeta")
                     }
                     .padding(.horizontal, isPadInline ? 18 : 20)
                     .padding(.top, 6)
@@ -978,7 +981,15 @@ struct TaskDetailContent: View {
             return (day == model.today ? "今天" : DateText.monthDay(day)) + " " + hm
         }
         var s = "建立於 \(fmt(task.createdAt))・最後修改 \(fmt(task.updatedAt))"
-        if let c = task.completedAt { s += "・完成於 \(fmt(c))" }
+        if let c = task.completedAt {
+            s += "・完成於 \(fmt(c))"
+            if model.project(task.projectId)?.isShared == true,
+               let completedBy = task.completedBy,
+               let member = model.members.first(where: { $0.id == completedBy }) {
+                let name = member.isMe ? "\(member.name)（你）" : member.name
+                s += "・由 \(name) 完成"
+            }
+        }
         return s
     }
 
