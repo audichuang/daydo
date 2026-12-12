@@ -663,7 +663,12 @@ components:
         timezone: { type: [string, "null"], description: IANA zone; null = floating }
     ChecklistItem:
       type: object
-      properties: { id: { type: string }, title: { type: string }, status: { type: integer, enum: [0, 1] }, sort_key: { type: string } }
+      properties:
+        id: { type: string }
+        title: { type: string }
+        status: { type: integer, enum: [0, 1] }
+        sort_key: { type: string }
+        completed_at: { type: [integer, "null"] }
     Attachment:
       type: object
       properties:
@@ -693,6 +698,7 @@ components:
         timezone: { type: [string, "null"] }
         reminders: { type: array, items: { type: string } }
         repeat: { type: [string, "null"], description: "RRULE using FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD)." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null = scheduled due date, 'completion' = completion date." }
         tags: { type: array, items: { type: string } }
         items: { type: array, items: { $ref: "#/components/schemas/ChecklistItem" } }
         assignee_id: { type: [string, "null"] }
@@ -700,6 +706,7 @@ components:
         owner_id: { type: string, readOnly: true, description: Effective task owner member id (assignee if set, otherwise list owner or current user for inbox) }
         sort_key: { type: string }
         completed_at: { type: [integer, "null"] }
+        completed_by: { type: [string, "null"], readOnly: true, description: "Member id who completed the task (cleared on uncomplete)." }
         created_at: { type: integer }
         updated_at: { type: integer }
         deleted_at: { type: [integer, "null"] }
@@ -741,6 +748,7 @@ components:
         reminders: { type: array, items: { type: string }, example: ["TRIGGER:-PT15M"] }
         reminder: { type: string, description: Comma-separated triggers (ticktick-mcp form) }
         repeat: { type: string, example: "RRULE:FREQ=DAILY", description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); rejects COUNT, ordinal BYDAY, BYSETPOS, BYMONTH, BYYEARDAY, WKST." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null = scheduled due date, 'completion' = completion date (cleared when repeat is absent)." }
         subtasks: { type: array, items: { type: string } }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: string }
@@ -762,6 +770,7 @@ components:
         reminders: { type: array, items: { type: string } }
         reminder: { type: string }
         repeat: { type: [string, "null"], description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); null or \"\" clears repeat." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null or \"\" resets to scheduled due date, 'completion' repeats from completion date (cleared whenever repeat or schedule is cleared)." }
         subtasks: { type: array, items: { type: string }, description: Replaces the whole checklist }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: [string, "null"] }

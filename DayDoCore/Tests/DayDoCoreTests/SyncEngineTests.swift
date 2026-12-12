@@ -6025,6 +6025,127 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         let remainingProjects = try await api.listProjects(includeArchived: false)
         #expect(remainingProjects.contains { $0.id == workList.id && $0.name == "工作" })
     }
+
+    @Test func v11MigrationAddsRepeatFromCompletedByChecklistCompletedAtAndResetsPullCursors() async throws {
+        var config = Configuration()
+        config.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(configuration: config)
+        try AppDatabase.migrator.migrate(queue, upTo: "v10")
+
+        let nowMs = noon.epochMillis
+        let meId = ID.make()
+        let otherMemberId = ID.make()
+        let projectId = ID.make()
+        let taskId = ID.make()
+        let itemId = ID.make()
+        let serverHLC = HLC(ms: nowMs + 1000, counter: 0, deviceId: "other-dev").description
+
+        try await queue.write { db in
+            try db.execute(
+                sql: "INSERT INTO member (id, name, initial, color, isMe, createdAt, updatedAt) VALUES (?, '我', '我', '#6FA8FF', 1, ?, ?)",
+                arguments: [meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO project (id, name, viewMode, kind, isInbox, ownerId, sortKey, showInSmart, notifyMode, createdAt, updatedAt) VALUES (?, '收件匣', 'list', 'TASK', 1, ?, 'a0', 'all', 'all', ?, ?)",
+                arguments: [projectId, meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO task (id, projectId, title, content, priority, status, startDay, reminders, repeatRule, tags, countdown, sortKey, completedAt, createdAt, updatedAt) VALUES (?, ?, '舊任務', '', 0, 2, '2026-11-15', '[]', 'RRULE:FREQ=DAILY', '[]', 0, 'a0', ?, ?, ?)",
+                arguments: [taskId, projectId, nowMs, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO checklistItem (id, taskId, title, status, sortKey, createdAt, updatedAt) VALUES (?, ?, '步驟', 1, 'a0', ?, ?)",
+                arguments: [itemId, taskId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO meta (key, value) VALUES (?, ?), (?, 'user-v10')",
+                arguments: [SyncEngine.pullCursorsMetaKey, #"{"u:user-v10":25}"#, SyncEngine.signedInUserIdMetaKey]
+            )
+        }
+
+        let appDB = try AppDatabase(queue)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-v11-sync-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let api = LocalDayDoAPI(database: appDB, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+
+        let before = try await api.getTask(id: taskId)
+        #expect(before.repeatFrom == nil)
+        #expect(before.completedBy == nil)
+        #expect(before.items.first?.completedAt == nil)
+
+        let pullBodies = PullBodyRecorder()
+        let transport = FakeSyncTransport { req, _ in
+            if req.path == "/sync/push" {
+                return try jsonResponse(200, ["results": [], "serverTime": serverHLC])
+            }
+            await pullBodies.append(try decodeBodyObject(req.body))
+            return try jsonResponse(200, [
+                "scopes": [[
+                    "scope": "u:user-v10",
+                    "rows": [
+                        [
+                            "entity": "task",
+                            "row": [
+                                "id": taskId,
+                                "projectId": projectId,
+                                "title": "舊任務",
+                                "content": "",
+                                "priority": 0,
+                                "status": 2,
+                                "startDay": "2026-11-15",
+                                "reminders": [],
+                                "repeatRule": "RRULE:FREQ=DAILY",
+                                "repeatFrom": "completion",
+                                "tags": [],
+                                "countdown": false,
+                                "sortKey": "a0",
+                                "completedAt": nowMs,
+                                "completedBy": otherMemberId,
+                                "createdAt": nowMs,
+                                "updatedAt": nowMs,
+                            ],
+                            "clocks": [
+                                "title": serverHLC,
+                                "repeatFrom": serverHLC,
+                                "completedBy": serverHLC,
+                            ],
+                            "serverSeq": 10,
+                        ],
+                        [
+                            "entity": "checklistItem",
+                            "row": [
+                                "id": itemId,
+                                "taskId": taskId,
+                                "title": "步驟",
+                                "status": 1,
+                                "sortKey": "a0",
+                                "completedAt": nowMs + 500,
+                                "createdAt": nowMs,
+                                "updatedAt": nowMs,
+                            ],
+                            "clocks": ["completedAt": serverHLC],
+                            "serverSeq": 11,
+                        ],
+                    ],
+                    "cursor": 11,
+                    "hasMore": false,
+                ]],
+                "memberships": [],
+                "members": [],
+            ])
+        }
+        let tokens = InMemorySyncTokenStore(accessToken: "acc-v11", refreshToken: "ref-v11")
+        let engine = SyncEngine(database: appDB, transport: transport, tokenStore: tokens, clock: .fixed(noon, timeZone: taipei))
+
+        _ = try await engine.syncNow()
+
+        let sentCursors = await pullBodies.bodies.first?["cursors"]?.objectValue ?? [:]
+        #expect(sentCursors.isEmpty)
+        let after = try await api.getTask(id: taskId)
+        #expect(after.repeatFrom == "completion")
+        #expect(after.completedBy == otherMemberId)
+        #expect(after.items.first?.completedAt == nowMs + 500)
+    }
 }
 
 private actor Counter {

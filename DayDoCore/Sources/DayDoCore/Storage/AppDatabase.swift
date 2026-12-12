@@ -374,6 +374,20 @@ final class AppDatabase: Sendable {
                   )
                 """)
         }
+        m.registerMigration("v11") { db in
+            try db.alter(table: "task") { t in
+                t.add(column: "repeatFrom", .text)
+                t.add(column: "completedBy", .text)
+            }
+            try db.alter(table: "checklistItem") { t in
+                t.add(column: "completedAt", .integer)
+            }
+            // Reset pull cursors so rows synced before v11 re-pull the new columns.
+            try db.execute(
+                sql: "DELETE FROM meta WHERE key = ?",
+                arguments: [SyncEngine.pullCursorsMetaKey]
+            )
+        }
         return m
     }
 }

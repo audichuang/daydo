@@ -93,11 +93,15 @@ struct TaskRecord: Codable, Hashable, Sendable, FetchableRecord, PersistableReco
     var timeZone: String?
     var reminders: [String]
     var repeatRule: String?
+    /// nil = repeat from scheduled due date; "completion" = repeat from completion date.
+    var repeatFrom: String? = nil
     var tags: [String]
     var assigneeId: String?
     var countdown: Bool = false
     var sortKey: String
     var completedAt: EpochMillis?
+    /// Member id who completed the task (cleared on uncomplete).
+    var completedBy: String? = nil
     /// Original text when the task was imported (mail, share sheet).
     var sourceRaw: String?
     /// Human note describing what the import cleaned up.
@@ -129,6 +133,7 @@ struct ChecklistItemRecord: Codable, Hashable, Sendable, FetchableRecord, Persis
     /// 0 open, 1 done (TickTick uses 0/1 for items).
     var status: Int
     var sortKey: String
+    var completedAt: EpochMillis? = nil
     var createdAt: EpochMillis
     var updatedAt: EpochMillis
     var deletedAt: EpochMillis?

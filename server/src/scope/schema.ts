@@ -97,11 +97,13 @@ export function ensureScopeSchema(sql: SqlStorage): void {
         timeZone TEXT,
         reminders TEXT NOT NULL DEFAULT '[]',
         repeatRule TEXT,
+        repeatFrom TEXT,
         tags TEXT NOT NULL DEFAULT '[]',
         assigneeId TEXT,
         countdown INTEGER NOT NULL DEFAULT 0,
         sortKey TEXT NOT NULL,
         completedAt INTEGER,
+        completedBy TEXT,
         sourceRaw TEXT,
         importNote TEXT,
         createdAt INTEGER NOT NULL,
@@ -121,6 +123,7 @@ export function ensureScopeSchema(sql: SqlStorage): void {
         title TEXT NOT NULL,
         status INTEGER NOT NULL DEFAULT 0,
         sortKey TEXT NOT NULL,
+        completedAt INTEGER,
         createdAt INTEGER NOT NULL,
         updatedAt INTEGER NOT NULL,
         deletedAt INTEGER,
@@ -225,5 +228,19 @@ export function ensureScopeSchema(sql: SqlStorage): void {
     .map((r) => String(r.name));
   if (!taskCols.includes('countdown')) {
     sql.exec('ALTER TABLE task ADD COLUMN countdown INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!taskCols.includes('repeatFrom')) {
+    sql.exec('ALTER TABLE task ADD COLUMN repeatFrom TEXT;');
+  }
+  if (!taskCols.includes('completedBy')) {
+    sql.exec('ALTER TABLE task ADD COLUMN completedBy TEXT;');
+  }
+
+  const checklistCols = sql
+    .exec('PRAGMA table_info(checklistItem)')
+    .toArray()
+    .map((r) => String(r.name));
+  if (!checklistCols.includes('completedAt')) {
+    sql.exec('ALTER TABLE checklistItem ADD COLUMN completedAt INTEGER;');
   }
 }

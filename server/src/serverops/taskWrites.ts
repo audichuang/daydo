@@ -74,12 +74,12 @@ export function patchTaskIntent(id: string, set: Record<string, unknown>): Write
   return { entity: 'task', entityId: id, set };
 }
 
-export function completeTaskIntent(id: string, nowMs: number): WriteIntent {
-  return patchTaskIntent(id, { status: 2, completedAt: nowMs });
+export function completeTaskIntent(id: string, nowMs: number, completedBy: string | null): WriteIntent {
+  return patchTaskIntent(id, { status: 2, completedAt: nowMs, completedBy });
 }
 
 export function uncompleteTaskIntent(id: string): WriteIntent {
-  return patchTaskIntent(id, { status: 0, completedAt: null });
+  return patchTaskIntent(id, { status: 0, completedAt: null, completedBy: null });
 }
 
 /** Restores a trashed task, optionally moving it (e.g. to the inbox when its original list is gone). */
@@ -233,9 +233,12 @@ export function patchTaskIntents(
     ...(patch.priority !== undefined && { priority: patch.priority }),
     ...(next !== undefined && !sameSchedule(next, cur) && scheduleColumns(next)),
     ...(patch.reminders !== undefined && { reminders: patch.reminders }),
-    ...(patch.repeatRule !== undefined && { repeatRule: patch.repeatRule }),
+    ...(patch.repeatRule !== undefined && {
+      repeatRule: patch.repeatRule,
+      ...(patch.repeatRule === null && { repeatFrom: null }),
+    }),
     ...(patch.countdown !== undefined && { countdown: patch.countdown }),
-    ...(next === null && cur !== null && { reminders: [], repeatRule: null }),
+    ...(next === null && cur !== null && { reminders: [], repeatRule: null, repeatFrom: null }),
   };
   const extra: WriteIntent[] = [];
   if (patch.tags !== undefined) {
@@ -256,7 +259,18 @@ export function patchTaskIntents(
 
 /** Columns a completed copy takes from the original as they are (Swift `copy = t`). */
 const COPIED_TASK_COLUMNS = Object.keys(ENTITY_FIELDS.task).filter(
-  (k) => !['id', 'status', 'completedAt', 'repeatRule', 'createdAt', 'updatedAt', 'deletedAt'].includes(k),
+  (k) =>
+    ![
+      'id',
+      'status',
+      'completedAt',
+      'completedBy',
+      'repeatRule',
+      'repeatFrom',
+      'createdAt',
+      'updatedAt',
+      'deletedAt',
+    ].includes(k),
 );
 
 /**
@@ -267,7 +281,7 @@ function copyIntent(snapshot: Snapshot, original: Record<string, unknown>, copyI
   const existing = snapshot.findRow('task', copyId);
   if (existing && isNil(existing.row.deletedAt)) {
     if (Number(existing.row.status ?? 0) === 2) return null;
-    return completeTaskIntent(copyId, nowMs);
+    return completeTaskIntent(copyId, nowMs, snapshot.meMemberId);
   }
   // A new row omits empty columns (as the App's op); a trashed one is overwritten column by column.
   const copied = Object.fromEntries(
@@ -281,7 +295,12 @@ function copyIntent(snapshot: Snapshot, original: Record<string, unknown>, copyI
       ...copied,
       status: 2,
       completedAt: nowMs,
-      ...(existing && { repeatRule: null, deletedAt: null }),
+      ...(snapshot.meMemberId !== null
+        ? { completedBy: snapshot.meMemberId }
+        : existing
+          ? { completedBy: null }
+          : {}),
+      ...(existing && { repeatRule: null, repeatFrom: null, deletedAt: null }),
     },
     verbatim: Object.keys(copied),
   };
@@ -313,6 +332,11 @@ async function checklistCopyIntents(
           title: item.title,
           status: item.status,
           sortKey: item.sortKey,
+          ...(!isNil(item.completedAt)
+            ? { completedAt: item.completedAt }
+            : existing
+              ? { completedAt: null }
+              : {}),
           createdAt: existing?.row.createdAt ?? nowMs,
           updatedAt: nowMs,
           ...(existing && { deletedAt: null }),
@@ -320,8 +344,8 @@ async function checklistCopyIntents(
         verbatim: ['sortKey'],
       });
     }
-    if (Number(item.status ?? 0) !== 0) {
-      reopens.push({ entity: 'checklistItem', entityId: String(item.id), set: { status: 0 } });
+    if (Number(item.status ?? 0) !== 0 || !isNil(item.completedAt)) {
+      reopens.push({ entity: 'checklistItem', entityId: String(item.id), set: { status: 0, completedAt: null } });
     }
   }
   return { copies, reopens };
@@ -352,7 +376,8 @@ export async function completeOccurrence(
   { defaultTimeZone, nowMs }: CompleteOccurrenceOptions,
 ): Promise<{ copyId: string; outcomes: WriteOutcome[] } | null> {
   const today = wallClockAt(nowMs, schedule.timeZone ?? defaultTimeZone).day;
-  const next = nextOccurrenceOnOrAfter(rule, schedule.startDay, today);
+  const base = task.row.repeatFrom === 'completion' ? today : schedule.startDay;
+  const next = nextOccurrenceOnOrAfter(rule, base, today);
   if (next === null) return null;
 
   const taskId = String(task.row.id);

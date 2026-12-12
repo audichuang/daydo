@@ -350,14 +350,14 @@ describe('Scope DO relocation round trip and continuity', () => {
       );
     `);
     const oldScope = new ScopeClass(oldState.ctx, { SYNC_FAULT: 'none' });
-    // Verify countdown is indeed at the end on old DO
+    // Verify countdown, repeatFrom, completedBy are appended via ALTER TABLE on old DO
     const oldCols = oldState.sqlite.prepare('PRAGMA table_info(task)').all().map((r: any) => r.name);
-    expect(oldCols[oldCols.length - 1]).toBe('countdown');
+    expect(oldCols.slice(-3)).toEqual(['countdown', 'repeatFrom', 'completedBy']);
 
     const freshState = createTestDoState();
     const freshScope = new ScopeClass(freshState.ctx, { SYNC_FAULT: 'none' });
     const freshCols = freshState.sqlite.prepare('PRAGMA table_info(task)').all().map((r: any) => r.name);
-    expect(freshCols[freshCols.length - 1]).not.toBe('countdown');
+    expect(freshCols.slice(-3)).not.toEqual(['countdown', 'repeatFrom', 'completedBy']);
 
     // Push a task to oldScope
     await oldScope.push({
@@ -375,7 +375,7 @@ describe('Scope DO relocation round trip and continuity', () => {
           entity: 'task',
           entityId: 't1',
           op: 'upsert',
-          fields: ['id', 'projectId', 'title', 'sortKey', 'createdAt', 'updatedAt', 'countdown'],
+          fields: ['id', 'projectId', 'title', 'sortKey', 'createdAt', 'updatedAt', 'countdown', 'repeatFrom', 'completedBy'],
           row: {
             id: 't1',
             projectId: 'p1',
@@ -384,6 +384,122 @@ describe('Scope DO relocation round trip and continuity', () => {
             createdAt: NOW_ISH,
             updatedAt: NOW_ISH,
             countdown: true,
+            repeatFrom: 'completion',
+            completedBy: 'm-a',
+          },
+        },
+      ],
+    });
+
+    oldScope.setRelocationState({ state: 'frozen', expect: 'live' });
+    freshScope.setRelocationState({ state: 'importing', expect: 'live' });
+    for (const table of Object.keys(oldScope.relocationStatus().tables)) {
+      const page = oldScope.exportPage({ table });
+      if (page.rows.length > 0) {
+        freshScope.importPage({ table, rows: page.rows });
+      }
+    }
+    expect(freshScope.digest().tables).toEqual(oldScope.digest().tables);
+  });
+
+  it('produces identical digests when old DO has task.repeatFrom, task.completedBy and checklistItem.completedAt appended via ALTER TABLE', async () => {
+    const oldState = createTestDoState();
+    oldState.sqlite.exec(`
+      CREATE TABLE task (
+        id TEXT PRIMARY KEY NOT NULL,
+        projectId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        priority INTEGER NOT NULL DEFAULT 0,
+        status INTEGER NOT NULL DEFAULT 0,
+        startDay TEXT,
+        startMinute INTEGER,
+        endDay TEXT,
+        endMinute INTEGER,
+        timeZone TEXT,
+        reminders TEXT NOT NULL DEFAULT '[]',
+        repeatRule TEXT,
+        tags TEXT NOT NULL DEFAULT '[]',
+        assigneeId TEXT,
+        countdown INTEGER NOT NULL DEFAULT 0,
+        sortKey TEXT NOT NULL,
+        completedAt INTEGER,
+        sourceRaw TEXT,
+        importNote TEXT,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deletedAt INTEGER,
+        clocks TEXT NOT NULL DEFAULT '{}',
+        serverSeq INTEGER NOT NULL,
+        purgedAt INTEGER
+      );
+      CREATE TABLE checklistItem (
+        id TEXT PRIMARY KEY NOT NULL,
+        taskId TEXT NOT NULL,
+        projectId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status INTEGER NOT NULL DEFAULT 0,
+        sortKey TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deletedAt INTEGER,
+        clocks TEXT NOT NULL DEFAULT '{}',
+        serverSeq INTEGER NOT NULL,
+        purgedAt INTEGER
+      );
+    `);
+    const oldScope = new ScopeClass(oldState.ctx, { SYNC_FAULT: 'none' });
+    const oldItemCols = oldState.sqlite.prepare('PRAGMA table_info(checklistItem)').all().map((r: any) => r.name);
+    expect(oldItemCols[oldItemCols.length - 1]).toBe('completedAt');
+
+    const freshState = createTestDoState();
+    const freshScope = new ScopeClass(freshState.ctx, { SYNC_FAULT: 'none' });
+    const freshItemCols = freshState.sqlite.prepare('PRAGMA table_info(checklistItem)').all().map((r: any) => r.name);
+    expect(freshItemCols[freshItemCols.length - 1]).not.toBe('completedAt');
+
+    await oldScope.push({
+      scope: 'u:u-a',
+      scopeUserId: 'u-a',
+      pusherUserId: 'u-a',
+      deviceId: 'dev-a',
+      memberships: { p1: 'owner' },
+      purgedProjects: [],
+      meMemberId: 'm-a',
+      ops: [
+        {
+          opId: 'op-t1',
+          hlc: `${Date.now()}:0000:dev-a`,
+          entity: 'task',
+          entityId: 't1',
+          op: 'upsert',
+          fields: ['id', 'projectId', 'title', 'sortKey', 'repeatFrom', 'completedBy', 'createdAt', 'updatedAt'],
+          row: {
+            id: 't1',
+            projectId: 'p1',
+            title: 'Migrated task',
+            sortKey: 'a0',
+            repeatFrom: 'completion',
+            completedBy: 'm-a',
+            createdAt: NOW_ISH,
+            updatedAt: NOW_ISH,
+          },
+        },
+        {
+          opId: 'op-c1',
+          hlc: `${Date.now()}:0001:dev-a`,
+          entity: 'checklistItem',
+          entityId: 'c1',
+          op: 'upsert',
+          fields: ['id', 'taskId', 'title', 'status', 'sortKey', 'completedAt', 'createdAt', 'updatedAt'],
+          row: {
+            id: 'c1',
+            taskId: 't1',
+            title: 'Done item',
+            status: 1,
+            sortKey: 'a0',
+            completedAt: NOW_ISH,
+            createdAt: NOW_ISH,
+            updatedAt: NOW_ISH,
           },
         },
       ],

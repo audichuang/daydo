@@ -198,7 +198,16 @@ public struct ChecklistItem: Codable, Hashable, Sendable, Identifiable {
     /// 0 open, 1 done.
     public var status: Int
     public var sortKey: String
+    public var completedAt: EpochMillis?
     public var isDone: Bool { status != 0 }
+
+    public init(id: String, title: String, status: Int, sortKey: String, completedAt: EpochMillis? = nil) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.sortKey = sortKey
+        self.completedAt = completedAt
+    }
 }
 
 public struct Attachment: Codable, Hashable, Sendable, Identifiable {
@@ -274,6 +283,8 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
     public var timeZone: String?
     public var reminders: [String]
     public var `repeat`: String?
+    /// nil = repeat from scheduled due date; "completion" = repeat from completion date.
+    public var repeatFrom: String?
     public var tags: [String]
     public var items: [ChecklistItem]
     public var assigneeId: String?
@@ -281,6 +292,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
     public let ownerId: String
     public var sortKey: String
     public var completedAt: EpochMillis?
+    public var completedBy: String?
     public var createdAt: EpochMillis
     public var updatedAt: EpochMillis
     public var deletedAt: EpochMillis?
@@ -316,7 +328,9 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         sourceRaw: String?,
         importNote: String?,
         countdown: Bool = false,
-        ownerId: String = ""
+        ownerId: String = "",
+        repeatFrom: String? = nil,
+        completedBy: String? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -331,12 +345,14 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         self.timeZone = timeZone
         self.reminders = reminders
         self.repeat = `repeat`
+        self.repeatFrom = repeatFrom
         self.tags = tags
         self.items = items
         self.assigneeId = assigneeId
         self.countdown = countdown
         self.sortKey = sortKey
         self.completedAt = completedAt
+        self.completedBy = completedBy
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
@@ -362,6 +378,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         timeZone = try c.decodeIfPresent(String.self, forKey: .timeZone)
         reminders = try c.decode([String].self, forKey: .reminders)
         `repeat` = try c.decodeIfPresent(String.self, forKey: .repeat)
+        repeatFrom = try c.decodeIfPresent(String.self, forKey: .repeatFrom)
         tags = try c.decode([String].self, forKey: .tags)
         items = try c.decode([ChecklistItem].self, forKey: .items)
         assigneeId = try c.decodeIfPresent(String.self, forKey: .assigneeId)
@@ -369,6 +386,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         ownerId = try c.decodeIfPresent(String.self, forKey: .ownerId) ?? ""
         sortKey = try c.decode(String.self, forKey: .sortKey)
         completedAt = try c.decodeIfPresent(EpochMillis.self, forKey: .completedAt)
+        completedBy = try c.decodeIfPresent(String.self, forKey: .completedBy)
         createdAt = try c.decode(EpochMillis.self, forKey: .createdAt)
         updatedAt = try c.decode(EpochMillis.self, forKey: .updatedAt)
         deletedAt = try c.decodeIfPresent(EpochMillis.self, forKey: .deletedAt)
@@ -380,8 +398,8 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
 
     /// JSON uses `timezone` like ticktick-mcp.
     enum CodingKeys: String, CodingKey {
-        case id, projectId, title, content, priority, status, schedule, start, due, allDay, reminders, `repeat`, tags, items
-        case assigneeId, countdown, ownerId, sortKey, completedAt, createdAt, updatedAt, deletedAt, attachments, commentCount, sourceRaw, importNote
+        case id, projectId, title, content, priority, status, schedule, start, due, allDay, reminders, `repeat`, repeatFrom, tags, items
+        case assigneeId, countdown, ownerId, sortKey, completedAt, completedBy, createdAt, updatedAt, deletedAt, attachments, commentCount, sourceRaw, importNote
         case timeZone = "timezone"
     }
 

@@ -942,4 +942,238 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         #expect(signedInUser == "user-v8")
         #expect(pendingOpIds == [opId])
     }
+
+    @Test func repeatFromValidationPersistenceClearingAndDuplicating() async throws {
+        let api = try await makeAPI()
+
+        // Invalid repeatFrom is rejected on create.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.createTask(CreateTaskInput(
+                title: "無效",
+                start: "2026-11-15",
+                repeat: "RRULE:FREQ=DAILY",
+                repeatFrom: "due"
+            ))
+        }
+
+        // repeatFrom without repeat is cleared to nil.
+        let noRepeat = try await api.createTask(CreateTaskInput(
+            title: "未重複",
+            start: "2026-11-15",
+            repeatFrom: "completion"
+        ))
+        #expect(noRepeat.repeatFrom == nil)
+
+        // repeatFrom with repeat persists and copies when duplicating.
+        let created = try await api.createTask(CreateTaskInput(
+            title: "定期換濾芯",
+            start: "2026-11-15T09:00:00+09:00",
+            timeZone: "Asia/Tokyo",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        #expect(created.repeatFrom == "completion")
+
+        let dup = try await api.createTask(CreateTaskInput(duplicating: created))
+        #expect(dup.repeatFrom == "completion")
+
+        // Updating repeatFrom alone does not touch schedule/timezone.
+        let seqBefore = (try await api.pendingChanges(limit: 500).last?.seq) ?? 0
+        var clearFrom = UpdateTaskInput(taskId: created.id)
+        clearFrom.repeatFrom = .clear
+        let afterClearFrom = try await api.updateTask(clearFrom)
+        #expect(afterClearFrom.repeatFrom == nil)
+        #expect(afterClearFrom.repeat == "RRULE:FREQ=DAILY;INTERVAL=3")
+        #expect(afterClearFrom.timeZone == "Asia/Tokyo")
+        let clearFromChanges = try await api.pendingChanges(limit: 500).filter { ($0.seq ?? 0) > seqBefore }
+        #expect(clearFromChanges.count == 1)
+        #expect(clearFromChanges[0].fields == ["repeatFrom"])
+
+        var setFrom = UpdateTaskInput(taskId: created.id)
+        setFrom.repeatFrom = .set("completion")
+        let afterSetFrom = try await api.updateTask(setFrom)
+        #expect(afterSetFrom.repeatFrom == "completion")
+
+        // Invalid repeatFrom is rejected on update.
+        var badPatch = UpdateTaskInput(taskId: created.id)
+        badPatch.repeatFrom = .set("bogus")
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTask(badPatch)
+        }
+
+        // Clearing repeat clears repeatFrom.
+        var clearRepeat = UpdateTaskInput(taskId: created.id)
+        clearRepeat.repeat = .clear
+        let afterClearRepeat = try await api.updateTask(clearRepeat)
+        #expect(afterClearRepeat.repeat == nil)
+        #expect(afterClearRepeat.repeatFrom == nil)
+
+        // Clearing schedule clears both repeat and repeatFrom.
+        var clearSchedule = UpdateTaskInput(taskId: dup.id)
+        clearSchedule.schedule = .clear
+        let afterClearSchedule = try await api.updateTask(clearSchedule)
+        #expect(afterClearSchedule.schedule == nil)
+        #expect(afterClearSchedule.repeat == nil)
+        #expect(afterClearSchedule.repeatFrom == nil)
+    }
+
+    @Test func repeatFromCompletionUsesTodayAsBaseIncludingUntilAndEarlyCompletion() async throws {
+        // Clock is fixed at 2026-11-15 (noon).
+        let api = try await makeAPI()
+        let me = try #require(try await api.listMembers().first(where: \.isMe))
+
+        // Overdue: startDay 2026-11-10, INTERVAL=3, today=2026-11-15 -> base=today -> 2026-11-18
+        // (with due-date base it would be 11-10 -> 11-13 -> 11-16).
+        let overdue = try await api.createTask(CreateTaskInput(
+            title: "逾期依完成日",
+            start: "2026-11-10",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        let overdueClone = try await api.completeTask(id: overdue.id)
+        #expect(overdueClone.id != overdue.id)
+        #expect(overdueClone.status == 2)
+        #expect(overdueClone.completedBy == me.id)
+        #expect(overdueClone.repeat == nil)
+        #expect(overdueClone.repeatFrom == nil)
+        let overdueAdvanced = try await api.getTask(id: overdue.id)
+        #expect(overdueAdvanced.schedule?.startDay == LocalDay(year: 2026, month: 11, day: 18))
+        #expect(overdueAdvanced.repeatFrom == "completion")
+        #expect(overdueAdvanced.completedBy == nil)
+
+        // Early completion: startDay 2026-11-20, INTERVAL=3, today=2026-11-15 -> base=today -> 2026-11-18.
+        let early = try await api.createTask(CreateTaskInput(
+            title: "提早完成",
+            start: "2026-11-20",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        _ = try await api.completeTask(id: early.id)
+        let earlyAdvanced = try await api.getTask(id: early.id)
+        #expect(earlyAdvanced.schedule?.startDay == LocalDay(year: 2026, month: 11, day: 18))
+
+        // Past UNTIL from completion date: 2026-11-15 + 3 = 2026-11-18 > 2026-11-17 -> plain complete, no clone.
+        let bounded = try await api.createTask(CreateTaskInput(
+            title: "有結束日依完成日",
+            start: "2026-11-10",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3;UNTIL=20261117",
+            repeatFrom: "completion"
+        ))
+        let boundedDone = try await api.completeTask(id: bounded.id)
+        #expect(boundedDone.id == bounded.id)
+        #expect(boundedDone.status == 2)
+        #expect(boundedDone.completedBy == me.id)
+    }
+
+    @Test func completedByOnPlainExistingCloneAndUncompleteAndChecklistCompletedAt() async throws {
+        let api = try await makeAPI()
+        let me = try #require(try await api.listMembers().first(where: \.isMe))
+
+        // Plain task complete sets completedBy; uncomplete clears it.
+        let plain = try await api.createTask(CreateTaskInput(title: "單次任務", subtasks: ["項目一", "項目二"]))
+        let item1 = plain.items[0]
+        #expect(item1.completedAt == nil)
+
+        let checked = try await api.updateChecklistItem(id: item1.id, title: nil, done: true)
+        #expect(checked.status == 1)
+        #expect(checked.completedAt == noon.epochMillis)
+
+        // Editing title alone preserves completedAt.
+        let renamed = try await api.updateChecklistItem(id: item1.id, title: "項目一改名", done: nil)
+        #expect(renamed.status == 1)
+        #expect(renamed.completedAt == noon.epochMillis)
+
+        let unchecked = try await api.updateChecklistItem(id: item1.id, title: nil, done: false)
+        #expect(unchecked.status == 0)
+        #expect(unchecked.completedAt == nil)
+
+        let plainDone = try await api.completeTask(id: plain.id)
+        #expect(plainDone.completedBy == me.id)
+        let plainReopened = try await api.uncompleteTask(id: plain.id)
+        #expect(plainReopened.completedBy == nil)
+
+        // Repeating task: clone copy keeps checklist completedAt; reopened original clears it.
+        let rep = try await api.createTask(CreateTaskInput(
+            title: "重複子項目",
+            start: "2026-11-15",
+            repeat: "RRULE:FREQ=DAILY",
+            subtasks: ["完成項", "未完成項"]
+        ))
+        _ = try await api.updateChecklistItem(id: rep.items[0].id, title: nil, done: true)
+        let clone = try await api.completeTask(id: rep.id)
+        #expect(clone.completedBy == me.id)
+        #expect(clone.items.count == 2)
+        #expect(clone.items[0].status == 1)
+        #expect(clone.items[0].completedAt == noon.epochMillis)
+        #expect(clone.items[1].status == 0)
+        #expect(clone.items[1].completedAt == nil)
+
+        let reopenedRep = try await api.getTask(id: rep.id)
+        #expect(reopenedRep.items.allSatisfy { $0.status == 0 && $0.completedAt == nil })
+
+        // Re-completing an existing open clone also sets completedBy.
+        let reopenedClone = try await api.uncompleteTask(id: clone.id)
+        #expect(reopenedClone.completedBy == nil)
+        var moveBack = UpdateTaskInput(taskId: rep.id)
+        moveBack.schedule = .set(.allDay(LocalDay(year: 2026, month: 11, day: 15)))
+        _ = try await api.updateTask(moveBack)
+        let reCompletedClone = try await api.completeTask(id: rep.id)
+        #expect(reCompletedClone.id == clone.id)
+        #expect(reCompletedClone.status == 2)
+        #expect(reCompletedClone.completedBy == me.id)
+    }
+
+    @Test func dateDraftDiffsRepeatFromAndCodableKeysUseSnakeCase() async throws {
+        let api = try await makeAPI()
+        let task = try await api.createTask(CreateTaskInput(
+            title: "草稿測試",
+            start: "2026-11-15T09:00:00-0500",
+            due: "2026-11-15T10:00:00-0500",
+            timeZone: "America/New_York",
+            repeat: "RRULE:FREQ=DAILY",
+            repeatFrom: "completion",
+            subtasks: ["子項"]
+        ))
+        _ = try await api.updateChecklistItem(id: task.items[0].id, title: nil, done: true)
+        let loaded = try await api.getTask(id: task.id)
+
+        // Unchanged draft leaves repeatFrom unset.
+        var draft = DateDraft(task: loaded)
+        #expect(draft.repeatFrom == "completion")
+        let unchanged = draft.updateInput(for: loaded)
+        #expect(unchanged.schedule.isUnset)
+        #expect(unchanged.repeat.isUnset)
+        #expect(unchanged.repeatFrom.isUnset)
+
+        // Changing repeatFrom alone leaves schedule unset.
+        draft.repeatFrom = nil
+        let clearOnly = draft.updateInput(for: loaded)
+        #expect(clearOnly.schedule.isUnset)
+        #expect(clearOnly.repeat.isUnset)
+        if case .clear = clearOnly.repeatFrom {} else { Issue.record("Expected repeatFrom .clear") }
+
+        // Clearing repeatRule clears repeatFrom even if draft.repeatFrom was still set.
+        var draftClearRepeat = DateDraft(task: loaded)
+        draftClearRepeat.repeatRule = nil
+        let clearedRepeat = draftClearRepeat.updateInput(for: loaded)
+        if case .clear = clearedRepeat.repeat {} else { Issue.record("Expected repeat .clear") }
+        if case .clear = clearedRepeat.repeatFrom {} else { Issue.record("Expected repeatFrom .clear") }
+
+        // Snake-case Codable round-trip for TodoTask, ChecklistItem, CreateTaskInput, UpdateTaskInput.
+        let encodedTask = try DayDoJSON.encoder.encode(loaded)
+        let taskJSON = try #require(String(data: encodedTask, encoding: .utf8))
+        #expect(taskJSON.contains("\"repeat_from\""))
+        #expect(taskJSON.contains("\"completed_at\""))
+        let decodedTask = try DayDoJSON.decoder.decode(TodoTask.self, from: encodedTask)
+        #expect(decodedTask.repeatFrom == "completion")
+        #expect(decodedTask.items[0].completedAt == noon.epochMillis)
+
+        var patch = UpdateTaskInput(taskId: loaded.id)
+        patch.repeatFrom = .set("completion")
+        let encodedPatch = try DayDoJSON.encoder.encode(patch)
+        let patchJSON = try #require(String(data: encodedPatch, encoding: .utf8))
+        #expect(patchJSON.contains("\"repeat_from\""))
+        let decodedPatch = try DayDoJSON.decoder.decode(UpdateTaskInput.self, from: encodedPatch)
+        #expect(decodedPatch.repeatFrom == .set("completion"))
+    }
 }

@@ -59,6 +59,7 @@ function checklistOf(snapshot: Snapshot, taskId: string) {
       title: String(c.row.title ?? ''),
       status: Number(c.row.status ?? 0),
       sort_key: String(c.row.sortKey ?? ''),
+      completed_at: nil(c.row.completedAt as number | null | undefined),
     }));
 }
 
@@ -98,11 +99,13 @@ export function formatTask(snapshot: Snapshot, t: SnapshotRow) {
     timezone: api.timezone,
     reminders: Array.isArray(r.reminders) ? (r.reminders as string[]) : [],
     repeat: nil(r.repeatRule as string | null | undefined),
+    repeat_from: nil(r.repeatFrom as string | null | undefined),
     countdown: r.countdown === true,
     tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
     items: checklistOf(snapshot, String(r.id)),
     attachments: attachmentsOf(snapshot, String(r.id)),
     completed_at: nil(r.completedAt as number | null | undefined),
+    completed_by: nil(r.completedBy as string | null | undefined),
     created_at: nil(r.createdAt as number | null | undefined),
     updated_at: nil(r.updatedAt as number | null | undefined),
     import_note: nil(r.importNote as string | null | undefined),

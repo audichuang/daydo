@@ -382,7 +382,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 ## 8. MCP 工具
 
 名稱與輸入欄位沿用 REF。
-- 任務的輸出形狀用 `spec/openapi.yaml` 的 `Task`（snake_case）：`id, project_id, title, content, priority, status, start, due, all_day, timezone, reminders, repeat, countdown, tags, items, attachments, completed_at, created_at, updated_at, import_note`。
+- 任務的輸出形狀用 `spec/openapi.yaml` 的 `Task`（snake_case）：`id, project_id, title, content, priority, status, start, due, all_day, timezone, reminders, repeat, repeat_from, countdown, tags, items, attachments, completed_at, completed_by, created_at, updated_at, import_note`；其中 `items[]` 含 `id, title, status, sort_key, completed_at`。
 - 清單的輸出多帶 `role` 與 `can_write`，讓 AI 不要一直嘗試寫唯讀清單。
 - 列表型工具輸出摘要：`content` 截成 100 字，`items` 與 `attachments` 改成數量。
 
@@ -401,7 +401,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | `create_task` | write | `project_id*`、`title*`、`content`、`priority`（none／low／medium／high）、`start`、`due`、`all_day`、`timezone`、`reminder`、`repeat`、`countdown`、`subtasks`、`tags`。有 `reminder` 卻沒有日期時拒絕；`content` 裡字面的 `\n` 轉成真換行；清單必須可寫。描述沿用 REF 的規則，拿掉 TickTick 專屬段落與重述 enum 的優先級條目；「建立前先查」改指向 `search_tasks`，只有未完成的同名任務才改用 `update_task`（它不能重新開啟已完成的任務） |
 | `update_task` | idempotent-overwrite | 同上，加 `task_id*`。`repeat:""` 清除重複；`start:""` 清除排程，同時清 reminders 與 repeat；`subtasks` 整份取代（舊項目軟刪除，以新 id 重建，與 App 相同） |
 | `complete_task` | idempotent-write | 見下 |
-| `uncomplete_task` | idempotent-write | `project_id*`、`task_id*`；任務須在該清單且清單可寫；設 `status=0`、`completedAt=null`。已是未完成時原樣回傳；已完成副本直接重新開啟（不回推原重複任務） |
+| `uncomplete_task` | idempotent-write | `project_id*`、`task_id*`；任務須在該清單且清單可寫；設 `status=0`、`completedAt=null`、`completedBy=null`。已是未完成時原樣回傳；已完成副本直接重新開啟（不回推原重複任務） |
 | `restore_task` | idempotent-write | `task_id*`、`project_id` 可選；還原軟刪除任務：原清單仍在且可寫則清 `deletedAt`，原清單已刪除或不存在則移至收件匣再清 `deletedAt`；未被刪除時原樣回傳（不因帶原 `project_id` 報錯）；已永久刪除報錯；仍在垃圾桶且帶 `project_id` 不符時報錯 |
 | `delete_task` | destructive | **軟刪除**（`deletedAt`），可以從 App 垃圾桶還原；回 `{deleted:true, task_id, title}`。任務不在該清單時報錯 |
 | `move_task` | idempotent-write | `task_id*`、`from_project_id*`、`to_project_id*`；兩邊都要有寫入權 |
@@ -422,14 +422,14 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 - 讀取（`complete_task`）維持寬鬆，既有的不支援欄位與序數 `BYDAY` 仍可繼續重複。
 
 **`complete_task`**
-- 非重複任務：寫 `status=2` 與 `completedAt`。
+- 非重複任務：寫 `status=2`、`completedAt` 與 `completedBy`（呼叫者的 `meMemberId`）。
 - 重複任務照 `LocalDayDoAPI.completeTask`：
-  1. 先用 `timeZone ?? DEFAULT_TIMEZONE` 算出的「今天」補進度求下一次日期（最多 1000 次）。若下一次落在 `UNTIL` 之後，不寫副本也不動 checklist，直接照非重複任務完成原任務。
+  1. 先用 `timeZone ?? DEFAULT_TIMEZONE` 算出的「今天」補進度求下一次日期（最多 1000 次）；基準日依 `repeatFrom`：`repeatFrom === "completion"` 用今天，否則用原任務 `startDay`。若下一次落在 `UNTIL` 之後，不寫副本也不動 checklist，直接照非重複任務完成原任務。
   2. 副本 id 用 `uuidv5("<taskId>|<startDay>|<startMinute 或空字串>")`。
      - snapshot 裡該 id 有 `purgedAt` 時，改用 v7。
      - push 回應的 row 帶 `purgedAt` 時（tombstone 不在 snapshot 裡），以 v7 再送一次。
-  3. 副本已存在且未刪除時，只更新狀態。
-  4. 複製原任務的未刪除 checklist（v5 id），並把原項目重設成未完成。
+  3. 副本已存在且未刪除時，只更新 `status`、`completedAt` 與 `completedBy`；新建或重建已刪除副本時設 `completedBy` 並清掉 `repeatRule` 與 `repeatFrom`。
+  4. 複製原任務的未刪除 checklist（v5 id，保留 `completedAt`），並把原項目重設成未完成（`status=0`、`completedAt=null`）。
   5. 原任務 `moved(to: next)`。
   6. `updatedAt=max(now, 舊值+1)`。
   7. op 順序：副本 → checklist → 原任務。回傳副本。

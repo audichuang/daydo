@@ -581,12 +581,25 @@ describe('sync merge', () => {
     expect(recurring.timeZone).toBe('Asia/Taipei');
     expect(recurring.countdown).toBe(true);
 
+    // Verify completed recurring copy carries completedBy from the member row
+    const meEntry = entries.find((e) => e.entity === 'member')!;
+    const completedCopyEntry = entries.find(
+      (e) => e.entity === 'task' && e.state.row.title === '每週讀書會' && e.state.row.status === 2,
+    )!;
+    const completedCopy = serializePublicRow(
+      'task',
+      completedCopyEntry.state.row,
+      completedCopyEntry.state.purgedAt,
+    );
+    expect(completedCopy.completedBy).toBe(meEntry.state.row.id);
+
     // Verify cleared + soft-deleted + purged task
     const purgedEntry = entries.find(
       (e) => e.entity === 'task' && e.state.purgedAt !== null,
     )!.state;
     const purgedRow = serializePublicRow('task', purgedEntry.row, purgedEntry.purgedAt);
     expect(purgedRow.repeatRule).toBeUndefined();
+    expect(purgedRow.repeatFrom).toBeUndefined();
     expect(purgedRow.startDay).toBeUndefined();
     expect(purgedRow.startMinute).toBeUndefined();
     expect(purgedRow.timeZone).toBeUndefined();
@@ -662,6 +675,87 @@ describe('sync merge', () => {
         expect(typeof pub.isInbox).toBe('boolean');
       }
     }
+  });
+
+  it('round-trips nullable task.repeatFrom, task.completedBy, and checklistItem.completedAt fields', () => {
+    const taskOp = validateSyncOp({
+      opId: 'op-t-c2',
+      entity: 'task',
+      entityId: 't-c2',
+      op: 'upsert',
+      hlc: hlc1,
+      fields: ['id', 'projectId', 'title', 'repeatRule', 'repeatFrom', 'status', 'completedAt', 'completedBy', 'sortKey', 'createdAt', 'updatedAt'],
+      row: {
+        id: 't-c2',
+        projectId: 'p1',
+        title: 'Repeat from completion',
+        repeatRule: 'RRULE:FREQ=DAILY',
+        repeatFrom: 'completion',
+        status: 2,
+        completedAt: 2000,
+        completedBy: 'm-1',
+        sortKey: 'a0',
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    });
+    expect(taskOp.ok).toBe(true);
+    if (!taskOp.ok) return;
+    const mergedTask = mergeOp(null, taskOp.op, 2000);
+    const dbTask = stateToDbValues('task', { ...mergedTask, serverSeq: 1 });
+    expect(dbTask.repeatFrom).toBe('completion');
+    expect(dbTask.completedBy).toBe('m-1');
+    const restoredTask = dbRecordToState('task', dbTask);
+    expect(serializePublicRow('task', restoredTask.row, restoredTask.purgedAt)).toMatchObject({
+      repeatFrom: 'completion',
+      completedBy: 'm-1',
+    });
+
+    const clearedTask = mergeOp(
+      mergedTask,
+      {
+        entity: 'task',
+        entityId: 't-c2',
+        op: 'upsert',
+        hlc: hlc2,
+        fields: ['repeatFrom', 'completedBy'],
+        row: { id: 't-c2' },
+      },
+      3000,
+    );
+    expect(clearedTask.row.repeatFrom).toBeNull();
+    expect(clearedTask.row.completedBy).toBeNull();
+    const pubClearedTask = serializePublicRow('task', clearedTask.row, null);
+    expect(pubClearedTask.repeatFrom).toBeUndefined();
+    expect(pubClearedTask.completedBy).toBeUndefined();
+
+    const itemOp = validateSyncOp({
+      opId: 'op-c-c2',
+      entity: 'checklistItem',
+      entityId: 'c-c2',
+      op: 'upsert',
+      hlc: hlc1,
+      fields: ['id', 'taskId', 'title', 'status', 'sortKey', 'completedAt', 'createdAt', 'updatedAt'],
+      row: {
+        id: 'c-c2',
+        taskId: 't-c2',
+        title: 'Done step',
+        status: 1,
+        sortKey: 'a0',
+        completedAt: 2500,
+        createdAt: 1000,
+        updatedAt: 2500,
+      },
+    });
+    expect(itemOp.ok).toBe(true);
+    if (!itemOp.ok) return;
+    const mergedItem = mergeOp(null, itemOp.op, 2500);
+    const dbItem = stateToDbValues('checklistItem', { ...mergedItem, serverSeq: 2 });
+    expect(dbItem.completedAt).toBe(2500);
+    const restoredItem = dbRecordToState('checklistItem', dbItem);
+    expect(serializePublicRow('checklistItem', restoredItem.row, restoredItem.purgedAt)).toMatchObject({
+      completedAt: 2500,
+    });
   });
 
   it('rejects prototype-chain field names without throwing (Finding 5)', () => {

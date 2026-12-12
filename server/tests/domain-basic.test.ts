@@ -17,16 +17,16 @@ const fixturePath = path.resolve(__dirname, '../../spec/fixtures/sync-ops.json')
 
 describe('uuid', () => {
   it('uuidv5 matches the Swift vector', async () => {
-    expect(await uuidv5('01a1ef06-b34a-7d85-86a8-d4f2b004f094|2026-11-15|1140')).toBe(
-      '90507cf8-1026-5591-aa81-b3335371de82',
+    expect(await uuidv5('01a26afd-7563-7cc0-bcde-880fb7b257c6|2026-11-15|1140')).toBe(
+      '5cb118b8-338d-5a18-9ba4-4976335f2ef5',
     );
   });
 
   it('uuidv5 ids in the sync fixture are reproduced', async () => {
     const text = readFileSync(fixturePath, 'utf8');
-    expect(text).toContain('90507cf8-1026-5591-aa81-b3335371de82');
-    expect(await uuidv5('01a1ef06-b34a-7d85-86a8-d4f2b004f094|2026-11-15|1140')).toBe(
-      '90507cf8-1026-5591-aa81-b3335371de82',
+    expect(text).toContain('5cb118b8-338d-5a18-9ba4-4976335f2ef5');
+    expect(await uuidv5('01a26afd-7563-7cc0-bcde-880fb7b257c6|2026-11-15|1140')).toBe(
+      '5cb118b8-338d-5a18-9ba4-4976335f2ef5',
     );
   });
 

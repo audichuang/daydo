@@ -33,6 +33,7 @@ import {
   tagIntents,
   taskListDenial,
   trashTaskIntent,
+  uncompleteTaskIntent,
 } from '../src/serverops/taskWrites';
 import { rowSchedule } from '../src/serverops/values';
 import type { MembershipRole } from '../src/sync/entities';
@@ -139,8 +140,17 @@ describe('task intents', () => {
     expect(Object.keys(createTaskIntent('t1', columns).set)).not.toContain('repeatRule');
   });
 
-  it('completes, trashes and moves with only the columns that change', () => {
-    expect(completeTaskIntent('t1', 5)).toEqual({ entity: 'task', entityId: 't1', set: { status: 2, completedAt: 5 } });
+  it('completes, uncompletes, trashes and moves with only the columns that change', () => {
+    expect(completeTaskIntent('t1', 5, 'm-a')).toEqual({
+      entity: 'task',
+      entityId: 't1',
+      set: { status: 2, completedAt: 5, completedBy: 'm-a' },
+    });
+    expect(uncompleteTaskIntent('t1')).toEqual({
+      entity: 'task',
+      entityId: 't1',
+      set: { status: 0, completedAt: null, completedBy: null },
+    });
     expect(trashTaskIntent('t1', 5)).toEqual({ entity: 'task', entityId: 't1', set: { deletedAt: 5 } });
     expect(moveTaskIntent('t1', 'p2')).toEqual({ entity: 'task', entityId: 't1', set: { projectId: 'p2' } });
   });
@@ -225,9 +235,11 @@ describe('patchTaskIntents', () => {
     expect(intent!.set).toEqual({ startDay: '2026-11-20', startMinute: 540, endDay: '2026-11-20', endMinute: 600, timeZone: 'Asia/Tokyo' });
   });
 
-  it('clears reminders and repeat with a cleared date, but not when the task had none', () => {
+  it('clears reminders, repeat and repeatFrom with a cleared date or cleared repeat', () => {
     const [cleared] = patchTaskIntents(snap, 'u-a', task, { schedule: null }, NOW_ISH)!;
-    expect(cleared!.set).toMatchObject({ startDay: null, reminders: [], repeatRule: null });
+    expect(cleared!.set).toMatchObject({ startDay: null, reminders: [], repeatRule: null, repeatFrom: null });
+    const [clearedRepeat] = patchTaskIntents(snap, 'u-a', task, { repeatRule: null }, NOW_ISH)!;
+    expect(clearedRepeat!.set).toMatchObject({ repeatRule: null, repeatFrom: null });
     expect(patchTaskIntents(snap, 'u-a', dateless, { schedule: null }, NOW_ISH)).toBeNull();
   });
 
@@ -323,12 +335,12 @@ const FIXTURE = JSON.parse(readFileSync(path.resolve(__dirname, '../../spec/fixt
   ops: Array<Record<string, any>>;
 };
 const FIX_NOW = 1794715200000; // 2026-11-15 12:00 Asia/Taipei, the App's clock when it wrote the fixture
-const FIX_PROJECT_ID = '01a1ef06-b334-77f8-87b9-bde8242af560';
-const FIX_TASK_ID = '01a1ef06-b34a-7d85-86a8-d4f2b004f094';
-const FIX_COPY_ID = '90507cf8-1026-5591-aa81-b3335371de82';
-const FIX_ITEM_ID = '01a1ef06-b34a-79dc-be0e-4f3db4f50359';
-const FIX_ITEM_COPY_ID = '43c56c93-c1b9-59ae-aa1c-2d7e93f0f211';
-const FIX_MEMBER_ID = '01a1ef06-b325-7b4b-a977-cd79561b2f45';
+const FIX_PROJECT_ID = '01a26afd-7560-7b71-81b7-ec703fa5283f';
+const FIX_TASK_ID = '01a26afd-7563-7cc0-bcde-880fb7b257c6';
+const FIX_COPY_ID = '5cb118b8-338d-5a18-9ba4-4976335f2ef5';
+const FIX_ITEM_ID = '01a26afd-7564-7320-94be-1c10d6aea611';
+const FIX_ITEM_COPY_ID = '17097317-dba4-5284-a44c-54413fe6335a';
+const FIX_MEMBER_ID = '01a26afd-755b-7d66-b366-6336c06c45ba';
 
 /** The fixture op that writes `entityId`, the n-th one when it is written several times. */
 function fixtureOp(entityId: string, nth = 0): Record<string, any> {
@@ -377,15 +389,16 @@ describe('completeOccurrence', () => {
       startDay: fixMoved.startDay, endDay: fixMoved.endDay, startMinute: 1140, endMinute: 1230,
       status: 0, repeatRule: 'RRULE:FREQ=WEEKLY', updatedAt: fixMoved.updatedAt,
     });
-    expect(pulled(res, 'task', FIX_COPY_ID)).toMatchObject({ status: 2, completedAt: FIX_NOW, startDay: '2026-11-15' });
+    expect(pulled(res, 'task', FIX_COPY_ID)).toMatchObject({ status: 2, completedAt: FIX_NOW, completedBy: FIX_MEMBER_ID, startDay: '2026-11-15' });
     expect(pulled(res, 'checklistItem', FIX_ITEM_COPY_ID)).toMatchObject({ taskId: FIX_COPY_ID, title: '準備章節摘要' });
   });
 
-  it('copies live checklist items with their status, then reopens the done originals in a later push', async () => {
+  it('copies live checklist items with their status and completedAt, then reopens the done originals clearing completedAt', async () => {
     const h = createHarness();
     await seedRepeating(h);
+    const doneAt = NOW_ISH - 5000;
     await h.devicePush('u-a', [
-      deviceOp(h, 'checklistItem', { id: 'c1', taskId: 'rep', title: 'done one', status: 1, sortKey: 'a0', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+      deviceOp(h, 'checklistItem', { id: 'c1', taskId: 'rep', title: 'done one', status: 1, completedAt: doneAt, sortKey: 'a0', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
       deviceOp(h, 'checklistItem', { id: 'c2', taskId: 'rep', title: 'open one', status: 0, sortKey: 'b', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
       deviceOp(h, 'checklistItem', { id: 'c3', taskId: 'rep', title: 'trashed', status: 0, sortKey: 'c', createdAt: NOW_ISH, updatedAt: NOW_ISH, deletedAt: NOW_ISH }),
     ]);
@@ -393,13 +406,17 @@ describe('completeOccurrence', () => {
     const r = await complete(h, 'u-a', 'rep');
     const copyId = await repCopyId();
     const [c1Copy, c2Copy] = [await uuidv5(`${copyId}|c1`), await uuidv5(`${copyId}|c2`)];
-    expect(r.items.map((i) => [i.id, i.title, i.status])).toEqual([[c1Copy, 'done one', 1], [c2Copy, 'open one', 0]]);
+    expect(r.items.map((i) => [i.id, i.title, i.status, i.completedAt ?? null])).toEqual([
+      [c1Copy, 'done one', 1, doneAt],
+      [c2Copy, 'open one', 0, null],
+    ]);
     const statuses = (n: number) => serverCalls(h)[n]!.ops.map((o) => [o.entityId, (o.row as Record<string, unknown>).status]);
     expect(statuses(1)).toEqual([[c1Copy, 1], [c2Copy, 0]]);
     expect(statuses(2)).toEqual([['c1', 0]]);
     const res = await h.pull('u-a');
     expect(pulled(res, 'checklistItem', 'c1')).toMatchObject({ status: 0, taskId: 'rep' });
-    expect(pulled(res, 'checklistItem', c1Copy)).toMatchObject({ status: 1, taskId: copyId, sortKey: 'a0' });
+    expect(pulled(res, 'checklistItem', 'c1')?.completedAt).toBeUndefined();
+    expect(pulled(res, 'checklistItem', c1Copy)).toMatchObject({ status: 1, completedAt: doneAt, taskId: copyId, sortKey: 'a0' });
   });
 
   it('uses a v7 copy id when the snapshot already holds a tombstone for the v5 id', async () => {
@@ -458,7 +475,8 @@ describe('completeOccurrence', () => {
     expect(r.copy).toMatchObject({ status: 2, title: 'old copy' });
     const copyOp = serverCalls(h)[0]!.ops[0]!;
     expect(copyOp.entityId).toBe(v5);
-    expect([...(copyOp.fields as string[])].sort()).toEqual(['completedAt', 'status', 'updatedAt']);
+    expect([...(copyOp.fields as string[])].sort()).toEqual(['completedAt', 'completedBy', 'status', 'updatedAt']);
+    expect(r.copy).toMatchObject({ status: 2, completedBy: 'm-a' });
 
     // Move the original back onto the same occurrence: the completed copy is reused, not rewritten.
     await h.devicePush('u-a', [
@@ -581,5 +599,23 @@ describe('completeOccurrence', () => {
     expect(second).toBeNull();
     expect(serverCalls(h)).toEqual([]);
     expect(pulled(await h.pull('u-a'), 'task', 'rep')).toMatchObject({ startDay: '2026-11-16', status: 0 });
+  });
+
+  it('uses today as the base when repeatFrom is completion, and excludes repeatFrom and original completedBy from the clone', async () => {
+    const h = createHarness();
+    // Overdue task: startDay 2026-11-10, INTERVAL=3, today=2026-11-15 -> next = 2026-11-18 (due-based would be 2026-11-16).
+    await seedRepeating(h, {
+      startDay: '2026-11-10',
+      endDay: '2026-11-10',
+      repeatRule: 'RRULE:FREQ=DAILY;INTERVAL=3',
+      repeatFrom: 'completion',
+    });
+    const r = await complete(h, 'u-a', 'rep');
+    const res = await h.pull('u-a');
+    expect(pulled(res, 'task', 'rep')).toMatchObject({ startDay: '2026-11-18', endDay: '2026-11-18', repeatFrom: 'completion', status: 0 });
+    const clone = pulled(res, 'task', r.copyId)!;
+    expect(clone).toMatchObject({ status: 2, completedAt: FIX_NOW, completedBy: 'm-a' });
+    expect(clone.repeatRule).toBeUndefined();
+    expect(clone.repeatFrom).toBeUndefined();
   });
 });

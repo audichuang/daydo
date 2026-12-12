@@ -128,14 +128,15 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
                 priority: Priority(rawValue: r.priority) ?? .none, status: r.status,
                 schedule: sched, start: sched?.apiStart, due: sched?.apiDue, allDay: sched?.isAllDay ?? false,
                 timeZone: r.timeZone, reminders: r.reminders, repeat: r.repeatRule, tags: r.tags,
-                items: (itemsBy[r.id] ?? []).sorted { $0.sortKey < $1.sortKey }.map { ChecklistItem(id: $0.id, title: $0.title, status: $0.status, sortKey: $0.sortKey) },
+                items: (itemsBy[r.id] ?? []).sorted { $0.sortKey < $1.sortKey }.map { ChecklistItem(id: $0.id, title: $0.title, status: $0.status, sortKey: $0.sortKey, completedAt: $0.completedAt) },
                 assigneeId: r.assigneeId, sortKey: r.sortKey, completedAt: r.completedAt,
                 createdAt: r.createdAt, updatedAt: r.updatedAt, deletedAt: r.deletedAt,
                 attachments: (attsBy[r.id] ?? []).sorted { $0.createdAt < $1.createdAt }.map {
                     Attachment(id: $0.id, fileName: $0.fileName, size: $0.size, mimeType: $0.mimeType, localPath: $0.localPath, originalPath: $0.originalPath, createdAt: $0.createdAt)
                 },
                 commentCount: counts[r.id] ?? 0, sourceRaw: r.sourceRaw, importNote: r.importNote,
-                countdown: r.countdown, ownerId: resolvedOwnerIds[r.id] ?? "")
+                countdown: r.countdown, ownerId: resolvedOwnerIds[r.id] ?? "",
+                repeatFrom: r.repeatFrom, completedBy: r.completedBy)
         }
     }
 
@@ -272,6 +273,12 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
     static func validateRepeat(_ s: String) throws -> String {
         guard let r = Recurrence(writableRRule: s) else { throw DayDoError.invalid("Unsupported repeat rule: \(s)") }
         return s.uppercased().hasPrefix("RRULE:") ? s : r.rrule
+    }
+
+    static func validateRepeatFrom(_ s: String) throws -> String? {
+        if s.isEmpty { return nil }
+        guard s == "completion" else { throw DayDoError.invalid("Unsupported repeat_from: \(s)") }
+        return s
     }
 }
 
@@ -608,7 +615,7 @@ extension LocalDayDoAPI {
                     .order(Column("sortKey"))
                     .fetchAll(db)
                 for item in items {
-                    let ic = ChecklistItemRecord(id: ID.make(), taskId: tc.id, title: item.title, status: item.status, sortKey: item.sortKey, createdAt: now, updatedAt: now)
+                    let ic = ChecklistItemRecord(id: ID.make(), taskId: tc.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt, createdAt: now, updatedAt: now)
                     try Outbox.save(ic, entity: "checklistItem", id: ic.id, in: db, now: now)
                 }
                 let atts = try AttachmentRecord
@@ -1061,6 +1068,8 @@ extension LocalDayDoAPI {
             guard schedule != nil else { throw DayDoError.invalid("repeat needs a start/due date") }
             return try Self.validateRepeat(r)
         }()
+        let validatedRepeatFrom: String? = try input.repeatFrom.flatMap { try Self.validateRepeatFrom($0) }
+        let repeatFrom: String? = rrule != nil ? validatedRepeatFrom : nil
         let now = now()
         return try await writer.write { db in
             let pid = try input.projectId ?? self.inbox(db).id
@@ -1071,7 +1080,7 @@ extension LocalDayDoAPI {
             let tags = try self.normalizeTags(db, input.tags ?? [], now: now)
             var t = TaskRecord(id: ID.make(), projectId: pid, title: title, content: input.content ?? "",
                                priority: (input.priority ?? .none).rawValue, status: 0,
-                               reminders: reminders, repeatRule: rrule, tags: tags, assigneeId: input.assigneeId,
+                               reminders: reminders, repeatRule: rrule, repeatFrom: repeatFrom, tags: tags, assigneeId: input.assigneeId,
                                countdown: input.countdown ?? false,
                                sortKey: SortKey.before(first), completedAt: nil,
                                sourceRaw: input.sourceRaw, importNote: input.importNote,
@@ -1139,8 +1148,17 @@ extension LocalDayDoAPI {
             if let r = explicitReminders { t.reminders = r }
             switch input.repeat {
             case .unset: break
-            case .clear: t.repeatRule = nil
-            case let .set(s): t.repeatRule = s.isEmpty ? nil : try Self.validateRepeat(s)
+            case .clear:
+                t.repeatRule = nil
+                t.repeatFrom = nil
+            case let .set(s):
+                t.repeatRule = s.isEmpty ? nil : try Self.validateRepeat(s)
+                if t.repeatRule == nil { t.repeatFrom = nil }
+            }
+            switch input.repeatFrom {
+            case .unset: break
+            case .clear: t.repeatFrom = nil
+            case let .set(s): t.repeatFrom = try Self.validateRepeatFrom(s)
             }
             if t.schedule == nil {
                 if let r = explicitReminders, !r.isEmpty {
@@ -1148,6 +1166,10 @@ extension LocalDayDoAPI {
                 }
                 t.reminders = []
                 t.repeatRule = nil
+                t.repeatFrom = nil
+            }
+            if t.repeatRule == nil {
+                t.repeatFrom = nil
             }
             if let tags = input.tags { t.tags = try self.normalizeTags(db, tags, now: now) }
             switch input.assigneeId {
@@ -1191,9 +1213,10 @@ extension LocalDayDoAPI {
             if let expected = ifUpdatedAt, t.updatedAt != expected {
                 return try self.task(db, t)
             }
+            let meId = try self.me(db).id
             if let rule = t.repeatRule.flatMap(Recurrence.init(rrule:)),
                let s = t.schedule,
-               let next = rule.nextOccurrence(after: s.startDay, notBefore: self.today) {
+               let next = rule.nextOccurrence(after: t.repeatFrom == "completion" ? self.today : s.startDay, notBefore: self.today) {
                 let minutePart = s.startMinute.map(String.init) ?? ""
                 let deterministicId = ID.v5(name: "\(t.id)|\(s.startDay.description)|\(minutePart)")
                 let cloneId = try PurgedId.contains(entity: "task", id: deterministicId, in: db) ? ID.make() : deterministicId
@@ -1205,6 +1228,7 @@ extension LocalDayDoAPI {
                     } else {
                         existing.status = 2
                         existing.completedAt = now
+                        existing.completedBy = meId
                         existing.updatedAt = now
                         try self.saveTask(db, existing)
                         done = existing
@@ -1214,7 +1238,9 @@ extension LocalDayDoAPI {
                     copy.id = cloneId
                     copy.status = 2
                     copy.completedAt = now
+                    copy.completedBy = meId
                     copy.repeatRule = nil
+                    copy.repeatFrom = nil
                     copy.createdAt = existingClone?.createdAt ?? now
                     copy.updatedAt = now
                     try self.saveTask(db, copy)
@@ -1225,11 +1251,12 @@ extension LocalDayDoAPI {
                     let copyId = ID.v5(name: "\(cloneId)|\(item.id)")
                     let existingItem = try ChecklistItemRecord.fetchOne(db, key: copyId)
                     if existingItem == nil || existingItem?.deletedAt != nil {
-                        let copy = ChecklistItemRecord(id: copyId, taskId: cloneId, title: item.title, status: item.status, sortKey: item.sortKey, createdAt: existingItem?.createdAt ?? now, updatedAt: now)
+                        let copy = ChecklistItemRecord(id: copyId, taskId: cloneId, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt, createdAt: existingItem?.createdAt ?? now, updatedAt: now)
                         try Outbox.save(copy, entity: "checklistItem", id: copy.id, in: db, now: now)
                     }
-                    if item.status != 0 {
+                    if item.status != 0 || item.completedAt != nil {
                         item.status = 0
+                        item.completedAt = nil
                         item.updatedAt = now
                         try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
                     }
@@ -1241,6 +1268,7 @@ extension LocalDayDoAPI {
             }
             t.status = 2
             t.completedAt = now
+            t.completedBy = meId
             t.updatedAt = now
             try self.saveTask(db, t)
             return try self.task(db, t)
@@ -1255,6 +1283,7 @@ extension LocalDayDoAPI {
             try self.requirePermission(.writeTasks, in: db, project: p)
             t.status = 0
             t.completedAt = nil
+            t.completedBy = nil
             t.updatedAt = now
             try self.saveTask(db, t)
             return try self.task(db, t)
@@ -1351,7 +1380,7 @@ extension LocalDayDoAPI {
             let last = try String.fetchOne(db, sql: "SELECT MAX(sortKey) FROM checklistItem WHERE taskId = ?", arguments: [taskId])
             let item = ChecklistItemRecord(id: ID.make(), taskId: taskId, title: title, status: 0, sortKey: SortKey.after(last), createdAt: now, updatedAt: now)
             try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
-            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey)
+            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt)
         }
     }
 
@@ -1363,10 +1392,13 @@ extension LocalDayDoAPI {
             let p = try self.projectRecord(db, t.projectId)
             try self.requirePermission(.writeTasks, in: db, project: p)
             if let title { item.title = title }
-            if let done { item.status = done ? 1 : 0 }
+            if let done {
+                item.status = done ? 1 : 0
+                item.completedAt = done ? now : nil
+            }
             item.updatedAt = now
             try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
-            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey)
+            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt)
         }
     }
 

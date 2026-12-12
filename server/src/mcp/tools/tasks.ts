@@ -302,7 +302,7 @@ export function taskWriteTools(): ToolDef[] {
             return formatTask(view, row);
           }
         }
-        await session.write([completeTaskIntent(taskId, now)]);
+        await session.write([completeTaskIntent(taskId, now, snapshot.meMemberId)]);
         const { view, row } = session.readBack('task', taskId);
         return formatTask(view, row);
       },

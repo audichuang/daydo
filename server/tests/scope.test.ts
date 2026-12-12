@@ -1821,4 +1821,124 @@ describe('Scope DO T5b serverTime & inbox RPC', () => {
     const oldRow = pulled.rows.find((r) => r.entity === 'task' && 'row' in r && r.row.id === 't-old');
     expect(oldRow && 'row' in oldRow ? oldRow.row.countdown : undefined).toBe(false);
   });
+
+  it('upgrades existing task and checklistItem tables lacking repeatFrom, completedBy, and completedAt', async () => {
+    const doState = createTestDoState();
+    doState.sqlite.exec(`
+      CREATE TABLE task (
+        id TEXT PRIMARY KEY NOT NULL,
+        projectId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        priority INTEGER NOT NULL DEFAULT 0,
+        status INTEGER NOT NULL DEFAULT 0,
+        startDay TEXT,
+        startMinute INTEGER,
+        endDay TEXT,
+        endMinute INTEGER,
+        timeZone TEXT,
+        reminders TEXT NOT NULL DEFAULT '[]',
+        repeatRule TEXT,
+        tags TEXT NOT NULL DEFAULT '[]',
+        assigneeId TEXT,
+        countdown INTEGER NOT NULL DEFAULT 0,
+        sortKey TEXT NOT NULL,
+        completedAt INTEGER,
+        sourceRaw TEXT,
+        importNote TEXT,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deletedAt INTEGER,
+        clocks TEXT NOT NULL DEFAULT '{}',
+        serverSeq INTEGER NOT NULL,
+        purgedAt INTEGER
+      );
+      CREATE TABLE checklistItem (
+        id TEXT PRIMARY KEY NOT NULL,
+        taskId TEXT NOT NULL,
+        projectId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status INTEGER NOT NULL DEFAULT 0,
+        sortKey TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deletedAt INTEGER,
+        clocks TEXT NOT NULL DEFAULT '{}',
+        serverSeq INTEGER NOT NULL,
+        purgedAt INTEGER
+      );
+      INSERT INTO task (id, projectId, title, sortKey, createdAt, updatedAt, serverSeq)
+      VALUES ('t-old', 'p-1', 'Old task', 'a0', 1000, 1000, 1);
+      INSERT INTO checklistItem (id, taskId, projectId, title, status, sortKey, createdAt, updatedAt, serverSeq)
+      VALUES ('c-old', 't-old', 'p-1', 'Old item', 1, 'a0', 1000, 1000, 2);
+    `);
+
+    const scope = new ScopeClass(doState.ctx, { SYNC_FAULT: 'none' } as never);
+    const taskCols = (doState.sqlite.prepare('PRAGMA table_info(task)').all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    const itemCols = (doState.sqlite.prepare('PRAGMA table_info(checklistItem)').all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    expect(taskCols).toContain('repeatFrom');
+    expect(taskCols).toContain('completedBy');
+    expect(itemCols).toContain('completedAt');
+
+    const pushRes = await scope.push({
+      scope: 'u:u-c2',
+      scopeUserId: 'u-c2',
+      pusherUserId: 'u-c2',
+      deviceId: 'dev-c2',
+      memberships: { 'p-1': 'owner' },
+      purgedProjects: [],
+      meMemberId: 'm-1',
+      ops: [
+        {
+          opId: 'op-c2-p1',
+          hlc: '1700000000001:0000:dev-c2',
+          entity: 'project',
+          entityId: 'p-1',
+          op: 'upsert',
+          fields: ['id', 'name', 'viewMode', 'kind', 'isInbox', 'ownerId', 'sortKey', 'showInSmart', 'notifyMode', 'createdAt', 'updatedAt'],
+          row: { id: 'p-1', name: 'List', viewMode: 'list', kind: 'TASK', isInbox: false, ownerId: 'm-1', sortKey: 'a0', showInSmart: 'all', notifyMode: 'all', createdAt: 1000, updatedAt: 1000 },
+        },
+        {
+          opId: 'op-c2-t',
+          hlc: '1700000000002:0000:dev-c2',
+          entity: 'task',
+          entityId: 't-new',
+          op: 'upsert',
+          fields: ['id', 'projectId', 'title', 'content', 'priority', 'status', 'reminders', 'repeatRule', 'repeatFrom', 'tags', 'sortKey', 'completedAt', 'completedBy', 'createdAt', 'updatedAt'],
+          row: { id: 't-new', projectId: 'p-1', title: 'New', content: '', priority: 0, status: 2, reminders: [], repeatRule: 'RRULE:FREQ=DAILY', repeatFrom: 'completion', tags: [], sortKey: 'a1', completedAt: 2000, completedBy: 'm-1', createdAt: 1000, updatedAt: 2000 },
+        },
+        {
+          opId: 'op-c2-c',
+          hlc: '1700000000003:0000:dev-c2',
+          entity: 'checklistItem',
+          entityId: 'c-new',
+          op: 'upsert',
+          fields: ['id', 'taskId', 'title', 'status', 'sortKey', 'completedAt', 'createdAt', 'updatedAt'],
+          row: { id: 'c-new', taskId: 't-new', title: 'Step', status: 1, sortKey: 'a0', completedAt: 2500, createdAt: 1000, updatedAt: 2500 },
+        },
+      ],
+    });
+    expect(pushRes.results.map((r) => r.status)).toEqual(['applied', 'applied', 'applied']);
+    expect(pushRes.results[1]?.row).toMatchObject({ repeatFrom: 'completion', completedBy: 'm-1' });
+    expect(pushRes.results[2]?.row).toMatchObject({ completedAt: 2500 });
+
+    const pulled = scope.pull({
+      scope: 'u:u-c2',
+      scopeUserId: 'u-c2',
+      requesterUserId: 'u-c2',
+      since: 0,
+      limit: 100,
+      memberships: { 'p-1': 'owner' },
+      meMemberId: 'm-1',
+    });
+    const oldTask = pulled.rows.find((r) => r.entity === 'task' && 'row' in r && r.row.id === 't-old');
+    expect(oldTask && 'row' in oldTask ? oldTask.row.repeatFrom : 'missing').toBeUndefined();
+    expect(oldTask && 'row' in oldTask ? oldTask.row.completedBy : 'missing').toBeUndefined();
+    const oldItem = pulled.rows.find((r) => r.entity === 'checklistItem' && 'row' in r && r.row.id === 'c-old');
+    expect(oldItem && 'row' in oldItem ? oldItem.row.completedAt : 'missing').toBeUndefined();
+  });
 });
