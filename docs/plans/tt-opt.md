@@ -106,7 +106,7 @@ All three require taskIn, requireWritableList, and a live item that belongs to t
 - 呼叫端：patchTaskIntents: tasks.ts:271 (update_task), task-writes.test.ts. checklistIntents: newTaskIntents, patchTaskIntents. liveChecklist: patchTaskIntents, completeOccurrence. HINTS/annotationsFor: registry.ts describeTools, mcp-protocol.test.ts, mcp-projects.test.ts (every tool has a HINT), mcp-tasks-read.test.ts (tool name list). TOOL_DEFS: verify-coverage.test.ts (new tools must be named in the verify feature md). checklistOf: format.ts formatTask.
 - 邏輯位置：Checklist write intents in server/src/serverops/taskWrites.ts; the tool file only parses args, checks list and task, and formats. Reuse taskIn/requireLiveProject (tasksRead.ts), requireWritableList/openWriteSession (toolkit.ts), after() (domain/sortKey), uuidv7 (domain/uuid), and the single-item formatter exported from format.ts.
 - 驗收：cd server && npx vitest run tests/task-writes.test.ts tests/mcp-tasks-write.test.ts tests/mcp-complete.test.ts tests/mcp-protocol.test.ts tests/mcp-checklist.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（5f59b42）；無偏離（細部補充：update_checklist_item 的選填 title 比照 add_checklist_item／update_task 去頭尾空白且拒絕空白字串）
 
 ### S2 MCP 讀取：list_tasks 日期與標籤篩選、讀取上限、get_user_profile、修正讀取工具描述
 - 項目：M1、M5、M4、M6 (read part)
