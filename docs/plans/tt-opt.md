@@ -137,7 +137,7 @@ Move DEFAULT_TIME_ZONE ('Asia/Taipei', now private in tasks.ts:53) and the ctx.s
 - 呼叫端：tasksRead.ts exports used by tasks.ts (idOf, num, PROJECT_ID, requireLiveProject, TASK_ID, taskIn, SEARCH_LIMIT, taskReadTools), projects.ts and S1's checklist.ts. parseLimit is used only in tasksRead.ts. DEFAULT_TIME_ZONE/scheduleContext: tasks.ts only (create_task, update_task, complete_task); grep `DEFAULT_TIME_ZONE|defaultTimeZone` in server/src/mcp after the move. get_project_data: projects.ts. New schedule.ts functions have new callers only.
 - 邏輯位置：Date-range rules in server/src/domain/schedule.ts as a port of DayDoCore Domain/Schedule.swift; today in a zone via the existing wallClockAt; the showInSmart check reads the project row in the snapshot.
 - 驗收：cd server && npx vitest run tests/domain-schedule.test.ts tests/mcp-tasks-read.test.ts tests/mcp-projects.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（b4dd5c8）；無偏離（細部補充：get_completed_tasks 一併接受選填 timezone 供 from/to 指定時區，且 from/to 可各自單邊作為上下界；list_tasks 單獨傳 to 而缺 from 時報錯；list_tasks 以 when 併 include_completed=true 時不把已完成任務當逾期，對齊 Swift TaskGrouping.isOverdue；非空白但正規化後為空的 tag 如 ### 拒絕；get_user_profile 在無同步 member 列時 name 回傳 null）
 
 ### S3 MCP 成員與批次：任務輸出 assignee/owner/comment_count、list_project_members、指派、repeat_from 輸入、batch_add_tasks、complete_tasks
 - 項目：M2、M3、M6 (write part)、D1 (MCP repeat_from input, left unowned by C2)
