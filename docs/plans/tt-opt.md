@@ -201,7 +201,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 邏輯位置：sortKey math in LocalDayDoAPI.reorderTask (the moveProject pattern); neighbor validity in TaskGrouping next to sortForDay.
 - 驗收：cd DayDoCore && swift test --filter APITests && swift test --filter DomainTests && swift test; ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testDragReorderWithinSection; ios/scripts/uitest.sh mac; full ios/scripts/uitest.sh ipad before merge
 - UI 測試：New DayDoFlowTests/testDragReorderWithinSection (iphone, press(forDuration:thenDragTo:), order persists after relaunch). Full ipad suite before merge. Mac reorder and drag to the timeline via the ios:verify skill.
-- 進度：未開始
+- 進度：已完成（834cb7e）；偏離：`LocalDayDoAPI.reorderTask` 放在 `// MARK: - Task commands` 的 `moveTask` 旁（模式沿用 `moveProject`，並額外拒絕 `afterTaskId == id || beforeTaskId == id`）；`SectionCard` 呼叫 `reorderNeighbors` 傳入 `day: nil` 以對齊 `TaskGrouping.sections` 未傳 `day` 的排序，`reorderNeighbors` 亦在兩側相鄰 `sortKey` 相等時回傳 `nil` 避免跨清單同鍵觸發錯誤橫幅。未實測（合併前補跑）：完整 `ios/scripts/uitest.sh ipad`（本票已跑 `testIPadSidebarDetailEditAndRotation` 與 `testIPadCalendarArrangeDragAndPinch` 通過）與 Mac 拖曳互動驗證（`uitest.sh mac` 編譯通過，未走 `ios:verify`）。
 
 ### U8 iPhone/iPad 任務列左右滑動動作（與 DrawerView 共用滑動元件）
 - 項目：L2
