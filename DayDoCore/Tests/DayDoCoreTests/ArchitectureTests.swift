@@ -3630,6 +3630,15 @@ private let guards: [Guard] = [
         }
     }
 
+    @Test func postponeOverdueIsOneComponentAndTimelineViewIsGone() throws {
+        let files = swiftFiles(in: ["ios/DayDo/Screens"])
+        let withLiteral = try files.filter { try codeLines($0).contains("全部延到今天") }
+        #expect(withLiteral == ["ios/DayDo/Screens/Tasks/SectionCard.swift"], "「全部延到今天」 must live only in PostponeOverdueButton: \(withLiteral)")
+        for f in ["ios/DayDo/Screens/Tasks/TaskListScreen.swift", "ios/DayDo/Screens/Lists/EditListSheet.swift"] {
+            #expect(!(try codeLines(f)).contains("\"timeline\""), "\(f): timeline is no longer a list view mode")
+        }
+    }
+
     /// CalendarScreen and MacTodayTimeline project the same kind of optimistic schedule
     /// override. The write-and-reload lifecycle belongs to one module, not to the hosts.
     @Test func calendarScheduleEditsAreShared() throws {

@@ -190,7 +190,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 邏輯位置：The permission rule stays in AppModel.canPostponeOverdue; the UI is one PostponeOverdueButton.
 - 驗收：cd DayDoCore && swift test --filter ArchitectureTests; ios/scripts/uitest.sh build; ios/scripts/uitest.sh mac; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testSmartTodayOverdueViewerOnlyHidesPostpone -only-testing:DayDoUITests/DayDoFlowTests/testSmartTodayOverdueMixedPostponesOnlyEditable; ios/scripts/uitest.sh ipad -only-testing:DayDoUITests/DayDoIPadTests/testIPadCustomListKanbanView
 - UI 測試：Existing DayDoFlowTests/testSmartTodayOverdueViewerOnlyHidesPostpone, testSmartTodayOverdueMixedPostponesOnlyEditable (iPhone) and DayDoIPadTests/testIPadCustomListKanbanView. Mac header via the ios:verify skill.
-- 進度：未開始
+- 進度：已完成（commit 見 git log 最新一筆「U6」）。偏離：無。未實測：Mac 標頭只做編譯（uitest.sh mac），沒走 ios:verify 截圖；EditListSheet 舊 timeline 值載入時映射成 list。
 
 ### C6 清單分段內拖曳手動排序任務
 - 項目：L3

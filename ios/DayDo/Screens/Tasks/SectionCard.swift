@@ -55,12 +55,9 @@ struct SectionCard: View {
                 .foregroundStyle(Palette.textTertiary)
                 .contentTransition(reduceMotion ? .identity : .numericText())
             Spacer()
-            if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
-                Button("全部延到今天") {
-                    model.postponeOverdue(tasks: section.tasks)
-                }
+            PostponeOverdueButton(section: section, isViewerScope: isViewerScope)
+                .labelStyle(.titleOnly)
                 .txt(12, .semibold).foregroundStyle(accent.text).buttonStyle(.press)
-            }
         }
         .padding(.horizontal, 8)
         .frame(minHeight: 28)
@@ -72,10 +69,8 @@ struct SectionCard: View {
         HStack(spacing: 8) {
             Text(section.title).txt(15, .semibold).foregroundStyle(titleColor(flat: true))
             Spacer()
-            if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
-                Button("全部延到今天") {
-                    model.postponeOverdue(tasks: section.tasks)
-                }
+            PostponeOverdueButton(section: section, isViewerScope: isViewerScope)
+                .labelStyle(.titleOnly)
                 .txt(13, .semibold)
                 .foregroundStyle(Palette.flatRowAccentText(accent))
                 .padding(.trailing, 6)
@@ -83,7 +78,6 @@ struct SectionCard: View {
                 .contentShape(Rectangle())
                 .buttonStyle(.press)
                 .hoverEffect(.highlight)
-            }
             Text("\(section.tasks.count)")
                 .txt(13)
                 .monospacedDigit()
@@ -110,13 +104,10 @@ struct SectionCard: View {
                 HStack(spacing: 8) {
                     Text(section.title).txt(15, .bold).foregroundStyle(titleColor())
                     Spacer()
-                    if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
-                        Button("全部延到今天") {
-                            model.postponeOverdue(tasks: section.tasks)
-                        }
+                    PostponeOverdueButton(section: section, isViewerScope: isViewerScope)
+                        .labelStyle(.titleOnly)
                         .txt(13, .semibold).foregroundStyle(accent.text).padding(.trailing, 6).buttonStyle(.press)
                         .hoverEffect(.highlight)
-                    }
                     Text("\(section.tasks.count)")
                         .txt(13)
                         .foregroundStyle(Palette.textTertiary)
@@ -190,6 +181,21 @@ struct EmptyState: View {
         case .smart(.trash): "垃圾桶是空的"
         case .smart(.completed): "還沒有完成的任務"
         default: "這裡還沒有任務"
+        }
+    }
+}
+
+/// The single 「全部延到今天」 control; permission lives in AppModel.canPostponeOverdue.
+struct PostponeOverdueButton: View {
+    @Environment(AppModel.self) private var model
+    let section: TaskSection
+    let isViewerScope: Bool
+
+    var body: some View {
+        if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
+            Button("全部延到今天", systemImage: "arrow.uturn.forward") {
+                model.postponeOverdue(tasks: section.tasks)
+            }
         }
     }
 }

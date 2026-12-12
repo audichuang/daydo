@@ -451,7 +451,6 @@ struct TaskListScreen: View {
                     Menu("視圖", systemImage: "rectangle.grid.1x2") {
                         viewMenuItem("列表", mode: "list", current: currentView, projectId: id)
                         viewMenuItem("看板", mode: "kanban", current: currentView, projectId: id)
-                        viewMenuItem("時間軸", mode: "timeline", current: currentView, projectId: id)
                     }
                 }
             }
@@ -465,7 +464,7 @@ struct TaskListScreen: View {
         if let overdue = visibleSections.first(where: { $0.kind == .overdue }),
            model.canPostponeOverdue(overdue, viewerScope: isViewerScope) {
             Divider()
-            Button("全部延到今天", systemImage: "arrow.uturn.forward") { model.postponeOverdue(tasks: overdue.tasks) }
+            PostponeOverdueButton(section: overdue, isViewerScope: isViewerScope)
         }
         if case .project(let id) = scope, let proj = model.project(id), !proj.isInbox {
             Divider()

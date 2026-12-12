@@ -8,8 +8,6 @@ struct EditListSheet: View {
     @Environment(\.accent) private var accent
     @Environment(\.dismiss) private var dismiss
     var projectId: String?
-    // Day numbers inside the 64pt timeline thumbnail; a scale step would overflow the mini grid.
-    private static let previewDayLabelSize: CGFloat = 6
 
     @State private var name = ""
     @State private var color: String? = "#4AA8E8"
@@ -107,7 +105,6 @@ struct EditListSheet: View {
                         HStack(spacing: 10) {
                             viewOption("list", "列表")
                             viewOption("kanban", "看板")
-                            viewOption("timeline", "時間軸")
                         }
                         .padding(.horizontal, 14).padding(.bottom, 14)
                     }
@@ -244,7 +241,7 @@ struct EditListSheet: View {
                 return
             }
             original = p
-            name = p.name; color = p.color; viewMode = p.viewMode; folderId = p.folderId
+            name = p.name; color = p.color; viewMode = p.viewMode == "kanban" ? "kanban" : "list"; folderId = p.folderId
             kind = p.kind; showInSmart = p.showInSmart; notifyMode = p.notifyMode
         }
     }
@@ -292,21 +289,6 @@ struct EditListSheet: View {
                                 }
                                 .padding(3)
                                 .background(RoundedRectangle(cornerRadius: 4).fill(Palette.raised))
-                            }
-                        }
-                    } else if id == "timeline" {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 0) {
-                                ForEach(19...24, id: \.self) { day in
-                                    Text("\(day)").font(.system(size: Self.previewDayLabelSize, weight: .medium)).foregroundStyle(Palette.textTertiary)
-                                        .frame(maxWidth: .infinity)
-                                }
-                            }
-                            ForEach(0..<3, id: \.self) { i in
-                                RoundedRectangle(cornerRadius: 4).fill(tone)
-                                    .frame(height: 8)
-                                    .padding(.leading, [0, 18, 8][i])
-                                    .padding(.trailing, [16, 4, 22][i])
                             }
                         }
                     } else {
