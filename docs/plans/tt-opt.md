@@ -157,7 +157,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 呼叫端：formatTask/summarizeTask: format.ts, tools/tasks.ts, tools/tasksRead.ts, tools/projects.ts (grep shows no others). newTaskIntents: only tools/tasks.ts:191 create_task (the ICS engine does NOT call it; earlier plan was wrong). patchTaskIntents: tasks.ts update_task. tagIntents: newTaskIntents, patchTaskIntents. completeOccurrence/completeTaskIntent: tasks.ts complete_task; reuse them in complete_tasks. Check any full-shape toEqual on task output in mcp-*.test.ts.
 - 邏輯位置：Write columns in taskWrites.ts NewTask/TaskPatch; output shape and the owner rule in format.ts (its only consumer); batch tools reuse the extracted create parser and the complete_task occurrence helper.
 - 驗收：cd server && npx vitest run tests/mcp-tasks-write.test.ts tests/mcp-tasks-read.test.ts tests/mcp-projects.test.ts tests/mcp-batch.test.ts tests/task-writes.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（8324dfb）；偏離：補改 server/src/serverops/snapshot.ts 與 server/tests/snapshot.test.ts（修正 projectMember 以 entityIdFromDbRow 建鍵避免全覆寫到 "undefined"，並將 executeSyncPull 回傳的 res.members 同清單其他成員併入 snapshot 的 member 表，因 member 在 Scope DO 為 owner-only）；另因 src/mcp/tools/tasks.ts 超過 500 行上限，將共用的 create 參數解析與 TASK_FIELDS 抽至新檔 server/src/mcp/tools/taskInput.ts（符合票內允許條件）
 
 ### C3 UI：重複編輯器加「依完成日」與「結束日」，共享清單顯示誰完成
 - 項目：D1 (repeat editor UI)、D3 (who-completed display)
