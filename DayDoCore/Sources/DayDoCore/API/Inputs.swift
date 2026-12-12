@@ -89,6 +89,16 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
     }
 }
 
+extension CreateTaskInput {
+    /// Copy of an existing task for "duplicate task". The stored rule may predate strict
+    /// write validation (COUNT, ordinal BYDAY), so it is re-emitted through the lenient parser.
+    public init(duplicating task: TodoTask) {
+        self.init(projectId: task.projectId, title: task.title, content: task.content, priority: task.priority,
+                  schedule: task.schedule, reminders: task.reminders, repeat: task.repeat.flatMap(Recurrence.init(rrule:))?.rrule,
+                  subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown)
+    }
+}
+
 public struct UpdateTaskInput: Codable, Hashable, Sendable {
     public var taskId: String
     public var projectId: String?

@@ -875,9 +875,7 @@ struct TaskDetailContent: View {
     }
 
     func duplicate(_ task: TodoTask) {
-        let input = CreateTaskInput(projectId: task.projectId, title: task.title, content: task.content, priority: task.priority,
-                                    schedule: task.schedule, reminders: task.reminders, repeat: task.repeat,
-                                    subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown)
+        let input = CreateTaskInput(duplicating: task)
         Task {
             guard let copy = await model.perform({ try await $0.createTask(input) }) else { return }
             await model.revealCreatedTaskInAll(copy)

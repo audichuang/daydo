@@ -166,6 +166,24 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         #expect(next.schedule?.startDay == LocalDay("2026-11-17")) // Tuesday
     }
 
+    @Test func duplicatingTaskWithLegacyRuleSucceeds() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-tests-\(UUID().uuidString)")
+        let db = try AppDatabase.inMemory()
+        let api = LocalDayDoAPI(database: db, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+        try await api.bootstrap()
+        let t = try await api.createTask(CreateTaskInput(title: "舊規則", start: "2026-11-15", repeat: "RRULE:FREQ=WEEKLY"))
+        // Legacy rules synced from older MCP writes, before strict write validation.
+        for (legacy, normalized) in [("RRULE:FREQ=WEEKLY;BYDAY=2TU", "RRULE:FREQ=WEEKLY;BYDAY=TU"),
+                                     ("RRULE:FREQ=WEEKLY;COUNT=3", "RRULE:FREQ=WEEKLY")] {
+            try await db.writer.write { conn in
+                try conn.execute(sql: "UPDATE task SET repeatRule = ? WHERE id = ?", arguments: [legacy, t.id])
+            }
+            let copy = try await api.createTask(CreateTaskInput(duplicating: try await api.getTask(id: t.id)))
+            #expect(copy.id != t.id)
+            #expect(copy.repeat == normalized)
+        }
+    }
+
     @Test func todaySectionsAndCounts() async throws {
         let api = try await makeAPI()
         _ = try await api.createTask(CreateTaskInput(title: "逾期", start: "2026-11-14T17:00"))
