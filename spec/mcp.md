@@ -470,7 +470,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
   - **不把 `CATEGORIES` 轉成標籤**：Outlook／Google feed 常帶 Busy、Meeting 之類的分類，會灌進使用者的標籤清單。
   - 不設 `repeatRule`：重複事件展開成一個個獨立任務。
 - **欄位所有權**：
-  - ICS 只擁有 `title`、`content`、schedule 五欄。取消與重新開啟時，另外寫 `status`、`completedAt`、`reminders`。
+  - ICS 只擁有 `title`、`content`、schedule 五欄。取消與重新開啟時，另外寫 `status`、`completedAt`、`completedBy`（一律 null：ICS 不是成員）、`reminders`。
   - 使用者在 App 改的優先度、標籤、提醒、checklist、sortKey 都保留。
   - ICS 永遠不把 `deletedAt` 放進 `fields`，只有「來源刪除事件」例外（見下）。
 
@@ -514,7 +514,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 7. **既有 mapping**：
    - 指紋相同且狀態是 `applied`／`cancelled` 時跳過，不讀也不寫。
    - 其他情況先查 snapshot 有沒有這列：
-     - **有列**（包括 `pending`／`updating` 狀態，也就是上次回應遺失、其實已建立的任務）：只送 ICS 擁有的欄位。已完成的任務若來源改了就重新開啟；取消事件把標題加 `[已取消] ` 前綴、`status=2`、`completedAt`、`reminders=[]`。垃圾桶裡的任務照常更新，留在垃圾桶裡。
+     - **有列**（包括 `pending`／`updating` 狀態，也就是上次回應遺失、其實已建立的任務）：只送 ICS 擁有的欄位。已完成的任務若來源改了就重新開啟；取消事件把標題加 `[已取消] ` 前綴、`status=2`、`completedAt`、`completedBy=null`、`reminders=[]`。垃圾桶裡的任務照常更新，留在垃圾桶裡。
      - **沒有列且狀態是 `pending`**：重送完整的建立 op，沿用保留的 id。
      - **沒有列且狀態不是 `pending`**：保留 mapping、記錯誤、不重建，與 REF 相同。這只會發生在任務被移到使用者看不到的清單時。
    - 寫入前先用 `markUpdating` 存 sequence 與 dtstamp。

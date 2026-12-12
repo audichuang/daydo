@@ -1090,6 +1090,28 @@ private let guards: [Guard] = [
     /// Guards that `SyncApplier.specs` stays in sync with `ENTITY_NAMES` in
     /// `server/src/sync/entities.ts`. Unregistered entities are silently skipped
     /// while advancing the pull cursor, causing silent data loss.
+    /// First-login remap rewrites each member-id column in two places: the table UPDATEs and the
+    /// unacked outbox rows (meKeys). completedBy was once added to neither.
+    @Test func firstLoginMemberRemapCoversSameColumnsInRowsAndOutbox() throws {
+        let src = try String(contentsOf: repoRoot.appendingPathComponent("DayDoCore/Sources/DayDoCore/Sync/SyncEngine.swift"), encoding: .utf8)
+        func pairs(_ pattern: String) throws -> Set<String> {
+            let re = try NSRegularExpression(pattern: pattern)
+            var out = Set<String>()
+            for m in re.matches(in: src, range: NSRange(src.startIndex..., in: src)) {
+                let entity = String(src[Range(m.range(at: 1), in: src)!])
+                let cols = String(src[Range(m.range(at: 2), in: src)!])
+                for col in cols.split(separator: ",") {
+                    out.insert("\(entity).\(col.trimmingCharacters(in: CharacterSet(charactersIn: " \"")))")
+                }
+            }
+            return out
+        }
+        let updated = try pairs(#"UPDATE (\w+) SET (\w+) = \? WHERE \w+ = \?", arguments: \[remapMe\.to, remapMe\.from\]"#)
+        let outbox = try pairs(#"case "(\w+)": meKeys = \[([^\]]*)\]"#)
+        #expect(updated.contains("task.completedBy"), "remap UPDATE pattern no longer matches; guard is hollow")
+        #expect(updated == outbox)
+    }
+
     @Test func syncApplierSpecsMatchServerEntityNames() throws {
         let source = try codeLines("server/src/sync/entities.ts")
         let arrayRegex = try NSRegularExpression(
