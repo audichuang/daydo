@@ -1,9 +1,6 @@
 // serverops/taskWrites: the task writes MCP and ICS share, checked against the App's behaviour
 // (LocalDayDoAPI). The pure builders run on hand-made snapshots; completeOccurrence runs against
 // a real ScopeObject, with the App fixture where one exists.
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   afterEach,
   describe,
@@ -49,6 +46,16 @@ import {
   seedUser,
   taskRow,
 } from './helpers/serverHarness';
+import {
+  FIX_COPY_ID,
+  FIX_ITEM_COPY_ID,
+  FIX_ITEM_ID,
+  FIX_MEMBER_ID,
+  FIX_NOW,
+  FIX_PROJECT_ID,
+  FIX_TASK_ID,
+  fixtureOp,
+} from './helpers/appFixture';
 
 // MARK: - Hand-made snapshots for the pure builders
 
@@ -330,24 +337,6 @@ async function complete(h: Harness, userId: string, taskId: string, defaultTimeZ
   return { ...result, copy: view.findRow('task', result.copyId)?.row, items };
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(path.resolve(__dirname, '../../spec/fixtures/sync-ops.json'), 'utf8')) as {
-  ops: Array<Record<string, any>>;
-};
-const FIX_NOW = 1794715200000; // 2026-11-15 12:00 Asia/Taipei, the App's clock when it wrote the fixture
-const FIX_PROJECT_ID = '01a26afd-7560-7b71-81b7-ec703fa5283f';
-const FIX_TASK_ID = '01a26afd-7563-7cc0-bcde-880fb7b257c6';
-const FIX_COPY_ID = '5cb118b8-338d-5a18-9ba4-4976335f2ef5';
-const FIX_ITEM_ID = '01a26afd-7564-7320-94be-1c10d6aea611';
-const FIX_ITEM_COPY_ID = '17097317-dba4-5284-a44c-54413fe6335a';
-const FIX_MEMBER_ID = '01a26afd-755b-7d66-b366-6336c06c45ba';
-
-/** The fixture op that writes `entityId`, the n-th one when it is written several times. */
-function fixtureOp(entityId: string, nth = 0): Record<string, any> {
-  const op = FIXTURE.ops.filter((o) => o.entityId === entityId)[nth];
-  if (!op) throw new Error(`fixture has no op #${nth} for ${entityId}`);
-  return op;
-}
 
 const isV7 = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const repCopyId = (day = '2026-11-15', minute: string | number = 540) => uuidv5(`rep|${day}|${minute}`);

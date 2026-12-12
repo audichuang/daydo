@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { after, before, between, isGeneratedKeyValid, uniqueProjectKey } from '../src/domain/sortKey';
 import { normalizeTags } from '../src/domain/tags';
@@ -11,9 +8,7 @@ import {
   parseReminderCsv,
 } from '../src/domain/reminders';
 import { uuidv5, uuidv7 } from '../src/domain/uuid';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fixturePath = path.resolve(__dirname, '../../spec/fixtures/sync-ops.json');
+import { FIXTURE_TEXT, FIX_COPY_ID, FIX_ITEM_COPY_ID, FIX_TASK_ID } from './helpers/appFixture';
 
 describe('uuid', () => {
   it('uuidv5 matches the Swift vector', async () => {
@@ -22,12 +17,11 @@ describe('uuid', () => {
     );
   });
 
-  it('uuidv5 ids in the sync fixture are reproduced', async () => {
-    const text = readFileSync(fixturePath, 'utf8');
-    expect(text).toContain('5cb118b8-338d-5a18-9ba4-4976335f2ef5');
-    expect(await uuidv5('01a26afd-7563-7cc0-bcde-880fb7b257c6|2026-11-15|1140')).toBe(
-      '5cb118b8-338d-5a18-9ba4-4976335f2ef5',
-    );
+  it('uuidv5 ids in the sync fixture are reproduced', () => {
+    // FIX_COPY_ID and FIX_ITEM_COPY_ID are computed with uuidv5 from the fixture's own ids.
+    expect(FIX_COPY_ID).not.toBe(FIX_TASK_ID);
+    expect(FIXTURE_TEXT).toContain(`"${FIX_COPY_ID}"`);
+    expect(FIXTURE_TEXT).toContain(`"${FIX_ITEM_COPY_ID}"`);
   });
 
   it('uuidv7 encodes timestamp, version and variant', () => {
