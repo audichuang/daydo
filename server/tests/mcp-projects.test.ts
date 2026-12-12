@@ -63,6 +63,7 @@ describe('M10 registry', () => {
     }
     for (const n of names) expect(HINTS[n]).toBeDefined();
     expect(HINTS.delete_project).toBe('destructive');
+    expect(TOOL_DEFS.find((t) => t.name === 'get_project_data')!.description).toContain('get_completed_tasks');
   });
 });
 
@@ -112,12 +113,38 @@ describe('M10 list_projects / get_project / get_project_data', () => {
     ]);
     const r = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
     expect(r.json.project.id).toBe('p1');
+    expect(r.json.has_more).toBe(false);
     expect(r.json.tasks.map((t: any) => t.id)).toEqual(['t1', 't3']);
     const t1 = r.json.tasks[0];
     expect(t1).toMatchObject({ start: '2026-11-20T09:00:00+08:00', due: '2026-11-20T10:00:00+08:00', all_day: false, timezone: 'Asia/Taipei' });
     const t3 = r.json.tasks[1];
     expect(t3.content).toBe(`${'x'.repeat(100)}...`);
     expect(t3.items).toBe(1);
+  });
+
+  it('get_project_data truncates open tasks to 200 and reports has_more', async () => {
+    const h = createHarness();
+    await seedBasic(h);
+    // seedBasic already put t1 in p1; add 199 more -> exactly 200 (has_more: false).
+    const batch1 = Array.from({ length: 199 }, (_, i) =>
+      deviceOp(h, 'task', taskRow(`k${String(i).padStart(3, '0')}`, 'p1', { sortKey: `b${String(i).padStart(3, '0')}` })),
+    );
+    for (let i = 0; i < batch1.length; i += 100) await h.devicePush('u-a', batch1.slice(i, i + 100));
+    const exact = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
+    expect(exact.isError, exact.text).toBe(false);
+    expect(exact.json.tasks).toHaveLength(200);
+    expect(exact.json.has_more).toBe(false);
+
+    // Add 5 more open tasks -> 205 total, truncated to 200 with has_more: true.
+    const extra = Array.from({ length: 5 }, (_, i) =>
+      deviceOp(h, 'task', taskRow(`z${i}`, 'p1', { sortKey: `z${i}` })),
+    );
+    await h.devicePush('u-a', extra);
+    const over = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
+    expect(over.isError, over.text).toBe(false);
+    expect(over.json.tasks).toHaveLength(200);
+    expect(over.json.has_more).toBe(true);
+    expect(over.json.tasks[0].id).toBe('t1');
   });
 });
 

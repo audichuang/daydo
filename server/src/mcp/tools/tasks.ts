@@ -25,6 +25,7 @@ import {
 import { isLiveRow, isNil, rowSchedule } from '../../serverops/values';
 import { formatTask, openTasksOf } from '../format';
 import {
+  defaultTimeZoneOf,
   openWriteSession,
   parseTitle,
   requireStr,
@@ -51,7 +52,6 @@ function parseOptionalProjectId(args: Record<string, unknown>): string | undefin
   return raw;
 }
 
-const DEFAULT_TIME_ZONE = 'Asia/Taipei';
 const PRIORITY: Record<string, number> = { none: 0, low: 1, medium: 3, high: 5 };
 
 function optString(args: Record<string, unknown>, field: string): string | undefined {
@@ -96,7 +96,7 @@ function parsePriority(args: Record<string, unknown>): number | undefined {
 }
 
 function scheduleContext(ctx: ToolContext, originalTimeZone: string | null = null): ScheduleContext {
-  return { originalTimeZone, defaultTimeZone: ctx.services?.defaultTimeZone ?? DEFAULT_TIME_ZONE };
+  return { originalTimeZone, defaultTimeZone: defaultTimeZoneOf(ctx) };
 }
 
 const NEEDS_DATE = (field: string) =>
@@ -112,11 +112,11 @@ const TASK_FIELDS = {
   priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'Task priority. Defaults to none on create.' },
   start: {
     type: 'string',
-    description: 'ISO 8601 start, e.g. 2026-04-20T13:00:00+08:00 (timed) or 2026-04-20 (all-day). Without an offset or timezone the time floats with the device.',
+    description: 'ISO 8601 start with an offset for timed tasks (for example 2026-04-20T13:00:00+08:00; call get_user_profile for today and the default timezone) or YYYY-MM-DD for all-day tasks. Without an offset or timezone the time floats with the device.',
   },
   due: { type: 'string', description: 'ISO 8601 end. For all-day tasks, the last day (inclusive).' },
   all_day: { type: 'boolean', description: 'Force all-day (dates only). Defaults to all-day when start has no time.' },
-  timezone: { type: 'string', description: 'IANA zone, e.g. Asia/Taipei. Inferred from the offset when omitted.' },
+  timezone: { type: 'string', description: 'IANA zone (for example Asia/Taipei; call get_user_profile for the default). Inferred from the offset when omitted.' },
   reminder: {
     type: 'string',
     description: 'One or more triggers, comma-separated, e.g. TRIGGER:-P1D,TRIGGER:-PT30M. Relative to the start (00:00 of the start day for all-day tasks). Each at most a year (366 days) from the start. Needs a date.',
@@ -145,7 +145,7 @@ export function taskWriteTools(): ToolDef[] {
       description:
         'Create a task. Rules:\n' +
         '1. Before creating, look for a task with the same title or intent (search_tasks covers every list, completed tasks included). If an active one exists, change it with update_task instead. update_task cannot reopen a completed task, so a completed match means creating a new task (or asking the user).\n' +
-        '2. Timed items (meetings, classes, workouts, a to-do you want pinged at a set time): set both `start` and `due` in ISO 8601 with an offset, e.g. 2026-04-20T13:00:00+08:00; a timed task needs both.\n' +
+        '2. Timed items (meetings, classes, workouts, a to-do you want pinged at a set time): set both `start` and `due` in ISO 8601 with the appropriate offset (for example 2026-04-20T13:00:00+08:00; call get_user_profile for today and the default timezone); a timed task needs both.\n' +
         '3. All-day items: set `start` to the date (2026-04-20) and, for several days, `due` to the last day. Never combine a time with `all_day`.\n' +
         "4. One piece of work you want reminding about on several days but finish once (chasing a colleague, a follow-up before a deadline): one task with `start` on the last day and relative reminders for the earlier ones, e.g. start Thu 09:00 with reminder 'TRIGGER:-P2D,TRIGGER:-P1D,TRIGGER:PT0S'. Ticking it off then stops the rest; `repeat` or one task per day would keep firing after the work is done. Split into separate tasks only when the clock times themselves differ.\n" +
         "5. Keep times out of the title (not 'Badminton 13:00-14:00'); put them in start/due.\n" +

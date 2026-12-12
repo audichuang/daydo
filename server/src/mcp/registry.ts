@@ -4,6 +4,7 @@ import { isScopeRelocatingError } from '../scope/relocation';
 import { attachmentTools } from './tools/attachments';
 import { checklistTools } from './tools/checklist';
 import { icsTools } from './tools/ics';
+import { profileTools } from './tools/profile';
 import { projectTools } from './tools/projects';
 import { tagTools } from './tools/tags';
 import { taskReadTools, taskWriteTools } from './tools/tasks';
@@ -30,6 +31,7 @@ export const HINTS: Record<string, Hint> = {
   create_project: 'write',
   update_project: 'idempotent-overwrite',
   delete_project: 'destructive',
+  get_user_profile: 'read',
   list_tags: 'read',
   create_tag: 'write',
   list_recent_tasks: 'read',
@@ -62,6 +64,7 @@ export const OPEN_WORLD = new Set<string>(['add_ics_source', 'sync_ics_now']);
 
 export const TOOLS: readonly ToolDef[] = [
   ...projectTools(),
+  ...profileTools(),
   ...tagTools(),
   ...taskReadTools(),
   ...taskWriteTools(),

@@ -390,12 +390,13 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 |---|---|---|
 | `list_projects` | read | 可見清單，收件匣排最前，含 `role`、`can_write` |
 | `get_project` | read | `project_id*` |
-| `get_project_data` | read | `{project, tasks[]}`，只含未完成任務 |
+| `get_project_data` | read | `{project, tasks[], has_more}`，只含未完成任務，最多 200 筆（超過截斷並回 `has_more: true`；已完成任務見 `get_completed_tasks`） |
+| `get_user_profile` | read | `timezone`（可選 IANA）；回傳 `{name, member_id, inbox_project_id, now, today, timezone}`，`name` 取自 `snapshot.meMemberId` 對應的 `member` 列，未傳 `timezone` 時回傳伺服器 `DEFAULT_TIMEZONE` |
 | `create_project` | write | `name*`、`color`（`#RRGGBB`／`#RGB`）、`view_mode`（list／kanban／timeline）、`kind`（TASK／NOTE） |
 | `update_project` | idempotent-overwrite | `project_id*`、`name`、`color` |
 | `delete_project` | destructive | 只有 owner 能刪，收件匣不能刪。先軟刪除清單內所有未刪除的任務，再設清單的 `deletedAt` |
-| `list_recent_tasks` | read | `project_id*`、`limit`（預設 10）、`active_only`、`tag`；依 `updatedAt` 由新到舊 |
-| `list_tasks` | read | `project_id` 可省略；只含未完成，依 `sortKey` |
+| `list_recent_tasks` | read | `project_id*`、`limit`（預設 10，上限 200）、`active_only`、`tag`；依 `updatedAt` 由新到舊 |
+| `list_tasks` | read | `project_id` 可省略；支援 `when`（`today`＝未完成逾期加今日、`tomorrow`＝明日且 `lastDay >= today`、`next7`＝未完成逾期加 `today..today+6` 重疊；排除無日期與 `showInSmart='none'` 清單，不可與 `from`/`to` 併用）、`from`/`to`（`YYYY-MM-DD` 含首尾排程重疊，`to` 預設等於 `from`，排除無日期且忽略 `showInSmart`）、`tag`（忽略 `showInSmart`）、`include_completed`（預設 false）、`timezone`（可選 IANA，決定 `when` 的「今天」，預設 `DEFAULT_TIMEZONE`）；依 `sortKey` |
 | `search_tasks` | read | `query*`、`active_only`、`include_deleted`（預設 false，含垃圾桶任務並標 `deleted: true`，涵蓋封存清單內已刪除任務，仍排除 purged 與非成員可見範圍）；比對標題、內容、標籤、checklist 標題；先依 status、再依 `updatedAt` 排序，最多 200 筆 |
 | `get_task` | read | `project_id*`、`task_id*`、`include_deleted`（預設 false；true 時可查垃圾桶任務與封存清單裡的任務並標 `deleted: true`／`archived: true`，仍排除 purged 與非成員）；`project_id` 不符就報錯；回完整紀錄（含未刪除附件 `attachments`） |
 | `create_task` | write | `project_id*`、`title*`、`content`、`priority`（none／low／medium／high）、`start`、`due`、`all_day`、`timezone`、`reminder`、`repeat`、`countdown`、`subtasks`、`tags`。有 `reminder` 卻沒有日期時拒絕；`content` 裡字面的 `\n` 轉成真換行；清單必須可寫。描述沿用 REF 的規則，拿掉 TickTick 專屬段落與重述 enum 的優先級條目；「建立前先查」改指向 `search_tasks`，只有未完成的同名任務才改用 `update_task`（它不能重新開啟已完成的任務） |
@@ -409,7 +410,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | `add_checklist_item` | write | `project_id*`、`task_id*`、`title*`（去頭尾空白後不得為空）；任務須在該清單且清單可寫；`sortKey` 取 `after(MAX(該任務所有 checklist 列，含已刪除))`；回 `{id, title, status, sort_key, completed_at}` |
 | `update_checklist_item` | idempotent-overwrite | `project_id*`、`task_id*`、`item_id*`、`title`（選填，去頭尾空白後不得為空）、`done`（選填，boolean，對應 `status=1/0` 與 `completedAt=now/null`）；兩者皆省略時報錯；任務須在該清單、清單可寫、項目須未刪除且屬該任務；回 `{id, title, status, sort_key, completed_at}` |
 | `delete_checklist_item` | destructive | `project_id*`、`task_id*`、`item_id*`；任務須在該清單、清單可寫、項目須未刪除且屬該任務；軟刪除（`deletedAt`）；回 `{deleted:true, item_id}` |
-| `get_completed_tasks` | read | `project_id` 可省略；依 `completedAt` 由新到舊 |
+| `get_completed_tasks` | read | `project_id` 可省略；`from`/`to`（`YYYY-MM-DD`，含首尾，依 `timezone` 比對 `completedAt` 所在日）、`limit`（預設 50，上限 200）、`timezone`（可選 IANA，預設 `DEFAULT_TIMEZONE`）；依 `completedAt` 由新到舊 |
 | `upload_attachment` | write | `project_id*`、`task_id*`、`content_base64*`、`filename*`、`content_type`（預設 `application/octet-stream`）；解碼後上限 20 MB。任務必須在該清單且清單可寫；先寫 R2（`att/<taskId>/<attachmentId>`）再寫 `attachment` 資料列，回傳 `{id, file_name, size, mime_type, created_at}` |
 | `get_attachment` | read | `project_id*`、`task_id*`、`attachment_id*`；須能讀該清單、附件屬該任務且未刪除。文字型（`text/*`、`application/json`、`application/xml` 等，依 BOM／`charset` 或 UTF-8 `fatal` 解碼，無法解碼時改回 `content_base64`＋`encoding_note`）≤ 1 MB 回 metadata＋文字；圖片（png/jpeg/gif/webp，含通用 `application/octet-stream` 透過 R2 range 讀前 16 bytes 辨識檔頭者）≤ 3.75 MB（base64 後不超過 Claude 的 5 MB 圖片上限）回 MCP image content＋metadata；HEIC 等其他圖片格式照「其他」處理，AI 看不到圖；其他 ≤ 1 MB 回 metadata＋`content_base64`；超過上限只回 metadata 說明太大；R2 缺檔回 metadata 與 `available: false`（皆非錯誤） |
 | `list_tags` | read | 使用者自己的標籤 |
@@ -441,7 +442,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 不搬的工具：
 - habit 四個（`list_habits`、`create_habit`、`delete_habit`、`checkin_habit`）
 - `make_subtask`（DayDo 只有 checklist，沒有父子任務）
-- `get_user_settings`、`get_user_profile`
+- `get_user_settings`
 
 `create_task` 與 `update_task` 不宣告 `kind`：DayDo 沒有對應欄位，送了會被 `validateArgs` 以未知欄位拒絕。openapi 上的其他操作（資料夾等）之後再加。
 

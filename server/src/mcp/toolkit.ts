@@ -2,6 +2,7 @@
 // invalid-params error. Tools import this, not the registry, so the registry can import tools.
 
 import { systemNow, type GetNow } from '../clock';
+import { isValidTimeZone } from '../domain/schedule';
 import type { FetchIcsOptions } from '../ics/fetch';
 import type { IcsStore } from '../ics/store';
 import { loadSnapshot, snapshotRole, withCreated, type Snapshot, type SnapshotRow } from '../serverops/snapshot';
@@ -40,9 +41,31 @@ export interface ToolServices {
   getNow?: GetNow;
 }
 
+export const DEFAULT_TIME_ZONE = 'Asia/Taipei';
+
 /** Business "now" for a tool call: one clock read per call. */
 export function nowOf(ctx: ToolContext): number {
   return (ctx.services?.getNow ?? systemNow)();
+}
+
+/** Server default IANA time zone for a tool call (`DEFAULT_TIMEZONE`, fallback `Asia/Taipei`). */
+export function defaultTimeZoneOf(ctx: ToolContext): string {
+  return ctx.services?.defaultTimeZone ?? DEFAULT_TIME_ZONE;
+}
+
+/** Optional IANA `timezone` argument, falling back to `defaultTimeZoneOf(ctx)`. */
+export function resolveTimeZone(args: Record<string, unknown>, ctx: ToolContext): string {
+  const raw = args.timezone;
+  if (raw === undefined || raw === null) return defaultTimeZoneOf(ctx);
+  if (typeof raw !== 'string') {
+    throw new ToolValidationError('timezone', "Argument 'timezone' must be a string");
+  }
+  const tz = raw.trim();
+  if (tz === '') return defaultTimeZoneOf(ctx);
+  if (!isValidTimeZone(tz)) {
+    throw new ToolValidationError('timezone', `Unknown IANA time zone: ${tz}`);
+  }
+  return tz;
 }
 
 export interface ToolContext {
