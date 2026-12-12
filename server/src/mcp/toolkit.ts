@@ -23,7 +23,12 @@ export interface ToolSchema {
   type: 'object';
   properties: Record<
     string,
-    { type?: string; description?: string; enum?: readonly string[]; items?: { type: string } }
+    {
+      type?: string | readonly string[];
+      description?: string;
+      enum?: readonly (string | null)[];
+      items?: { type: string };
+    }
   >;
   required?: readonly string[];
 }

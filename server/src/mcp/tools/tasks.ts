@@ -66,6 +66,18 @@ function parseOptionalProjectId(args: Record<string, unknown>): string | undefin
   return raw;
 }
 
+/** Recurrence and schedule of a task that completes by occurrence; null when it completes outright. */
+function repeatingOf(task: SnapshotRow) {
+  const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
+  const schedule = rowSchedule(task.row);
+  return rule !== null && schedule !== null ? { rule, schedule } : null;
+}
+
+/** Whether completing this task advances to the next occurrence (complete_task and complete_tasks agree). */
+export function isRepeatingOpen(task: SnapshotRow): boolean {
+  return repeatingOf(task) !== null;
+}
+
 /**
  * Completes one open task: repeating tasks go through completeOccurrence (including C1's null ->
  * completeTaskIntent fallback past UNTIL); non-repeating tasks use completeTaskIntent directly.
@@ -78,9 +90,9 @@ export async function completeSingleOpenTask(
 ) {
   const { snapshot, deps, now } = session;
   const taskId = idOf(task);
-  const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
-  const schedule = rowSchedule(task.row);
-  if (rule !== null && schedule !== null) {
+  const repeating = repeatingOf(task);
+  if (repeating !== null) {
+    const { rule, schedule } = repeating;
     const completed = await completeOccurrence(deps, snapshot, task, rule, schedule, { defaultTimeZone, nowMs: now });
     if (completed !== null) {
       const { view, row } = session.readBack('task', completed.copyId, completed.outcomes);

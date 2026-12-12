@@ -1,9 +1,7 @@
 // Batch task write tools (spec/mcp.md 8): batch_add_tasks, complete_tasks.
-import { parseRecurrence } from '../../domain/recurrence';
 import { uuidv7 } from '../../domain/uuid';
 import type { SnapshotRow } from '../../serverops/snapshot';
 import { batchNewTaskIntents, completeTaskIntent, type NewTask } from '../../serverops/taskWrites';
-import { rowSchedule } from '../../serverops/values';
 import { formatTask } from '../format';
 import {
   defaultTimeZoneOf,
@@ -12,7 +10,7 @@ import {
   ToolValidationError,
   type ToolDef,
 } from '../toolkit';
-import { completeSingleOpenTask } from './tasks';
+import { completeSingleOpenTask, isRepeatingOpen } from './tasks';
 import { parseCreateTaskArgs, TASK_FIELDS, validateAssignee } from './taskInput';
 import { idOf, num, PROJECT_ID } from './tasksRead';
 
@@ -157,9 +155,7 @@ export function taskBatchTools(): ToolDef[] {
             resultsById.set(taskId, formatTask(snapshot, task));
             continue;
           }
-          const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
-          const schedule = rowSchedule(task.row);
-          if (rule !== null && schedule !== null) {
+          if (isRepeatingOpen(task)) {
             repeatingTasks.push(task);
           } else {
             plainTasks.push(task);

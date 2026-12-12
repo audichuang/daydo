@@ -775,6 +775,19 @@ describe('M11b countdown', () => {
 });
 
 describe('S3 assignee_id and repeat_from on create_task / update_task / move_task', () => {
+  // Strict clients validate arguments against the published tools/list schema before calling.
+  it('publishes a schema that accepts the clear values ("" and null) update_task documents', () => {
+    const jsonType = (v: unknown) => (v === null ? 'null' : typeof v);
+    const conforms = (p: { type?: string | readonly string[]; enum?: readonly unknown[] }, v: unknown) =>
+      (p.type === undefined || [p.type].flat().includes(jsonType(v))) && (p.enum === undefined || p.enum.includes(v));
+    const props = TOOL_DEFS.find((t) => t.name === 'update_task')!.inputSchema.properties;
+    for (const field of ['repeat_from', 'assignee_id']) {
+      for (const clear of ['', null]) expect(conforms(props[field]!, clear), `${field}=${JSON.stringify(clear)}`).toBe(true);
+    }
+    expect(conforms(props.repeat_from!, 'completion')).toBe(true);
+    expect(conforms(props.repeat_from!, 'due')).toBe(false);
+  });
+
   it('assigns valid members on shared lists, enforces me-only on inbox/personal lists, clears with empty or null, and keeps assignee on move_task', async () => {
     const h = createHarness();
     await seedShared(h, 'editor');

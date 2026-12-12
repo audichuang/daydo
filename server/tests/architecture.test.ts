@@ -100,6 +100,14 @@ const ALL = ['src', 'routes', 'crons', 'durable-objects'];
 
 const GUARDS: Guard[] = [
   {
+    // complete_task and complete_tasks must agree on which tasks advance to the next occurrence.
+    name: 'MCP tools decide "repeating" only via isRepeatingOpen in src/mcp/tools/tasks.ts',
+    dirs: ['src/mcp'],
+    pattern: /\bparseRecurrence\(/,
+    allow: ['src/mcp/tools/tasks.ts'],
+    bad: ["const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;"],
+  },
+  {
     name: 'updatedAt bump stays in serverops/writer.ts',
     dirs: ['src'],
     pattern: /Math\.max\((now|nowMs|Date\.now\(\)|systemNow\(\)|nowOf\(ctx\)), *Number\(/,

@@ -141,13 +141,13 @@ export const TASK_FIELDS = {
     description: 'Calendar recurrence (RRULE), e.g. RRULE:FREQ=DAILY. Supported: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL (1-999), BYDAY, BYMONTHDAY, UNTIL. Needs a date. For genuinely repeating commitments only: completing one occurrence does NOT cancel the later ones.',
   },
   repeat_from: {
-    type: 'string',
-    enum: ['completion'],
+    type: ['string', 'null'],
+    enum: ['completion', '', null],
     description:
       "Base date for repeating tasks: 'completion' advances from the completion date; omit or pass null (or \"\" on update) to repeat from the scheduled due date. Cleared automatically when repeat is absent or cleared.",
   },
   assignee_id: {
-    type: 'string',
+    type: ['string', 'null'],
     description:
       'Member id to assign the task to (must be a live member of the project from list_project_members; on inbox or personal lists only your own member_id is allowed). Pass "" or null on update_task to clear.',
   },
