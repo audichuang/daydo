@@ -236,14 +236,25 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
         return Set(try String.fetchAll(db, sql: sql))
     }
 
-    func normalizeTags(_ db: Database, _ labels: [String], now: EpochMillis) throws -> [String] {
+    /// The one tag-label cleanup rule: trim, strip '#', trim again; nil when nothing is left.
+    static func cleanTagLabel(_ raw: String) -> String? {
+        let label = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return label.isEmpty ? nil : label
+    }
+
+    /// Keys already on the task (`existing`) are passed through without creating or reviving a
+    /// personal tag row: they may be someone else's tags that must stay neutral.
+    func normalizeTags(_ db: Database, _ labels: [String], existing: Set<String> = [], now: EpochMillis) throws -> [String] {
         var out: [String] = []
         for raw in labels {
-            let label = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-            guard !label.isEmpty else { continue }
+            guard let label = Self.cleanTagLabel(raw) else { continue }
             let name = label.lowercased()
             if out.contains(name) { continue }
             out.append(name)
+            if existing.contains(name) { continue }
             if let existing = try TagRecord.fetchOne(db, key: name) {
                 if existing.deletedAt != nil {
                     var t = existing
@@ -1171,7 +1182,7 @@ extension LocalDayDoAPI {
             if t.repeatRule == nil {
                 t.repeatFrom = nil
             }
-            if let tags = input.tags { t.tags = try self.normalizeTags(db, tags, now: now) }
+            if let tags = input.tags { t.tags = try self.normalizeTags(db, tags, existing: Set(t.tags), now: now) }
             switch input.assigneeId {
             case .unset: break
             case .clear: t.assigneeId = nil
@@ -1461,13 +1472,7 @@ extension LocalDayDoAPI {
     }
 
     private static func normalizedTagLabel(_ raw: String) throws -> String {
-        let label = raw
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !label.isEmpty else {
-            throw DayDoError.invalid("Tag label is required")
-        }
+        guard let label = cleanTagLabel(raw) else { throw DayDoError.invalid("Tag label is required") }
         return label
     }
 
@@ -1485,7 +1490,6 @@ extension LocalDayDoAPI {
                     let target: TagRecord
                     if var existing = try TagRecord.fetchOne(db, key: newKey) {
                         if existing.deletedAt == nil {
-                            // TODO: spec keeps the live target tag's color on merge; also preserving its existing label.
                             target = existing
                         } else {
                             existing.label = normalizedLabel

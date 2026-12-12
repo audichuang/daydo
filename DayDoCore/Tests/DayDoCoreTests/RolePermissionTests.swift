@@ -435,6 +435,34 @@ private func makeRoleFixture() async throws -> RoleFixture {
         #expect(newChanges.contains { $0.entity == "tag" && $0.entityId == "work" })
     }
 
+    @Test func updateTaskKeepsForeignTagKeysNeutral() async throws {
+        let f = try await makeRoleFixture()
+        try await f.db.writer.write { db in
+            var task = try #require(try TaskRecord.fetchOne(db, key: f.editorTaskId))
+            task.tags = ["foreign", "gone"]
+            try task.update(db)
+        }
+        _ = try await f.api.createTag(label: "gone", color: nil)
+        try await f.api.deleteTag(name: "gone")
+        let seqBefore = (try await f.api.pendingChanges(limit: 1000).last?.seq) ?? 0
+
+        let updated = try await f.api.updateTask(makeTaskUpdate(f.editorTaskId) { $0.tags = ["foreign", "gone", "mine"] })
+        #expect(updated.tags == ["foreign", "gone", "mine"])
+
+        let tags = try await f.api.listTags()
+        #expect(tags.map(\.name) == ["mine"])
+        let tagChanges = try await f.api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBefore && $0.entity == "tag" }
+        #expect(tagChanges.map(\.entityId) == ["mine"])
+    }
+
+    @Test func tagLabelCleanupIsSharedByCreateAndRename() async throws {
+        let f = try await makeRoleFixture()
+        let created = try await f.api.createTag(label: "# foo", color: nil)
+        #expect(created.name == "foo")
+        await #expect(throws: DayDoError.self) { _ = try await f.api.updateTag(name: "foo", label: "#\n", color: nil) }
+        await #expect(throws: DayDoError.self) { _ = try await f.api.createTag(label: "#\n", color: nil) }
+    }
+
     @Test func updateTagRenameSkipsSharedAndViewerTasksWithoutWritingOutbox() async throws {
         let f = try await makeRoleFixture()
         let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
