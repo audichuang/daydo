@@ -26,6 +26,7 @@ import { isLiveRow, isNil, rowSchedule } from '../../serverops/values';
 import { formatTask, openTasksOf } from '../format';
 import {
   openWriteSession,
+  parseTitle,
   requireStr,
   requireWritableList,
   ToolValidationError,
@@ -79,12 +80,6 @@ function optStringList(args: Record<string, unknown>, field: string): string[] |
     throw new ToolValidationError(field, `Argument '${field}' must be an array of strings`);
   }
   return v as string[];
-}
-
-function parseTitle(raw: string): string {
-  const title = raw.trim();
-  if (title === '') throw new ToolValidationError('title', "Argument 'title' must not be empty");
-  return title;
 }
 
 /** Some clients deliver the two characters `\n` instead of a real line break. */
@@ -279,7 +274,7 @@ export function taskWriteTools(): ToolDef[] {
         const patch = { title, content, priority, schedule: next, reminders, repeatRule, countdown, tags, subtasks };
         const intents = patchTaskIntents(snapshot, ctx.userId, task, patch, now);
         if (intents === null) throw new Error('Nothing to update: give at least one field to change');
-        await session.write(intents);
+        if (intents.length > 0) await session.write(intents);
         const { view, row } = session.readBack('task', taskId);
         return formatTask(view, row);
       },

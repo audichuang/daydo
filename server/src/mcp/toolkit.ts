@@ -103,6 +103,13 @@ export function requireStr(args: Record<string, unknown>, field: string): string
   return String(v);
 }
 
+/** Trims a title and rejects a blank one. */
+export function parseTitle(raw: string): string {
+  const title = raw.trim();
+  if (title === '') throw new ToolValidationError('title', "Argument 'title' must not be empty");
+  return title;
+}
+
 /** Reads a required integer argument (number or digit string). */
 export function requireInt(args: Record<string, unknown>, field: string): number {
   const v = args[field];

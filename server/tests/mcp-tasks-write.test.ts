@@ -387,6 +387,11 @@ describe('M11b update_task', () => {
     ]);
     expect(reordered.json.items[0].sort_key < reordered.json.items[1].sort_key).toBe(true);
 
+    // Resending the same list (a client retry) is a successful no-op, not "Nothing to update".
+    const again = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['added', 'keep'] });
+    expect(again.isError, again.text).toBe(false);
+    expect(again.json.items.map((i: any) => i.id)).toEqual([addedId, 'c-done']);
+
     const cleared = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: [] });
     expect(cleared.json.items).toEqual([]);
   });

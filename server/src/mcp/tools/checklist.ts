@@ -11,6 +11,7 @@ import { isLiveRow, isNil } from '../../serverops/values';
 import { formatChecklistItem } from '../format';
 import {
   openWriteSession,
+  parseTitle,
   requireStr,
   requireWritableList,
   ToolValidationError,
@@ -25,11 +26,7 @@ function parseRequiredTitle(args: Record<string, unknown>): string {
   if (typeof v !== 'string') {
     throw new ToolValidationError('title', "Argument 'title' must be a string");
   }
-  const title = v.trim();
-  if (title === '') {
-    throw new ToolValidationError('title', "Argument 'title' must not be empty");
-  }
-  return title;
+  return parseTitle(v);
 }
 
 function parseOptionalTitle(args: Record<string, unknown>): string | undefined {
@@ -38,11 +35,7 @@ function parseOptionalTitle(args: Record<string, unknown>): string | undefined {
   if (typeof v !== 'string') {
     throw new ToolValidationError('title', "Argument 'title' must be a string");
   }
-  const title = v.trim();
-  if (title === '') {
-    throw new ToolValidationError('title', "Argument 'title' must not be empty");
-  }
-  return title;
+  return parseTitle(v);
 }
 
 function parseOptionalDone(args: Record<string, unknown>): boolean | undefined {

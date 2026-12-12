@@ -146,6 +146,11 @@ export function tagIntents(snapshot: Snapshot, userId: string, tags: readonly No
   return intents;
 }
 
+/** The row shape of a new open checklist item. */
+function newChecklistItemIntent(taskId: string, id: string, title: string, sortKey: string): WriteIntent {
+  return { entity: 'checklistItem', entityId: id, set: { id, taskId, title, status: 0, sortKey } };
+}
+
 /** New checklist rows in order; blank titles are skipped (as in the App). */
 export function checklistIntents(taskId: string, titles: readonly string[], nowMs: number): WriteIntent[] {
   let key: string | null = null;
@@ -153,12 +158,7 @@ export function checklistIntents(taskId: string, titles: readonly string[], nowM
     .filter((t) => t.trim() !== '')
     .map((title): WriteIntent => {
       key = after(key);
-      const id = uuidv7(nowMs);
-      return {
-        entity: 'checklistItem',
-        entityId: id,
-        set: { id, taskId, title, status: 0, sortKey: key },
-      };
+      return newChecklistItemIntent(taskId, uuidv7(nowMs), title, key);
     });
 }
 
@@ -185,17 +185,7 @@ export function addChecklistItemIntent(
   id: string,
   title: string,
 ): WriteIntent {
-  return {
-    entity: 'checklistItem',
-    entityId: id,
-    set: {
-      id,
-      taskId,
-      title,
-      status: 0,
-      sortKey: after(lastChecklistSortKey(snapshot, taskId)),
-    },
-  };
+  return newChecklistItemIntent(taskId, id, title, after(lastChecklistSortKey(snapshot, taskId)));
 }
 
 export interface ChecklistItemPatch {
@@ -277,12 +267,7 @@ function reconcileChecklistIntents(
       }
     } else {
       prevKey = after(prevKey);
-      const id = uuidv7(nowMs);
-      intents.push({
-        entity: 'checklistItem',
-        entityId: id,
-        set: { id, taskId, title: entry.title, status: 0, sortKey: prevKey },
-      });
+      intents.push(newChecklistItemIntent(taskId, uuidv7(nowMs), entry.title, prevKey));
     }
   }
   return intents;
@@ -345,7 +330,8 @@ export interface TaskPatch {
  * id, status and completedAt; unmatched old items are trashed; new titles are created). The schedule
  * goes out only when it differs, so the zone is not rewritten; a cleared date takes its reminders
  * and repeat with it. The task is touched, so a tags- or subtasks-only edit still bumps its
- * updatedAt. Null when there is nothing to write.
+ * updatedAt. Null when no field was given; an empty list when
+ * the given fields (e.g. an unchanged subtasks list) need no write.
  */
 export function patchTaskIntents(
   snapshot: Snapshot,
@@ -378,7 +364,7 @@ export function patchTaskIntents(
   if (patch.subtasks !== undefined) {
     extra.push(...reconcileChecklistIntents(snapshot, taskId, patch.subtasks, nowMs));
   }
-  if (Object.keys(set).length === 0 && extra.length === 0) return null;
+  if (Object.keys(set).length === 0 && extra.length === 0) return patch.subtasks !== undefined ? [] : null;
   return [{ ...patchTaskIntent(taskId, set), touch: true }, ...extra];
 }
 

@@ -317,8 +317,8 @@ describe('patchTaskIntents', () => {
     ]);
     const t = s.findRow('task', 't1')!;
 
-    // Same titles in same order -> nothing to write.
-    expect(patchTaskIntents(s, 'u-a', t, { subtasks: ['first', ' ', 'second', 'third'] }, NOW_ISH)).toBeNull();
+    // Same titles in same order -> a valid request with nothing to write (empty, not null).
+    expect(patchTaskIntents(s, 'u-a', t, { subtasks: ['first', ' ', 'second', 'third'] }, NOW_ISH)).toEqual([]);
 
     // Delete middle + append new -> c1 and c3 keep sortKey untouched, c2 deleted, new item after c3.
     const delAndAdd = patchTaskIntents(s, 'u-a', t, { subtasks: ['first', 'third', 'fourth'] }, NOW_ISH)!;
@@ -388,10 +388,10 @@ describe('patchTaskIntents', () => {
     expect(intents.map((i) => [i.entity, i.set.tags ?? i.set.name])).toEqual([['task', ['fresh']], ['tag', 'fresh']]);
   });
 
-  it('is null when nothing would be written, an empty checklist on a task without items included', () => {
+  it('is null when no field is given; a given but unchanged checklist is an empty write', () => {
     expect(patchTaskIntents(snap, 'u-a', task, {}, NOW_ISH)).toBeNull();
     const bare = fakeSnapshot([['task', { id: 'bare', projectId: 'p1' }]]);
-    expect(patchTaskIntents(bare, 'u-a', bare.findRow('task', 'bare')!, { subtasks: [] }, NOW_ISH)).toBeNull();
+    expect(patchTaskIntents(bare, 'u-a', bare.findRow('task', 'bare')!, { subtasks: [] }, NOW_ISH)).toEqual([]);
   });
 });
 
