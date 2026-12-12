@@ -134,7 +134,12 @@ const TASK_FIELDS = {
     type: 'boolean',
     description: 'Show a day countdown badge on the task row (only shown when the task has a date). Defaults to false on create.',
   },
-  subtasks: { type: 'array', items: { type: 'string' }, description: 'Checklist item titles, in order.' },
+  subtasks: {
+    type: 'array',
+    items: { type: 'string' },
+    description:
+      'Checklist item titles, in order (blank titles are skipped). On update_task, exact-title matches keep their id and checked state (duplicates pair in order); for single-item edits or toggling checked state, use add_checklist_item, update_checklist_item, or delete_checklist_item.',
+  },
   tags: { type: 'array', items: { type: 'string' }, description: 'Tag names; new tags are created.' },
 } as const;
 
@@ -200,7 +205,7 @@ export function taskWriteTools(): ToolDef[] {
         '- The schedule is rebuilt only when `start` or `due` is given. `start` alone removes the end; send both to keep a duration. `due` alone keeps the current start. `timezone` alone moves the task to that zone at the same wall-clock time. `all_day` needs `start` or `due`.\n' +
         '- `start: ""` removes the date, together with its reminders and repeat. `due: ""` removes only the end.\n' +
         '- `repeat: ""` stops repeating. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
-        '- `subtasks` replaces the WHOLE checklist with this list (omit to leave items untouched). `tags` replaces all tags.\n' +
+        '- `subtasks` reconciles the checklist to this ordered title list (omit to leave items untouched): items matching an existing exact title keep their id and checked state (duplicates pair in order), unmatched old items are deleted, and unmatched new titles are added unchecked. Prefer add_checklist_item, update_checklist_item, or delete_checklist_item for single-item changes or toggling checked state. `tags` replaces all tags.\n' +
         '- `project_id` must be the task\'s current project; use move_task to move it.',
       inputSchema: {
         type: 'object',
@@ -210,7 +215,11 @@ export function taskWriteTools(): ToolDef[] {
           task_id: TASK_ID,
           ...TASK_FIELDS,
           priority: { ...TASK_FIELDS.priority, description: 'Task priority; omit to keep the current one.' },
-          subtasks: { ...TASK_FIELDS.subtasks, description: 'Replaces the whole checklist.' },
+          subtasks: {
+            ...TASK_FIELDS.subtasks,
+            description:
+              'Reconciles the checklist to this ordered list of titles: exact-title matches keep id and checked state (duplicates pair in order), unmatched old items are deleted, new titles are added unchecked. Use add_checklist_item, update_checklist_item, or delete_checklist_item for single-item edits.',
+          },
         },
       },
       run: async (args, ctx) => {

@@ -2,6 +2,7 @@
 
 import { isScopeRelocatingError } from '../scope/relocation';
 import { attachmentTools } from './tools/attachments';
+import { checklistTools } from './tools/checklist';
 import { icsTools } from './tools/ics';
 import { projectTools } from './tools/projects';
 import { tagTools } from './tools/tags';
@@ -38,12 +39,15 @@ export const HINTS: Record<string, Hint> = {
   get_completed_tasks: 'read',
   create_task: 'write',
   update_task: 'idempotent-overwrite',
-  complete_task: 'idempotent-write',
+  complete_task: 'write',
   uncomplete_task: 'idempotent-write',
   restore_task: 'idempotent-write',
   delete_task: 'destructive',
   move_task: 'idempotent-write',
   move_all: 'idempotent-write',
+  add_checklist_item: 'write',
+  update_checklist_item: 'idempotent-overwrite',
+  delete_checklist_item: 'destructive',
   upload_attachment: 'write',
   get_attachment: 'read',
   add_ics_source: 'write',
@@ -61,6 +65,7 @@ export const TOOLS: readonly ToolDef[] = [
   ...tagTools(),
   ...taskReadTools(),
   ...taskWriteTools(),
+  ...checklistTools(),
   ...attachmentTools(),
   ...icsTools(),
 ];

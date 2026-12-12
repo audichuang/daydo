@@ -19,11 +19,14 @@ import {
   type SnapshotRow,
 } from '../src/serverops/snapshot';
 import {
+  addChecklistItemIntent,
   checklistIntents,
   completeOccurrence,
   completeTaskIntent,
   createTaskIntent,
+  deleteChecklistItemIntent,
   firstTaskSortKey,
+  lastChecklistSortKey,
   moveTaskIntent,
   newTaskIntents,
   patchTaskIntents,
@@ -31,6 +34,7 @@ import {
   taskListDenial,
   trashTaskIntent,
   uncompleteTaskIntent,
+  updateChecklistItemIntent,
 } from '../src/serverops/taskWrites';
 import { rowSchedule } from '../src/serverops/values';
 import type { MembershipRole } from '../src/sync/entities';
@@ -215,6 +219,51 @@ describe('task intents', () => {
     expect(intents[0]!.entityId).not.toBe(intents[1]!.entityId);
     expect(String(intents[0]!.set.sortKey) < String(intents[1]!.set.sortKey)).toBe(true);
   });
+
+  it('finds the largest checklist sortKey for a task including deleted rows, and builds single-item intents', () => {
+    const snap = fakeSnapshot([
+      ['checklistItem', { id: 'c1', taskId: 't1', title: 'a', sortKey: 'i' }],
+      ['checklistItem', { id: 'c2', taskId: 't1', title: 'gone', sortKey: 'r', deletedAt: NOW_ISH }],
+      ['checklistItem', { id: 'c3', taskId: 't1', title: 'blank', sortKey: '' }],
+      ['checklistItem', { id: 'c4', taskId: 't2', title: 'other', sortKey: 'z' }],
+    ]);
+    expect(lastChecklistSortKey(snap, 't1')).toBe('r');
+    expect(lastChecklistSortKey(snap, 't3')).toBeNull();
+
+    expect(addChecklistItemIntent(snap, 't1', 'c-new', 'Added')).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c-new',
+      set: { id: 'c-new', taskId: 't1', title: 'Added', status: 0, sortKey: 'v' },
+    });
+    expect(addChecklistItemIntent(snap, 't3', 'c-first', 'First').set.sortKey).toBe('i');
+
+    expect(updateChecklistItemIntent('c1', { title: 'Renamed' }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { title: 'Renamed' },
+    });
+    expect(updateChecklistItemIntent('c1', { done: true }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { status: 1, completedAt: NOW_ISH },
+    });
+    expect(updateChecklistItemIntent('c1', { done: false }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { status: 0, completedAt: null },
+    });
+    expect(updateChecklistItemIntent('c1', { title: 'Both', done: true }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { title: 'Both', status: 1, completedAt: NOW_ISH },
+    });
+    expect(updateChecklistItemIntent('c1', {}, NOW_ISH)).toBeNull();
+    expect(deleteChecklistItemIntent('c1', NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { deletedAt: NOW_ISH },
+    });
+  });
 });
 
 describe('patchTaskIntents', () => {
@@ -250,11 +299,88 @@ describe('patchTaskIntents', () => {
     expect(patchTaskIntents(snap, 'u-a', dateless, { schedule: null }, NOW_ISH)).toBeNull();
   });
 
-  it('replaces the whole checklist: live items are trashed, new ones appended', () => {
+  it('reconciles the checklist: unmatched live items are trashed, new ones created in order', () => {
     const intents = patchTaskIntents(snap, 'u-a', task, { subtasks: ['new one', 'new two'] }, NOW_ISH)!;
     expect(intents[0]).toEqual({ entity: 'task', entityId: 't1', set: {}, touch: true });
     expect(intents[1]).toEqual({ entity: 'checklistItem', entityId: 'c-old', set: { deletedAt: NOW_ISH } });
     expect(intents.slice(2).map((i) => [i.set.title, i.set.taskId])).toEqual([['new one', 't1'], ['new two', 't1']]);
+  });
+
+  it('matches subtasks by exact title keeping id/status/completedAt, rewriting sortKey only when order changed', () => {
+    const doneAt = NOW_ISH - 10_000;
+    const s = fakeSnapshot([
+      ['task', scheduled],
+      ['checklistItem', { id: 'c1', taskId: 't1', title: 'first', status: 1, completedAt: doneAt, sortKey: 'i' }],
+      ['checklistItem', { id: 'c2', taskId: 't1', title: 'second', status: 0, sortKey: 'r' }],
+      ['checklistItem', { id: 'c3', taskId: 't1', title: 'third', status: 1, completedAt: doneAt + 1, sortKey: 'v' }],
+      ['checklistItem', { id: 'c-gone', taskId: 't1', title: 'deleted', status: 1, completedAt: doneAt, sortKey: 'x', deletedAt: NOW_ISH }],
+    ]);
+    const t = s.findRow('task', 't1')!;
+
+    // Same titles in same order -> nothing to write.
+    expect(patchTaskIntents(s, 'u-a', t, { subtasks: ['first', ' ', 'second', 'third'] }, NOW_ISH)).toBeNull();
+
+    // Delete middle + append new -> c1 and c3 keep sortKey untouched, c2 deleted, new item after c3.
+    const delAndAdd = patchTaskIntents(s, 'u-a', t, { subtasks: ['first', 'third', 'fourth'] }, NOW_ISH)!;
+    expect(delAndAdd).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'c2', set: { deletedAt: NOW_ISH } },
+      expect.objectContaining({
+        entity: 'checklistItem',
+        set: expect.objectContaining({ taskId: 't1', title: 'fourth', status: 0, sortKey: 'x' }),
+      }),
+    ]);
+
+    // Reorder: third before first -> third keeps 'v', first rewrites sortKey to after('v') = 'x', c2 deleted.
+    const reordered = patchTaskIntents(s, 'u-a', t, { subtasks: ['third', 'first'] }, NOW_ISH)!;
+    expect(reordered).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'c2', set: { deletedAt: NOW_ISH } },
+      { entity: 'checklistItem', entityId: 'c1', set: { sortKey: 'x' } },
+    ]);
+
+    // Prepend a new item: new gets 'i', c1/c2/c3 collide and shift via after() while keeping ids.
+    const prepended = patchTaskIntents(s, 'u-a', t, { subtasks: ['zero', 'first', 'second', 'third'] }, NOW_ISH)!;
+    expect(prepended).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      expect.objectContaining({
+        entity: 'checklistItem',
+        set: expect.objectContaining({ taskId: 't1', title: 'zero', status: 0, sortKey: 'i' }),
+      }),
+      { entity: 'checklistItem', entityId: 'c1', set: { sortKey: 'r' } },
+      { entity: 'checklistItem', entityId: 'c2', set: { sortKey: 'v' } },
+      { entity: 'checklistItem', entityId: 'c3', set: { sortKey: 'x' } },
+    ]);
+
+    // Trashed item with matching title is NOT matched; creates a fresh open item.
+    const resurrected = patchTaskIntents(s, 'u-a', t, { subtasks: ['first', 'second', 'third', 'deleted'] }, NOW_ISH)!;
+    expect(resurrected).toHaveLength(2);
+    expect(resurrected[1]!.entityId).not.toBe('c-gone');
+    expect(resurrected[1]!.set).toMatchObject({ title: 'deleted', status: 0, sortKey: 'x' });
+  });
+
+  it('pairs duplicate subtask titles in sortKey order and uses each old item at most once', () => {
+    const s = fakeSnapshot([
+      ['task', scheduled],
+      // Deliberately stored out of sortKey order in snapshot to verify sortKey pairing.
+      ['checklistItem', { id: 'd2', taskId: 't1', title: 'dup', status: 0, sortKey: 'r' }],
+      ['checklistItem', { id: 'd1', taskId: 't1', title: 'dup', status: 1, completedAt: NOW_ISH - 5, sortKey: 'i' }],
+    ]);
+    const t = s.findRow('task', 't1')!;
+
+    // 2 -> 1 keeps the first in sortKey order (d1) and soft-deletes the second (d2).
+    const shrunk = patchTaskIntents(s, 'u-a', t, { subtasks: ['dup'] }, NOW_ISH)!;
+    expect(shrunk).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'd2', set: { deletedAt: NOW_ISH } },
+    ]);
+
+    // 2 -> 3 reuses d1 and d2 untouched and creates a third with status 0 after 'r'.
+    const grown = patchTaskIntents(s, 'u-a', t, { subtasks: ['dup', 'dup', 'dup'] }, NOW_ISH)!;
+    expect(grown).toHaveLength(2);
+    expect(grown[1]!.entityId).not.toBe('d1');
+    expect(grown[1]!.entityId).not.toBe('d2');
+    expect(grown[1]!.set).toMatchObject({ title: 'dup', status: 0, sortKey: 'v' });
   });
 
   it('replaces the tags and writes their rows', () => {

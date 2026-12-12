@@ -49,18 +49,22 @@ function scheduleOf(r: Record<string, unknown>): Schedule | null {
   };
 }
 
+export function formatChecklistItem(c: SnapshotRow) {
+  return {
+    id: String(c.row.id),
+    title: String(c.row.title ?? ''),
+    status: Number(c.row.status ?? 0),
+    sort_key: String(c.row.sortKey ?? ''),
+    completed_at: nil(c.row.completedAt as number | null | undefined),
+  };
+}
+
 function checklistOf(snapshot: Snapshot, taskId: string) {
   return snapshot
     .rows('checklistItem')
     .filter((c) => c.row.taskId === taskId && isLiveRow(c.row))
     .sort(bySortKey)
-    .map((c) => ({
-      id: String(c.row.id),
-      title: String(c.row.title ?? ''),
-      status: Number(c.row.status ?? 0),
-      sort_key: String(c.row.sortKey ?? ''),
-      completed_at: nil(c.row.completedAt as number | null | undefined),
-    }));
+    .map(formatChecklistItem);
 }
 
 function attachmentsOf(snapshot: Snapshot, taskId: string) {

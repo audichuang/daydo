@@ -8,7 +8,7 @@ An AI client can create a task in a list, mark it done, reopen it, and restore a
 - `complete-task` makes a non-repeating task status 2 with `completedAt`, readable by a device pull.
 - `uncomplete-task` reopens a completed task back to status 0 and `completed_at: null`, readable by `device.mjs task-status`.
 - `trash-restore` soft-deletes a probe via `device.mjs trash`, finds it by title alone via `search_tasks(include_deleted: true)` and `get_task(include_deleted: true)`, restores it via `restore_task`, and reads back `deletedAt: null` via `device.mjs task-status`.
-- Not driven yet: `update_task`, `delete_task`, `move_task`, `move_all`, `create_project`, `update_project`, `delete_project`, `create_tag`, `add_ics_source`, `remove_ics_source`, `sync_ics_now`.
+- Not driven yet: `update_task`, `delete_task`, `move_task`, `move_all`, `add_checklist_item`, `update_checklist_item`, `delete_checklist_item`, `create_project`, `update_project`, `delete_project`, `create_tag`, `add_ics_source`, `remove_ics_source`, `sync_ics_now`.
 
 ## How to get to it (user POV)
 

@@ -73,6 +73,13 @@ describe('M11b registry', () => {
       expect(Object.keys(def!.inputSchema.properties)).not.toContain('kind');
     }
     expect(TOOL_DEFS.find((t) => t.name === 'delete_task')!.description).toMatch(/trash/i);
+    const updateDef = TOOL_DEFS.find((t) => t.name === 'update_task')!;
+    expect(updateDef.description).toContain('add_checklist_item');
+    expect(updateDef.description).toContain('update_checklist_item');
+    expect(updateDef.description).toContain('delete_checklist_item');
+    expect(updateDef.inputSchema.properties.subtasks!.description).toContain('update_checklist_item');
+    const createDef = TOOL_DEFS.find((t) => t.name === 'create_task')!;
+    expect(createDef.inputSchema.properties.subtasks!.description).toContain('add_checklist_item');
   });
 
   it('rejects kind as an unknown argument without pushing', async () => {
@@ -344,18 +351,42 @@ describe('M11b update_task', () => {
     expect(h.calls).toEqual([]);
   });
 
-  it('replaces the whole checklist: old items are soft-deleted, new ones get new ids', async () => {
+  it('reconciles the checklist by exact title: matched items keep id, status and completed_at, unmatched old items are soft-deleted', async () => {
     const h = createHarness();
     await seedBasic(h);
+    const doneAt = NOW_ISH - 5_000;
     await h.devicePush('u-a', [
-      deviceOp(h, 'checklistItem', { id: 'c-old', taskId: 't1', title: 'old', status: 1, sortKey: 'i', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+      deviceOp(h, 'checklistItem', { id: 'c-done', taskId: 't1', title: 'keep', status: 1, completedAt: doneAt, sortKey: 'i', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+      deviceOp(h, 'checklistItem', { id: 'c-old', taskId: 't1', title: 'drop', status: 0, sortKey: 'r', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
     ]);
-    const r = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['new one', 'new two'] });
+    h.calls.length = 0;
+
+    // Keep 'keep' in place, drop 'drop', add 'added': c-done is untouched, c-old is soft-deleted, added is created.
+    const r = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['keep', 'added'] });
     expect(r.isError, r.text).toBe(false);
-    expect(r.json.items.map((i: any) => i.title)).toEqual(['new one', 'new two']);
-    expect(r.json.items.map((i: any) => i.id)).not.toContain('c-old');
+    expect(r.json.items.map((i: any) => [i.id, i.title, i.status, i.completed_at])).toEqual([
+      ['c-done', 'keep', 1, doneAt],
+      [expect.any(String), 'added', 0, null],
+    ]);
+    expect(r.json.items[0].sort_key).toBe('i');
+    expect(r.json.items[0].sort_key < r.json.items[1].sort_key).toBe(true);
+    // c-done was not rewritten because its order did not change.
+    expect(mcpOps(h).some((o) => o.entityId === 'c-done')).toBe(false);
+
     const res = await h.pull('u-a');
     expect(pulled(res, 'checklistItem', 'c-old')?.deletedAt).toBeTypeOf('number');
+    expect(pulled(res, 'checklistItem', 'c-done')).toMatchObject({ status: 1, completedAt: doneAt, sortKey: 'i' });
+
+    // Reorder: 'added' before 'keep' preserves c-done's id, status and completed_at while rewriting its sort_key.
+    const addedId = r.json.items[1].id;
+    const reordered = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['added', 'keep'] });
+    expect(reordered.isError, reordered.text).toBe(false);
+    expect(reordered.json.items.map((i: any) => [i.id, i.title, i.status, i.completed_at])).toEqual([
+      [addedId, 'added', 0, null],
+      ['c-done', 'keep', 1, doneAt],
+    ]);
+    expect(reordered.json.items[0].sort_key < reordered.json.items[1].sort_key).toBe(true);
+
     const cleared = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: [] });
     expect(cleared.json.items).toEqual([]);
   });

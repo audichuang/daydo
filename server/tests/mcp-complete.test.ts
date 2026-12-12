@@ -76,10 +76,10 @@ function createHarness(getNow: GetNow = () => FIX_NOW) {
 }
 
 describe('M12 registry', () => {
-  it('registers complete_task as idempotent-write without TickTick or habit wording', () => {
+  it('registers complete_task as write without TickTick or habit wording', () => {
     const def = TOOL_DEFS.find((t) => t.name === 'complete_task');
     expect(def).toBeDefined();
-    expect(HINTS.complete_task).toBe('idempotent-write');
+    expect(HINTS.complete_task).toBe('write');
     expect(def!.description).not.toMatch(/ticktick|habit/i);
     expect(def!.inputSchema.required).toEqual(['project_id', 'task_id']);
   });

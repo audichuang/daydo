@@ -399,13 +399,16 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | `search_tasks` | read | `query*`、`active_only`、`include_deleted`（預設 false，含垃圾桶任務並標 `deleted: true`，涵蓋封存清單內已刪除任務，仍排除 purged 與非成員可見範圍）；比對標題、內容、標籤、checklist 標題；先依 status、再依 `updatedAt` 排序，最多 200 筆 |
 | `get_task` | read | `project_id*`、`task_id*`、`include_deleted`（預設 false；true 時可查垃圾桶任務與封存清單裡的任務並標 `deleted: true`／`archived: true`，仍排除 purged 與非成員）；`project_id` 不符就報錯；回完整紀錄（含未刪除附件 `attachments`） |
 | `create_task` | write | `project_id*`、`title*`、`content`、`priority`（none／low／medium／high）、`start`、`due`、`all_day`、`timezone`、`reminder`、`repeat`、`countdown`、`subtasks`、`tags`。有 `reminder` 卻沒有日期時拒絕；`content` 裡字面的 `\n` 轉成真換行；清單必須可寫。描述沿用 REF 的規則，拿掉 TickTick 專屬段落與重述 enum 的優先級條目；「建立前先查」改指向 `search_tasks`，只有未完成的同名任務才改用 `update_task`（它不能重新開啟已完成的任務） |
-| `update_task` | idempotent-overwrite | 同上，加 `task_id*`。`repeat:""` 清除重複；`start:""` 清除排程，同時清 reminders 與 repeat；`subtasks` 整份取代（舊項目軟刪除，以新 id 重建，與 App 相同） |
-| `complete_task` | idempotent-write | 見下 |
+| `update_task` | idempotent-overwrite | 同上，加 `task_id*`。`repeat:""` 清除重複；`start:""` 清除排程，同時清 reminders 與 repeat；`subtasks` 依精確標題對齊既有未刪除項目（同名依 `sortKey` 順序一對一配對，各舊項目至多用一次）：配對者保留 `id`、`status` 與 `completedAt`，僅在順序改變時以 `after()` 重寫 `sortKey`；未配對的舊項目軟刪除，未配對的新標題建 `status=0` 新項目，空白標題略過（刻意不同於 App `LocalDayDoAPI.updateTask` 仍採全刪重建，以免 AI 改項目清單時洗掉勾選狀態；單項編修請用下方三個 checklist 工具） |
+| `complete_task` | write | 見下（重複任務每次呼叫會推進到下一次並建副本，非冪等） |
 | `uncomplete_task` | idempotent-write | `project_id*`、`task_id*`；任務須在該清單且清單可寫；設 `status=0`、`completedAt=null`、`completedBy=null`。已是未完成時原樣回傳；已完成副本直接重新開啟（不回推原重複任務） |
 | `restore_task` | idempotent-write | `task_id*`、`project_id` 可選；還原軟刪除任務：原清單仍在且可寫則清 `deletedAt`，原清單已刪除或不存在則移至收件匣再清 `deletedAt`；未被刪除時原樣回傳（不因帶原 `project_id` 報錯）；已永久刪除報錯；仍在垃圾桶且帶 `project_id` 不符時報錯 |
 | `delete_task` | destructive | **軟刪除**（`deletedAt`），可以從 App 垃圾桶還原；回 `{deleted:true, task_id, title}`。任務不在該清單時報錯 |
 | `move_task` | idempotent-write | `task_id*`、`from_project_id*`、`to_project_id*`；兩邊都要有寫入權 |
 | `move_all` | idempotent-write | 搬移來源清單所有未完成任務 |
+| `add_checklist_item` | write | `project_id*`、`task_id*`、`title*`（去頭尾空白後不得為空）；任務須在該清單且清單可寫；`sortKey` 取 `after(MAX(該任務所有 checklist 列，含已刪除))`；回 `{id, title, status, sort_key, completed_at}` |
+| `update_checklist_item` | idempotent-overwrite | `project_id*`、`task_id*`、`item_id*`、`title`（選填，去頭尾空白後不得為空）、`done`（選填，boolean，對應 `status=1/0` 與 `completedAt=now/null`）；兩者皆省略時報錯；任務須在該清單、清單可寫、項目須未刪除且屬該任務；回 `{id, title, status, sort_key, completed_at}` |
+| `delete_checklist_item` | destructive | `project_id*`、`task_id*`、`item_id*`；任務須在該清單、清單可寫、項目須未刪除且屬該任務；軟刪除（`deletedAt`）；回 `{deleted:true, item_id}` |
 | `get_completed_tasks` | read | `project_id` 可省略；依 `completedAt` 由新到舊 |
 | `upload_attachment` | write | `project_id*`、`task_id*`、`content_base64*`、`filename*`、`content_type`（預設 `application/octet-stream`）；解碼後上限 20 MB。任務必須在該清單且清單可寫；先寫 R2（`att/<taskId>/<attachmentId>`）再寫 `attachment` 資料列，回傳 `{id, file_name, size, mime_type, created_at}` |
 | `get_attachment` | read | `project_id*`、`task_id*`、`attachment_id*`；須能讀該清單、附件屬該任務且未刪除。文字型（`text/*`、`application/json`、`application/xml` 等，依 BOM／`charset` 或 UTF-8 `fatal` 解碼，無法解碼時改回 `content_base64`＋`encoding_note`）≤ 1 MB 回 metadata＋文字；圖片（png/jpeg/gif/webp，含通用 `application/octet-stream` 透過 R2 range 讀前 16 bytes 辨識檔頭者）≤ 3.75 MB（base64 後不超過 Claude 的 5 MB 圖片上限）回 MCP image content＋metadata；HEIC 等其他圖片格式照「其他」處理，AI 看不到圖；其他 ≤ 1 MB 回 metadata＋`content_base64`；超過上限只回 metadata 說明太大；R2 缺檔回 metadata 與 `available: false`（皆非錯誤） |
@@ -440,7 +443,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 - `make_subtask`（DayDo 只有 checklist，沒有父子任務）
 - `get_user_settings`、`get_user_profile`
 
-`create_task` 與 `update_task` 不宣告 `kind`：DayDo 沒有對應欄位，送了會被 `validateArgs` 以未知欄位拒絕。openapi 上的其他操作（checklist 單項、資料夾等）之後再加。
+`create_task` 與 `update_task` 不宣告 `kind`：DayDo 沒有對應欄位，送了會被 `validateArgs` 以未知欄位拒絕。openapi 上的其他操作（資料夾等）之後再加。
 
 ## 9. ICS 訂閱同步
 
