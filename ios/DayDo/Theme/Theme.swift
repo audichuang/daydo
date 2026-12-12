@@ -98,9 +98,13 @@ enum Palette {
     static let fabForeground = Color.white
 
     // Swipe action pills and attachment badges keep one color in both appearances.
+    static let swipeForeground = Color.white
     static let swipePin = Color(hex: "#F7B500")
     static let swipePinText = Color(hex: "#1A1206")
     static let swipeEdit = Color(hex: "#FF8A1E")
+    static let swipeComplete = Color(hex: "#2BB673")
+    static let swipeDate = Color(hex: "#4772FA")
+    static let swipeMove = Color(hex: "#8B6CE8")
     static let swipeDelete = Color(hex: "#F2555A")
     static let fileBadgePDF = Color(hex: "#E98A5B")
     static let fileBadgeSlides = Color(hex: "#4AA8E8")

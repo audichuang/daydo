@@ -2932,4 +2932,83 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertLessThan(rowA.frame.minY, rowC.frame.minY, "Persisted order should keep 排序甲 above 排序丙")
         shot("c6-reorder-after-relaunch")
     }
+
+    @MainActor
+    func testTaskRowSwipeCompleteAndDelete() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
+        dismissNotificationPrompt()
+
+        func row(_ title: String) -> XCUIElement {
+            app.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@ AND NOT (label BEGINSWITH '完成：')", title)
+            ).firstMatch
+        }
+
+        // 1. Right swipe from body (> 40pt left edge) -> reveals 完成 -> tap completes task.
+        let groceries = row("去全聯買菜")
+        XCTAssertTrue(groceries.waitForExistence(timeout: 5), app.debugDescription)
+        let rightStart = groceries.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+        rightStart.press(forDuration: 0.05, thenDragTo: rightStart.withOffset(CGVector(dx: 90, dy: 0)))
+        let completeBtn = app.buttons["完成"]
+        XCTAssertTrue(completeBtn.waitForExistence(timeout: 3), app.debugDescription)
+        shot("u8-iphone-swipe-complete")
+        completeBtn.tap()
+        XCTAssertTrue(groceries.waitForNonExistence(timeout: 5), "Swiping 完成 should complete and remove 去全聯買菜 from active 今天")
+
+        // 2. Right swipe starting inside the 40pt left edge (30pt) over a task row opens the drawer, not the row swipe.
+        let dinner = row("晚餐：巷口火鍋")
+        XCTAssertTrue(dinner.waitForExistence(timeout: 3), app.debugDescription)
+        let window = app.windows.firstMatch
+        let edgeStart = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 30, dy: dinner.frame.midY))
+        edgeStart.press(forDuration: 0.05, thenDragTo: edgeStart.withOffset(CGVector(dx: 220, dy: 0)))
+        let inboxDrawerBtn = app.buttons["drawer.smart.inbox"]
+        XCTAssertTrue(inboxDrawerBtn.waitForExistence(timeout: 3), "Edge swipe at x=30 over a task row must still open the drawer")
+        let closeDrawer = app.buttons["關閉抽屜"]
+        if closeDrawer.exists {
+            closeDrawer.tap()
+        } else {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(inboxDrawerBtn.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // 3. Left swipe -> reveals 日期, 移到清單, 刪除; open DatePanel from 日期 and cancel.
+        let leftStart = dinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        leftStart.press(forDuration: 0.05, thenDragTo: leftStart.withOffset(CGVector(dx: -190, dy: 0)))
+        let dateBtn = app.buttons["日期"]
+        let moveBtn = app.buttons["移到清單"]
+        let deleteBtn = app.buttons["刪除"]
+        XCTAssertTrue(dateBtn.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(moveBtn.exists, app.debugDescription)
+        XCTAssertTrue(deleteBtn.exists, app.debugDescription)
+        shot("u8-iphone-swipe-actions")
+
+        dateBtn.tap()
+        let confirmDate = app.buttons["確定"]
+        XCTAssertTrue(confirmDate.waitForExistence(timeout: 3), "日期 swipe action should open DatePanel")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(confirmDate.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // 4. Left swipe -> 刪除 -> confirmation dialog -> removes task to trash.
+        let delStart = dinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        delStart.press(forDuration: 0.05, thenDragTo: delStart.withOffset(CGVector(dx: -70, dy: 0)))
+        XCTAssertTrue(deleteBtn.waitForExistence(timeout: 3), app.debugDescription)
+        deleteBtn.tap()
+        let confirmDelete = app.buttons["刪除任務"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 3), app.debugDescription)
+        confirmDelete.tap()
+        XCTAssertTrue(dinner.waitForNonExistence(timeout: 5), app.debugDescription)
+        shot("u8-iphone-swipe-after-delete")
+
+        // 5. Trash has swipe actions disabled.
+        app.buttons["開啟清單抽屜"].tap()
+        let trashBtn = app.buttons["垃圾桶"]
+        XCTAssertTrue(trashBtn.waitForExistence(timeout: 3), app.debugDescription)
+        trashBtn.tap()
+        let trashedDinner = row("晚餐：巷口火鍋")
+        XCTAssertTrue(trashedDinner.waitForExistence(timeout: 4), app.debugDescription)
+        let trashSwipeStart = trashedDinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        trashSwipeStart.press(forDuration: 0.05, thenDragTo: trashSwipeStart.withOffset(CGVector(dx: -160, dy: 0)))
+        XCTAssertFalse(app.buttons["刪除"].waitForExistence(timeout: 1), "Swipe actions must be disabled in trash")
+    }
 }

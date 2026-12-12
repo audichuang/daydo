@@ -16,6 +16,15 @@ struct TaskRow: View {
     var showProject = true
     /// Flat iPad list row; only SectionCard's task lists opt in (search and Kanban sit on cards).
     var flatPadStyle = false
+    /// Only list containers that pass a shared binding enable swipe actions (off in Kanban, search, trash, viewer lists, and Mac).
+    var swipedId: Binding<String?>? = nil
+    var onSwipeDate: ((TodoTask) -> Void)? = nil
+    var onSwipeMove: ((TodoTask) -> Void)? = nil
+    var onSwipeDelete: ((TodoTask) -> Void)? = nil
+
+    private var canSwipe: Bool {
+        swipedId != nil && !inTrash && !model.isViewer(projectId: task.projectId)
+    }
 
     private var isSelected: Bool {
         guard selectsInline && model.supportsInlineTaskDetail else { return false }
@@ -127,7 +136,10 @@ struct TaskRow: View {
         let pad: CGFloat = compact ? 7 : 10
         let inlineProject = !hasPadMeta && showProject ? model.project(task.projectId) : nil
         return HStack(alignment: .top, spacing: 0) {
-            Button { toggle() } label: {
+            Button {
+                if closeOpenSwipeIfNeeded() { return }
+                toggle()
+            } label: {
                 TaskCheckbox(done: isDone, priority: task.priority, size: 18)
                     .padding(.top, pad + 1)
                     .frame(width: 44, alignment: .top)
@@ -140,6 +152,7 @@ struct TaskRow: View {
             .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
+                if closeOpenSwipeIfNeeded() { return }
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
@@ -187,6 +200,14 @@ struct TaskRow: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? accent.soft : .clear))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { menu }
+        .taskSwipeRow(
+            enabled: canSwipe,
+            id: task.id,
+            swipedId: swipedId,
+            excludeLeadingEdgeWidth: 0,
+            leadingActions: leadingSwipeActions,
+            trailingActions: trailingSwipeActions
+        )
     }
 
     /// Meta other than the list name; without it the list name rides on the title line
@@ -262,7 +283,10 @@ struct TaskRow: View {
         let compact = model.compact
         let pad: CGFloat = compact ? 9 : 12
         HStack(alignment: .top, spacing: 0) {
-            Button { toggle() } label: {
+            Button {
+                if closeOpenSwipeIfNeeded() { return }
+                toggle()
+            } label: {
                 TaskCheckbox(done: isDone, priority: task.priority, size: 20)
                     .padding(.top, pad + 1)
                     .frame(width: 48, alignment: .top)
@@ -275,6 +299,7 @@ struct TaskRow: View {
             .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
+                if closeOpenSwipeIfNeeded() { return }
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -317,6 +342,14 @@ struct TaskRow: View {
         .background(isSelected ? accent.soft : .clear)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { menu }
+        .taskSwipeRow(
+            enabled: canSwipe,
+            id: task.id,
+            swipedId: swipedId,
+            excludeLeadingEdgeWidth: isRegular ? 0 : DrawerMetrics.edgeWidth,
+            leadingActions: leadingSwipeActions,
+            trailingActions: trailingSwipeActions
+        )
     }
 
     private var hasMeta: Bool {
@@ -412,8 +445,81 @@ struct TaskRow: View {
         model.toggleComplete(task)
     }
 
+    private func closeOpenSwipeIfNeeded() -> Bool {
+        guard let swipedId, swipedId.wrappedValue != nil else { return false }
+        withAnimation(Motion.rowSwipe(reduceMotion)) {
+            swipedId.wrappedValue = nil
+        }
+        return true
+    }
+
+    private var leadingSwipeActions: [SwipeAction] {
+        [
+            SwipeAction(
+                label: isDone ? "取消完成" : "完成",
+                systemName: isDone ? "arrow.uturn.backward" : "checkmark",
+                background: Palette.swipeComplete
+            ) {
+                toggle()
+            },
+        ]
+    }
+
+    private var trailingSwipeActions: [SwipeAction] {
+        var actions: [SwipeAction] = []
+        if let onSwipeDate {
+            actions.append(
+                SwipeAction(label: "日期", systemName: "calendar", background: Palette.swipeDate) {
+                    onSwipeDate(task)
+                }
+            )
+        }
+        if let onSwipeMove {
+            actions.append(
+                SwipeAction(label: "移到清單", systemName: "folder", background: Palette.swipeMove) {
+                    onSwipeMove(task)
+                }
+            )
+        }
+        if let onSwipeDelete {
+            actions.append(
+                SwipeAction(label: "刪除", systemName: "trash", background: Palette.swipeDelete, role: .destructive) {
+                    onSwipeDelete(task)
+                }
+            )
+        }
+        return actions
+    }
+
     @ViewBuilder var menu: some View {
         TaskContextMenu(task: task, inTrash: inTrash)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func taskSwipeRow(
+        enabled: Bool,
+        id: String,
+        swipedId: Binding<String?>?,
+        excludeLeadingEdgeWidth: CGFloat,
+        leadingActions: [SwipeAction],
+        trailingActions: [SwipeAction]
+    ) -> some View {
+        if enabled, let swipedId {
+            SwipeActionRow(
+                id: id,
+                swipedId: swipedId,
+                leadingActions: leadingActions,
+                trailingActions: trailingActions,
+                shiftStyle: .slide,
+                excludeLeadingEdgeWidth: excludeLeadingEdgeWidth
+            ) { _ in
+                self
+            }
+        } else {
+            self
+        }
     }
 }
 

@@ -118,8 +118,6 @@ private let guards: [Guard] = [
         // Hex string literals are covered by the stricter no-allowlist guard below; this one covers hex from variables.
         pattern: #"\bColor\(\s*hex:\s*(?!\s*")|\bColor\.(white|black)\b|(?<![A-Za-z0-9_])\.(white|black)\b"#,
         allow: [
-            // Swipe action pill buttons: white glyphs on Palette swipe colors.
-            "ios/DayDo/Screens/Drawer/DrawerView.swift",
             // List color picker swatch circles (Palette.listColors).
             "ios/DayDo/Screens/Lists/EditListSheet.swift",
             // Member avatar color picker swatches (Member.avatarColors).
@@ -3856,6 +3854,66 @@ private let guards: [Guard] = [
         }
         #expect(pruneCheck(performPushBody), "performPush must prune acked change rows older than the retention window")
         #expect(!pruneCheck(performPushBody.replacingOccurrences(of: "DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt <", with: "")))
+    }
+
+    /// Guards U8: DrawerView and TaskRow share one SwipeActionRow component;
+    /// swipe is opt-in via swipedId (SectionCard enables it outside trash; Kanban/Search do not),
+    /// disabled for trash and viewers, absent from Mac, and uses horizontal dominance + edge exclusion.
+    @Test func swipeActionRowSharedBetweenDrawerAndTaskRows() throws {
+        let swipeCode = try codeLines("ios/DayDo/Components/SwipeActionRow.swift")
+        let drawerCode = try codeLines("ios/DayDo/Screens/Drawer/DrawerView.swift")
+        let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
+        let sectionCode = try codeLines("ios/DayDo/Screens/Tasks/SectionCard.swift")
+        let kanbanCode = try codeLines("ios/DayDo/Screens/Tasks/Kanban.swift")
+        let searchCode = try codeLines("ios/DayDo/Screens/Search/SearchScreen.swift")
+
+        let swipeCheck: (String) -> Bool = { src in
+            src.contains("struct SwipeActionRow")
+                && src.contains("Motion.rowSwipe(reduceMotion)")
+                && src.contains("Motion.rowSwipeSettle(reduceMotion)")
+                && src.contains("excludeLeadingEdgeWidth")
+                && src.contains("minimumDistance")
+                && src.contains("abs(v.x) > abs(v.y)")
+        }
+        #expect(swipeCheck(swipeCode), "SwipeActionRow must centralize swipe physics, edge exclusion, minimumDistance, and horizontal dominance")
+        #expect(!swipeCheck(swipeCode.replacingOccurrences(of: "excludeLeadingEdgeWidth", with: "")))
+        #expect(!swipeCheck(swipeCode.replacingOccurrences(of: "abs(v.x) > abs(v.y)", with: "true")))
+
+        let drawerCheck: (String) -> Bool = { src in
+            src.contains("SwipeActionRow(")
+                && !src.contains("struct SwipeableListRow")
+                && !src.contains("struct HorizontalPanGesture")
+        }
+        #expect(drawerCheck(drawerCode), "DrawerView must reuse SwipeActionRow instead of keeping private SwipeableListRow/HorizontalPanGesture")
+        #expect(!drawerCheck(drawerCode + "\nprivate struct SwipeableListRow {}"))
+
+        let macBody = try propertyBody(named: "macBody", in: taskRowCode)
+        let padBody = try propertyBody(named: "padBody", in: taskRowCode)
+        let phoneBody = try propertyBody(named: "phoneBody", in: taskRowCode)
+
+        let taskRowCheck: (String, String, String, String) -> Bool = { full, mac, pad, phone in
+            full.contains("var swipedId: Binding<String?>? = nil")
+                && full.contains("swipedId != nil && !inTrash && !model.isViewer(projectId: task.projectId)")
+                && full.contains("SwipeActionRow(")
+                && !mac.contains(".taskSwipeRow(")
+                && !mac.contains("SwipeActionRow(")
+                && pad.contains(".taskSwipeRow(")
+                && phone.contains(".taskSwipeRow(")
+                && phone.contains("DrawerMetrics.edgeWidth")
+        }
+        #expect(taskRowCheck(taskRowCode, macBody, padBody, phoneBody), "TaskRow must opt in via swipedId, skip trash/viewer/Mac, and exclude the phone edge-drawer zone")
+        #expect(!taskRowCheck(taskRowCode, macBody + "\n.taskSwipeRow()", padBody, phoneBody))
+        #expect(!taskRowCheck(taskRowCode.replacingOccurrences(of: "!inTrash && ", with: ""), macBody, padBody, phoneBody))
+        #expect(!taskRowCheck(taskRowCode, macBody, padBody, phoneBody.replacingOccurrences(of: "DrawerMetrics.edgeWidth", with: "0")))
+
+        let containerCheck: (String, String, String) -> Bool = { section, kanban, search in
+            section.contains("swipedId: inTrash ? nil : $swipedId")
+                && !kanban.contains("swipedId:")
+                && !search.contains("swipedId:")
+        }
+        #expect(containerCheck(sectionCode, kanbanCode, searchCode), "Only SectionCard (outside trash) opts TaskRow into swipe; Kanban and Search stay non-swipeable")
+        #expect(!containerCheck(sectionCode, kanbanCode + "\nTaskRow(swipedId: $s)", searchCode))
+        #expect(!containerCheck(sectionCode.replacingOccurrences(of: "inTrash ? nil : $swipedId", with: "$swipedId"), kanbanCode, searchCode))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {

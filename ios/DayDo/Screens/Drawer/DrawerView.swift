@@ -460,6 +460,26 @@ struct DrawerView: View {
         }
     }
 
+    private func listSwipeActions(_ p: Project) -> [SwipeAction] {
+        var actions: [SwipeAction] = [
+            SwipeAction(label: "置頂", systemName: "arrow.up.to.line", background: Palette.swipePin, foreground: Palette.swipePinText) {
+                pinToTop(p)
+            },
+            SwipeAction(label: "編輯", systemName: "pencil", background: Palette.swipeEdit) {
+                close()
+                model.openEditProject(p.id)
+            },
+        ]
+        if p.isOwner {
+            actions.append(
+                SwipeAction(label: "刪除", systemName: "trash", background: Palette.swipeDelete, role: .destructive) {
+                    deletingProject = p
+                }
+            )
+        }
+        return actions
+    }
+
     @ViewBuilder
     func listRow(_ p: Project, indent: Bool) -> some View {
         if p.isViewer {
@@ -473,13 +493,13 @@ struct DrawerView: View {
                 .contextMenu { listMenu(p) }
                 .draggable(p.id)
         } else {
-            SwipeableListRow(
-                project: p,
+            SwipeActionRow(
+                id: p.id,
                 swipedId: $swipedId,
                 activeDrag: $rowDragging,
-                onPin: { pinToTop(p) },
-                onEdit: { close(); model.openEditProject(p.id) },
-                onDelete: p.isOwner ? { deletingProject = p } : nil
+                trailingActions: listSwipeActions(p),
+                shiftStyle: .compress,
+                minHeight: 48
             ) { isSwiped in
                 listRowBody(p, indent: indent, highlighted: isSwiped)
                     .accessibilityAction(named: "置頂") { pinToTop(p) }
@@ -497,191 +517,5 @@ struct DrawerView: View {
         }
         .buttonStyle(.press)
         .hoverEffect(.highlight)
-    }
-}
-
-/// Progressive horizontal swipe actions for drawer list rows:
-/// 1 button (刪除) -> 2 buttons (編輯, 刪除) -> 3 buttons (置頂, 編輯, 刪除).
-private struct SwipeableListRow<Content: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var project: Project
-    @Binding var swipedId: String?
-    @Binding var activeDrag: Bool
-    var onPin: () -> Void
-    var onEdit: () -> Void
-    var onDelete: (() -> Void)?
-    @ViewBuilder var content: (_ isSwiped: Bool) -> Content
-
-    @State private var baseOffset: CGFloat = 0
-    @State private var dragDelta: CGFloat = 0
-
-    private let btnSize: CGFloat = 46
-    private let btnSpacing: CGFloat = 8
-    private let trailingPad: CGFloat = 6
-
-    private var stop1: CGFloat { btnSize + trailingPad * 2 }
-    private var stop2: CGFloat { btnSize * 2 + btnSpacing + trailingPad * 2 }
-    private var stop3: CGFloat { btnSize * 3 + btnSpacing * 2 + trailingPad * 2 }
-
-    private var offset: CGFloat {
-        let raw = baseOffset + dragDelta
-        if raw > 0 { return 0 }
-        if raw < -stop3 { return -stop3 + (raw + stop3) * 0.25 }
-        return raw
-    }
-
-    private var reveal: CGFloat { max(0, -offset) }
-    private var showDelete: Bool { onDelete != nil && reveal > 24 }
-    private var showEdit: Bool { reveal > 76 }
-    private var showPin: Bool { reveal > 126 }
-
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            HStack(spacing: btnSpacing) {
-                actionButton("置頂", systemName: "arrow.up.to.line", bg: Palette.swipePin, fg: Palette.swipePinText, visible: showPin) {
-                    close()
-                    onPin()
-                }
-                actionButton("編輯", systemName: "pencil", bg: Palette.swipeEdit, fg: .white, visible: showEdit) {
-                    close()
-                    onEdit()
-                }
-                if let onDelete {
-                    actionButton("刪除", systemName: "trash", bg: Palette.swipeDelete, fg: .white, visible: showDelete) {
-                        close()
-                        onDelete()
-                    }
-                }
-            }
-            .padding(.trailing, trailingPad)
-
-            content(reveal > 2)
-                .padding(.trailing, reveal)
-        }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
-        .gesture(
-            HorizontalPanGesture(
-                shouldBegin: { vx in baseOffset < 0 || vx < 0 },
-                onChanged: { tx in
-                    if !activeDrag {
-                        activeDrag = true
-                        if swipedId != project.id { swipedId = project.id }
-                    }
-                    dragDelta = tx
-                },
-                onEnded: { tx, vx in
-                    activeDrag = false
-                    let flick = abs(vx) > 800 ? vx * 0.04 : 0
-                    let projected = -(baseOffset + tx + flick)
-                    let target: CGFloat
-                    if projected < 32 {
-                        target = 0
-                    } else if projected < 86 {
-                        target = -stop1
-                    } else if projected < 138 {
-                        target = -stop2
-                    } else {
-                        target = -stop3
-                    }
-                    withAnimation(Motion.rowSwipeSettle(reduceMotion)) {
-                        baseOffset = target
-                        dragDelta = 0
-                    }
-                    if target == 0 && swipedId == project.id {
-                        swipedId = nil
-                    }
-                }
-            )
-        )
-        .onChange(of: swipedId) { _, newValue in
-            if newValue != project.id && baseOffset != 0 {
-                withAnimation(Motion.rowSwipe(reduceMotion)) {
-                    baseOffset = 0
-                    dragDelta = 0
-                }
-            }
-        }
-    }
-
-    private func close() {
-        withAnimation(Motion.rowSwipe(reduceMotion)) {
-            baseOffset = 0
-            dragDelta = 0
-            if swipedId == project.id { swipedId = nil }
-        }
-    }
-
-    private func actionButton(_ label: String, systemName: String, bg: Color, fg: Color, visible: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(fg)
-                .frame(width: btnSize, height: btnSize)
-                .background(Circle().fill(bg))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.press)
-        .scaleEffect(visible ? 1 : 0.3)
-        .opacity(visible ? 1 : 0)
-        .animation(Motion.popup(reduceMotion), value: visible)
-        .allowsHitTesting(visible)
-        .accessibilityLabel(label)
-        .accessibilityHidden(!visible)
-    }
-}
-
-/// UIKit pan recognizer that only begins on horizontal drags, so vertical
-/// ScrollView scrolling and taps pass through cleanly.
-private struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
-    var shouldBegin: (CGFloat) -> Bool
-    var onChanged: (CGFloat) -> Void
-    var onEnded: (CGFloat, CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator(shouldBegin: shouldBegin, onChanged: onChanged, onEnded: onEnded)
-    }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.shouldBegin = shouldBegin
-        context.coordinator.onChanged = onChanged
-        context.coordinator.onEnded = onEnded
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let tx = recognizer.translation(in: recognizer.view).x
-        let vx = recognizer.velocity(in: recognizer.view).x
-        switch recognizer.state {
-        case .began, .changed:
-            onChanged(tx)
-        case .ended, .cancelled, .failed:
-            onEnded(tx, vx)
-        default:
-            break
-        }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var shouldBegin: (CGFloat) -> Bool
-        var onChanged: (CGFloat) -> Void
-        var onEnded: (CGFloat, CGFloat) -> Void
-
-        init(shouldBegin: @escaping (CGFloat) -> Bool, onChanged: @escaping (CGFloat) -> Void, onEnded: @escaping (CGFloat, CGFloat) -> Void) {
-            self.shouldBegin = shouldBegin
-            self.onChanged = onChanged
-            self.onEnded = onEnded
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let v = pan.velocity(in: pan.view)
-            return abs(v.x) > abs(v.y) * 1.15 && shouldBegin(v.x)
-        }
     }
 }

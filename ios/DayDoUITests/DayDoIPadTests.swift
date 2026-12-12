@@ -1662,6 +1662,91 @@ final class DayDoIPadTests: XCTestCase {
         shot("t3-ipad-arrange-landscape-week-saturday-drop")
     }
 
+    @MainActor
+    func testIPadTaskRowSwipeActions() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        launchDemo(orientation: .landscapeLeft)
+
+        func row(_ title: String) -> XCUIElement {
+            app.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@ AND NOT (label BEGINSWITH '完成：')", title)
+            ).firstMatch
+        }
+
+        // 1. Right swipe reveals 完成 and completes the task.
+        let groceries = row("去全聯買菜")
+        XCTAssertTrue(groceries.waitForExistence(timeout: 5), app.debugDescription)
+        let rightStart = groceries.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        rightStart.press(forDuration: 0.05, thenDragTo: rightStart.withOffset(CGVector(dx: 100, dy: 0)))
+        let completeBtn = app.buttons["完成"]
+        XCTAssertTrue(completeBtn.waitForExistence(timeout: 3), app.debugDescription)
+        shot("u8-ipad-swipe-complete")
+        completeBtn.tap()
+        XCTAssertTrue(groceries.waitForNonExistence(timeout: 5), app.debugDescription)
+
+        // 2. Left swipe reveals 日期, 移到清單, 刪除.
+        let dinner = row("晚餐：巷口火鍋")
+        let gym = row("健身房 — 腿部訓練")
+        XCTAssertTrue(dinner.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(gym.waitForExistence(timeout: 4), app.debugDescription)
+
+        let dinnerLeftStart = dinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        dinnerLeftStart.press(forDuration: 0.05, thenDragTo: dinnerLeftStart.withOffset(CGVector(dx: -190, dy: 0)))
+        XCTAssertTrue(app.buttons["日期"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.buttons["移到清單"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["刪除"].exists, app.debugDescription)
+        shot("u8-ipad-swipe-actions")
+
+        // 3. Swiping another row closes the first row (one open row at a time).
+        let gymLeftStart = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        gymLeftStart.press(forDuration: 0.05, thenDragTo: gymLeftStart.withOffset(CGVector(dx: -190, dy: 0)))
+        XCTAssertTrue(app.buttons["日期"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "刪除").count, 1, "Only one row may stay swiped open at a time")
+
+        // 4. 日期 opens DatePanel cleanly.
+        app.buttons["日期"].tap()
+        let confirmDate = app.buttons["確定"]
+        XCTAssertTrue(confirmDate.waitForExistence(timeout: 3), "日期 swipe action should open DatePanel")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(confirmDate.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // 5. 移到清單 moves task to 工作.
+        let gymMoveStart = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        gymMoveStart.press(forDuration: 0.05, thenDragTo: gymMoveStart.withOffset(CGVector(dx: -190, dy: 0)))
+        let moveBtn = app.buttons["移到清單"]
+        XCTAssertTrue(moveBtn.waitForExistence(timeout: 3), app.debugDescription)
+        moveBtn.tap()
+        let workChoice = app.buttons["工作"]
+        XCTAssertTrue(workChoice.waitForExistence(timeout: 3), app.debugDescription)
+        workChoice.tap()
+        let movedToWork = NSPredicate(format: "label CONTAINS '工作'")
+        let moveExp = XCTNSPredicateExpectation(predicate: movedToWork, object: gym)
+        XCTAssertEqual(XCTWaiter.wait(for: [moveExp], timeout: 4), .completed, app.debugDescription)
+
+        // 6. 刪除 with confirmation removes the task to trash.
+        let dinnerDelStart = dinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        dinnerDelStart.press(forDuration: 0.05, thenDragTo: dinnerDelStart.withOffset(CGVector(dx: -70, dy: 0)))
+        let deleteBtn = app.buttons["刪除"]
+        XCTAssertTrue(deleteBtn.waitForExistence(timeout: 3), app.debugDescription)
+        deleteBtn.tap()
+        let confirmDelete = app.buttons["刪除任務"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 3), app.debugDescription)
+        confirmDelete.tap()
+        XCTAssertTrue(dinner.waitForNonExistence(timeout: 5), app.debugDescription)
+
+        // 7. Trash disables swipe actions.
+        openSidebar()
+        let trashSidebar = sidebarSmartButton("trash")
+        XCTAssertTrue(trashSidebar.waitForExistence(timeout: 3), app.debugDescription)
+        trashSidebar.tap()
+        let trashedDinner = row("晚餐：巷口火鍋")
+        XCTAssertTrue(trashedDinner.waitForExistence(timeout: 4), app.debugDescription)
+        let trashSwipeStart = trashedDinner.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        trashSwipeStart.press(forDuration: 0.05, thenDragTo: trashSwipeStart.withOffset(CGVector(dx: -160, dy: 0)))
+        XCTAssertFalse(app.buttons["刪除"].waitForExistence(timeout: 1), "Swipe actions must be disabled in trash")
+        shot("u8-ipad-swipe-trash-disabled")
+    }
+
     private func assertSystemShareSheetPresented(context: String, file: StaticString = #filePath, line: UInt = #line) {
         let activityList = app.otherElements["ActivityListView"]
         let copyAction = app.buttons.matching(NSPredicate(format: "label == '拷貝' OR label == 'Copy'")).firstMatch
