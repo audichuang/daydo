@@ -434,6 +434,25 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /tasks/{task_id}/reorder:
+    parameters: [{ $ref: "#/components/parameters/TaskId" }]
+    post:
+      operationId: reorder_task
+      description: Reorders the task's manual sort_key strictly between after_task_id and before_task_id (either may be null for an open end). No-op if the task already sits between them; returns 400 unless after_task_id sorts before before_task_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                after_task_id: { type: [string, "null"], description: Neighbor task ID to place after; null places before before_task_id at the start. }
+                before_task_id: { type: [string, "null"], description: Neighbor task ID to place before; null places after after_task_id at the end. }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /tasks/{task_id}/items:
     parameters: [{ $ref: "#/components/parameters/TaskId" }]
     post:

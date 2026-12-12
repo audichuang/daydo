@@ -48,6 +48,7 @@ public protocol DayDoAPI: Sendable {
     func restoreTask(id: String) async throws -> TodoTask
     func purgeTask(id: String) async throws
     func moveTask(id: String, toProjectId: String) async throws -> TodoTask
+    func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) async throws -> TodoTask
     func getCompletedTasks(projectId: String?, limit: Int) async throws -> [TodoTask]
     /// 「全部延到今天」: moves the specified overdue tasks to today keeping their times.
     func postponeOverdue(taskIds: [String]) async throws -> Int

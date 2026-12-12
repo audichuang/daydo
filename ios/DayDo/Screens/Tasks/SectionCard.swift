@@ -11,6 +11,7 @@ struct SectionCard: View {
     var scope: TaskScope
     var closed: Bool
     var toggle: () -> Void
+    @State private var dropTargetId: String?
 
     private func titleColor(flat: Bool = false) -> Color {
         switch section.kind {
@@ -126,8 +127,11 @@ struct SectionCard: View {
 
             if !closed {
                 let firstId = section.tasks.first?.id
+                let canReorderSection = scope != .smart(.trash) && TaskGrouping.allowsManualReorder(section.kind)
                 LazyVStack(spacing: 0) {
-                    ForEach(section.tasks) { t in
+                    ForEach(Array(section.tasks.enumerated()), id: \.element.id) { idx, t in
+                        let canEdit = scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)
+                        let canDrag = canEdit && (Platform.isMac || canReorderSection)
                         TaskRow(
                             task: t,
                             separator: t.id != firstId,
@@ -138,10 +142,18 @@ struct SectionCard: View {
                             showProject: !isProjectScope,
                             flatPadStyle: true
                         )
-                        // Mac: drag a row onto the today timeline (MacTodayTimeline) to schedule it.
+                        .background(dropTargetId == t.id ? accent.soft.opacity(0.6) : .clear)
+                        .overlay {
+                            if dropTargetId == t.id {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(accent.color, lineWidth: 2)
+                            }
+                        }
+                        // Mac: drag any editable row onto MacTodayTimeline or reorder inside allowed sections.
+                        // iPhone/iPad: drag editable rows to reorder inside allowed sections.
                         .arrangeDraggable(
                             CalendarArrangeDragPayload(arrangeTaskId: t.id),
-                            enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)
+                            enabled: canDrag
                         ) {
                             Text(t.title)
                                 .txt(14, .medium)
@@ -151,12 +163,66 @@ struct SectionCard: View {
                                 .padding(.vertical, 8)
                                 .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
+                        .taskReorderDropDestination(
+                            enabled: canReorderSection,
+                            isTargeted: { targeted in
+                                if targeted {
+                                    dropTargetId = t.id
+                                } else if dropTargetId == t.id {
+                                    dropTargetId = nil
+                                }
+                            },
+                            onDrop: { payload in
+                                handleReorderDrop(payload, toIndex: idx)
+                            }
+                        )
                         .id(TaskRowSelection(sectionId: section.id, taskId: t.id))
                         .transition(Motion.rowTransition(reduceMotion))
                     }
                 }
+                .onChange(of: section.tasks) { _, _ in
+                    dropTargetId = nil
+                }
                 .transition(Motion.expandTransition(reduceMotion))
             }
+        }
+    }
+
+    private func handleReorderDrop(_ payload: CalendarArrangeDragPayload, toIndex: Int) -> Bool {
+        dropTargetId = nil
+        // TaskGrouping.sections sorts with day: nil, so match the same unclipped tie bucket here.
+        guard let moving = section.tasks.first(where: { $0.id == payload.arrangeTaskId }),
+              !model.displaysCompleted(moving),
+              !model.isViewer(projectId: moving.projectId),
+              let neighbors = TaskGrouping.reorderNeighbors(
+                  in: section.tasks,
+                  moving: moving.id,
+                  toIndex: toIndex,
+                  day: nil
+              ) else {
+            return false
+        }
+        model.reorderTask(id: moving.id, afterTaskId: neighbors.after?.id, beforeTaskId: neighbors.before?.id)
+        return true
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func taskReorderDropDestination(
+        enabled: Bool,
+        isTargeted: @escaping (Bool) -> Void,
+        onDrop: @escaping (CalendarArrangeDragPayload) -> Bool
+    ) -> some View {
+        if enabled {
+            self.dropDestination(for: CalendarArrangeDragPayload.self) { items, _ in
+                guard let payload = items.first else { return false }
+                return onDrop(payload)
+            } isTargeted: { targeted in
+                isTargeted(targeted)
+            }
+        } else {
+            self
         }
     }
 }

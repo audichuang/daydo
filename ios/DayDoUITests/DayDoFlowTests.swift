@@ -2843,4 +2843,93 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(meta.label.contains("完成於"), meta.label)
         XCTAssertFalse(meta.label.contains("・由 "), meta.label)
     }
+
+    @MainActor
+    func testDragReorderWithinSection() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone layout only")
+        app.terminate()
+        app.launchArguments = ["-DayDoReset", "-DayDoSkipLogin"]
+        app.launch()
+        dismissNotificationPrompt()
+
+        // Create 3 all-day today tasks (same tie bucket: untimed + priority none).
+        app.buttons["新增任務"].firstMatch.tap()
+        let titleField = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 3), app.debugDescription)
+        for title in ["排序甲", "排序乙", "排序丙"] {
+            titleField.typeText(title)
+            app.buttons["新增"].tap()
+            XCTAssertTrue(app.buttons["完成：\(title)"].waitForExistence(timeout: 5), app.debugDescription)
+        }
+        app.buttons["composerMore"].tap()
+        app.buttons["關閉"].tap()
+        XCTAssertTrue(titleField.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        func row(_ title: String) -> XCUIElement {
+            app.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@ AND NOT (label BEGINSWITH '完成：')", title)
+            ).firstMatch
+        }
+
+        let rowA = row("排序甲")
+        let rowB = row("排序乙")
+        let rowC = row("排序丙")
+        XCTAssertTrue(rowA.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(rowB.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(rowC.waitForExistence(timeout: 5), app.debugDescription)
+
+        // createTask prepends each new task: initial order is [排序丙, 排序乙, 排序甲].
+        XCTAssertLessThan(rowC.frame.minY, rowB.frame.minY, "Initial order should put 排序丙 above 排序乙")
+        XCTAssertLessThan(rowB.frame.minY, rowA.frame.minY, "Initial order should put 排序乙 above 排序甲")
+        shot("c6-reorder-before")
+
+        // Drag 排序丙 (top) onto 排序甲 (bottom) -> [排序乙, 排序甲, 排序丙].
+        rowC.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(
+                forDuration: 0.4,
+                thenDragTo: rowA.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.2
+            )
+
+        let reordered = NSPredicate { _, _ in
+            rowB.exists && rowA.exists && rowC.exists
+                && rowB.frame.minY < rowA.frame.minY
+                && rowA.frame.minY < rowC.frame.minY
+        }
+        let exp = XCTNSPredicateExpectation(predicate: reordered, object: nil)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [exp], timeout: 5),
+            .completed,
+            "Expected [排序乙, 排序甲, 排序丙] after drag (B=\(rowB.frame.minY), A=\(rowA.frame.minY), C=\(rowC.frame.minY))"
+        )
+        shot("c6-reorder-after")
+
+        // Verify tap-to-open still works on iPhone.
+        rowA.tap()
+        let detailTitle = app.descendants(matching: .any)["taskTitleField"]
+        XCTAssertTrue(detailTitle.waitForExistence(timeout: 3), app.debugDescription)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(detailTitle.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Verify long-press context menu still works on iPhone.
+        rowA.press(forDuration: 1.0)
+        let moveMenu = app.buttons["移到清單"]
+        XCTAssertTrue(moveMenu.waitForExistence(timeout: 3), app.debugDescription)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertTrue(moveMenu.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Relaunch without -DayDoReset and confirm the new order persisted in SQLite.
+        app.terminate()
+        app.launchArguments = ["-DayDoSkipLogin"]
+        app.launch()
+        dismissNotificationPrompt()
+
+        XCTAssertTrue(rowA.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(rowB.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(rowC.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(rowB.frame.minY, rowA.frame.minY, "Persisted order should keep 排序乙 above 排序甲")
+        XCTAssertLessThan(rowA.frame.minY, rowC.frame.minY, "Persisted order should keep 排序甲 above 排序丙")
+        shot("c6-reorder-after-relaunch")
+    }
 }

@@ -543,6 +543,119 @@ func day(_ s: String) -> LocalDay { LocalDay(s)! }
                 == ["active-0900", "active-1500", "done-allday", "done-overnight", "done-1000", "done-1330", "done-2100"]
         )
     }
+
+    @Test func reorderNeighborsRespectsTieBucketsBoundariesAndClipping() {
+        let d0 = day("2026-11-15")
+        let d1 = day("2026-11-16")
+        func make(
+            _ id: String,
+            schedule: Schedule?,
+            priority: Priority = .none,
+            sortKey: String
+        ) -> TodoTask {
+            TodoTask(
+                id: id, projectId: "p", title: id, content: "", priority: priority, status: 0,
+                schedule: schedule, start: nil, due: nil, allDay: schedule?.isAllDay ?? false,
+                timeZone: nil, reminders: [], repeat: nil, tags: [], items: [], assigneeId: nil,
+                sortKey: sortKey, completedAt: nil, createdAt: 0, updatedAt: 0, deletedAt: nil,
+                attachments: [], commentCount: 0, sourceRaw: nil, importNote: nil
+            )
+        }
+
+        // Allowed section kinds.
+        #expect(TaskGrouping.allowsManualReorder(.today))
+        #expect(TaskGrouping.allowsManualReorder(.tomorrow))
+        #expect(TaskGrouping.allowsManualReorder(.day(d0)))
+        #expect(TaskGrouping.allowsManualReorder(.noDate))
+        #expect(!TaskGrouping.allowsManualReorder(.overdue))
+        #expect(!TaskGrouping.allowsManualReorder(.later))
+        #expect(!TaskGrouping.allowsManualReorder(.completed))
+        #expect(!TaskGrouping.allowsManualReorder(.trash))
+        #expect(!TaskGrouping.allowsManualReorder(.other("custom")))
+
+        // Mixed buckets under sortForDay:
+        // [0..1] all-day high ("x", "y")
+        // [2..4] all-day none ("a", "b", "c")
+        // [5..6] 09:00 none ("1", "2")
+        // [7]    10:00 none ("0")
+        let h1 = make("h1", schedule: .allDay(d0), priority: .high, sortKey: "x")
+        let h2 = make("h2", schedule: .allDay(d0), priority: .high, sortKey: "y")
+        let n1 = make("n1", schedule: .allDay(d0), priority: .none, sortKey: "a")
+        let n2 = make("n2", schedule: .allDay(d0), priority: .none, sortKey: "b")
+        let n3 = make("n3", schedule: .allDay(d0), priority: .none, sortKey: "c")
+        let t1 = make("t1", schedule: .timed(d0, start: 540, end: 600), priority: .none, sortKey: "1")
+        let t2 = make("t2", schedule: .timed(d0, start: 540, end: 600), priority: .none, sortKey: "2")
+        let t3 = make("t3", schedule: .timed(d0, start: 600, end: 660), priority: .none, sortKey: "0")
+        let list = TaskGrouping.sortForDay([t3, n3, h2, t2, n1, h1, t1, n2], on: d0)
+        #expect(list.map(\.id) == ["h1", "h2", "n1", "n2", "n3", "t1", "t2", "t3"])
+
+        // Same-bucket moves inside [n1, n2, n3] (indices 2, 3, 4).
+        let n1ToMid = TaskGrouping.reorderNeighbors(in: list, moving: "n1", toIndex: 3, day: d0)
+        #expect(n1ToMid?.after?.id == "n2" && n1ToMid?.before?.id == "n3")
+
+        // Bucket bottom edge: n1 onto n3 must NOT include t1 (different bucket) as `before`.
+        let n1ToEnd = TaskGrouping.reorderNeighbors(in: list, moving: "n1", toIndex: 4, day: d0)
+        #expect(n1ToEnd?.after?.id == "n3" && n1ToEnd?.before == nil)
+
+        // Bucket top edge: n3 onto n1 must NOT include h2 (different priority, sortKey "y" > "a") as `after`.
+        let n3ToTop = TaskGrouping.reorderNeighbors(in: list, moving: "n3", toIndex: 2, day: d0)
+        #expect(n3ToTop?.after == nil && n3ToTop?.before?.id == "n1")
+
+        let n3ToMid = TaskGrouping.reorderNeighbors(in: list, moving: "n3", toIndex: 3, day: d0)
+        #expect(n3ToMid?.after?.id == "n1" && n3ToMid?.before?.id == "n2")
+
+        // High bucket bottom edge: h1 onto h2 must NOT leak n1 ("a" < "y").
+        let h1ToEnd = TaskGrouping.reorderNeighbors(in: list, moving: "h1", toIndex: 1, day: d0)
+        #expect(h1ToEnd?.after?.id == "h2" && h1ToEnd?.before == nil)
+
+        // Timed same-start bucket: t1 onto t2 (index 6) and t2 onto t1 (index 5).
+        let t1ToEnd = TaskGrouping.reorderNeighbors(in: list, moving: "t1", toIndex: 6, day: d0)
+        #expect(t1ToEnd?.after?.id == "t2" && t1ToEnd?.before == nil)
+        let t2ToStart = TaskGrouping.reorderNeighbors(in: list, moving: "t2", toIndex: 5, day: d0)
+        #expect(t2ToStart?.after == nil && t2ToStart?.before?.id == "t1")
+
+        // Cross-bucket, no-op, missing, and out-of-range drops are rejected.
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "h1", toIndex: 2, day: d0) == nil) // high -> none
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "n1", toIndex: 1, day: d0) == nil) // none -> high
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "n3", toIndex: 5, day: d0) == nil) // all-day -> timed
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "t1", toIndex: 7, day: d0) == nil) // 09:00 -> 10:00
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "n2", toIndex: 3, day: d0) == nil) // same index
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "missing", toIndex: 0, day: d0) == nil)
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "n1", toIndex: -1, day: d0) == nil)
+        #expect(TaskGrouping.reorderNeighbors(in: list, moving: "n1", toIndex: list.count, day: d0) == nil)
+
+        // Undated (.noDate) tasks share the untimed bucket by priority.
+        let u1 = make("u1", schedule: nil, priority: .none, sortKey: "a")
+        let u2 = make("u2", schedule: nil, priority: .none, sortKey: "b")
+        let uHigh = make("uHigh", schedule: nil, priority: .high, sortKey: "z")
+        let undated = TaskGrouping.undatedTasks([u2, u1, uHigh])
+        #expect(undated.map(\.id) == ["uHigh", "u1", "u2"])
+        let u2BeforeU1 = TaskGrouping.reorderNeighbors(in: undated, moving: "u2", toIndex: 1, day: nil)
+        #expect(u2BeforeU1?.after == nil && u2BeforeU1?.before?.id == "u1")
+        #expect(TaskGrouping.reorderNeighbors(in: undated, moving: "u2", toIndex: 0, day: nil) == nil)
+
+        // Cross-midnight continuation clipped to 00:00 on d1 shares bucket with d1 00:00 when day == d1,
+        // and does NOT share it when day == nil (unclipped 23:00 vs 00:00).
+        let overnight = make("overnight", schedule: .timed(d0, start: 23 * 60, end: 60), priority: .none, sortKey: "a")
+        let midnight = make("midnight", schedule: .timed(d1, start: 0, end: 30), priority: .none, sortKey: "b")
+        let clipped = TaskGrouping.sortForDay([midnight, overnight], on: d1)
+        #expect(clipped.map(\.id) == ["overnight", "midnight"])
+        let clippedMove = TaskGrouping.reorderNeighbors(in: clipped, moving: "overnight", toIndex: 1, day: d1)
+        #expect(clippedMove?.after?.id == "midnight" && clippedMove?.before == nil)
+        #expect(TaskGrouping.reorderNeighbors(in: clipped, moving: "overnight", toIndex: 1, day: nil) == nil)
+
+        // Equal sortKeys (e.g. cross-project tasks both at "i") reject inserting strictly between them,
+        // while open-end moves to before/after still return valid neighbors.
+        let e1 = make("e1", schedule: .allDay(d0), priority: .none, sortKey: "i")
+        let e2 = make("e2", schedule: .allDay(d0), priority: .none, sortKey: "i")
+        let e3 = make("e3", schedule: .allDay(d0), priority: .none, sortKey: "i")
+        let equalList = [e1, e2, e3]
+        #expect(TaskGrouping.reorderNeighbors(in: equalList, moving: "e3", toIndex: 1, day: d0) == nil)
+        let equalToTop = TaskGrouping.reorderNeighbors(in: equalList, moving: "e3", toIndex: 0, day: d0)
+        #expect(equalToTop?.after == nil && equalToTop?.before?.id == "e1")
+        let equalToEnd = TaskGrouping.reorderNeighbors(in: equalList, moving: "e1", toIndex: 2, day: d0)
+        #expect(equalToEnd?.after?.id == "e3" && equalToEnd?.before == nil)
+    }
 }
 
 @Suite struct DayLayoutTests {

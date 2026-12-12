@@ -1355,6 +1355,39 @@ extension LocalDayDoAPI {
         return try await updateTask(u)
     }
 
+    public func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) async throws -> TodoTask {
+        let now = now()
+        return try await writer.write { db in
+            var t = try self.taskRecord(db, id)
+            let p = try self.projectRecord(db, t.projectId)
+            try self.requirePermission(.writeTasks, in: db, project: p)
+            if afterTaskId == id || beforeTaskId == id {
+                throw DayDoError.invalid("Cannot reorder a task relative to itself")
+            }
+            let after = try afterTaskId.map { try self.taskRecord(db, $0) }
+            let before = try beforeTaskId.map { try self.taskRecord(db, $0) }
+            let afterKey = after?.sortKey
+            let beforeKey = before?.sortKey
+            if let beforeKey, !((afterKey ?? "") < beforeKey) {
+                throw DayDoError.invalid("afterTaskId must sort before beforeTaskId")
+            }
+            if (afterKey.map { $0 < t.sortKey } ?? true) && (beforeKey.map { t.sortKey < $0 } ?? true) {
+                return try self.task(db, t)
+            }
+            let newKey = SortKey.between(afterKey, beforeKey)
+            if let afterKey, !(afterKey < newKey) {
+                throw DayDoError.invalid("Cannot allocate a sort key after afterTaskId")
+            }
+            if let beforeKey, !(newKey < beforeKey) {
+                throw DayDoError.invalid("Cannot allocate a sort key before beforeTaskId")
+            }
+            t.sortKey = newKey
+            t.updatedAt = now
+            try self.saveTask(db, t)
+            return try self.task(db, t)
+        }
+    }
+
     public func postponeOverdue(taskIds: [String]) async throws -> Int {
         guard !taskIds.isEmpty else { return 0 }
         let idSet = Set(taskIds)

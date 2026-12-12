@@ -3616,10 +3616,14 @@ private let guards: [Guard] = [
                 file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
                 check: {
                     $0.contains(".arrangeDraggable(")
-                        && $0.contains("enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
+                        && $0.contains("scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
+                        && $0.contains("Platform.isMac || canReorderSection")
+                        && $0.contains("TaskGrouping.allowsManualReorder(section.kind)")
+                        && $0.contains("TaskGrouping.reorderNeighbors(")
+                        && $0.contains("model.reorderTask(")
                 },
-                bad: ".arrangeDraggable(payload, enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
-                message: "Task list rows are drag sources for the today timeline only on Mac, only for editable lists, and never while completed or completing"
+                bad: ".arrangeDraggable(payload, enabled: scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
+                message: "Task list rows may be dragged only when editable and not completed/trash (all sections on Mac for today timeline, allowed sections on iPhone/iPad), and drops must go through TaskGrouping.reorderNeighbors and model.reorderTask"
             ),
         ]
 

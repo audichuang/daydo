@@ -1158,6 +1158,13 @@ final class AppModel {
         }
     }
 
+    /// Manually reorders a task between two optional neighbor tasks in the same section.
+    func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) {
+        Task {
+            await perform { try await $0.reorderTask(id: id, afterTaskId: afterTaskId, beforeTaskId: beforeTaskId) }
+        }
+    }
+
     /// Completes or uncompletes a task while preventing double-tap re-entry.
     func toggleComplete(_ task: TodoTask) {
         guard !isSignOutLocked, task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }

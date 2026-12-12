@@ -1311,4 +1311,117 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         try await api.deleteTag(name: "renamed")
         #expect(try await api.getTask(id: task.id).tags == ["shared"])
     }
+
+    @Test func reorderTaskReordersRecordsOutboxAndValidatesBoundsAndPermissions() async throws {
+        let api = try await makeAPI()
+        let today = LocalDay("2026-11-15")!
+        let projects = try await api.listProjects(includeArchived: false)
+        let work = try #require(projects.first { $0.name == "工作" })
+        let personal = try #require(projects.first { $0.name == "個人" })
+
+        // Create 3 all-day today tasks in the same project; createTask inserts at the top via SortKey.before(min).
+        let t1 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "一", schedule: .allDay(today)))
+        let t2 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "二", schedule: .allDay(today)))
+        let t3 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "三", schedule: .allDay(today)))
+        // Initial order: [t3, t2, t1]
+        let initialOrder = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(initialOrder == [t3.id, t2.id, t1.id])
+
+        // 1. Move t3 after t1 (to the end): [t2, t1, t3]
+        let changesBeforeMove = try await api.pendingChanges(limit: 1000).count
+        let movedEnd = try await api.reorderTask(id: t3.id, afterTaskId: t1.id, beforeTaskId: nil)
+        #expect(movedEnd.sortKey > t1.sortKey)
+        let afterEnd = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterEnd == [t2.id, t1.id, t3.id])
+        let changesAfterEnd = try await api.pendingChanges(limit: 1000)
+        #expect(changesAfterEnd.count == changesBeforeMove + 1)
+        #expect(changesAfterEnd.last?.entity == "task")
+        #expect(changesAfterEnd.last?.entityId == t3.id)
+        #expect(changesAfterEnd.last?.fields == ["sortKey"])
+
+        // 2. Move t3 between t2 and t1: [t2, t3, t1]
+        let movedMid = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id)
+        #expect(t2.sortKey < movedMid.sortKey && movedMid.sortKey < t1.sortKey)
+        let afterMid = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterMid == [t2.id, t3.id, t1.id])
+
+        // 3. No-op when already strictly between neighbors (and when both bounds are nil): no new outbox change.
+        let changesBeforeNoop = try await api.pendingChanges(limit: 1000).count
+        let noopBetween = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id)
+        #expect(noopBetween.sortKey == movedMid.sortKey)
+        let noopOpen = try await api.reorderTask(id: t3.id, afterTaskId: nil, beforeTaskId: nil)
+        #expect(noopOpen.sortKey == movedMid.sortKey)
+        let noopAlreadyFirst = try await api.reorderTask(id: t2.id, afterTaskId: nil, beforeTaskId: t3.id)
+        #expect(noopAlreadyFirst.sortKey == t2.sortKey)
+        let noopAlreadyLast = try await api.reorderTask(id: t1.id, afterTaskId: t3.id, beforeTaskId: nil)
+        #expect(noopAlreadyLast.sortKey == t1.sortKey)
+        #expect(try await api.pendingChanges(limit: 1000).count == changesBeforeNoop)
+
+        // 4. Move t1 before t2 (to the top): [t1, t2, t3]
+        let movedTop = try await api.reorderTask(id: t1.id, afterTaskId: nil, beforeTaskId: t2.id)
+        #expect(movedTop.sortKey < t2.sortKey)
+        let afterTop = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterTop == [t1.id, t2.id, t3.id])
+
+        // 5. Invalid neighbor bounds: inverted (after > before), equal (after == before), self-relative, missing/deleted.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id) // t2 > t1 now
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t2.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t2.id, beforeTaskId: t3.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t1.id, beforeTaskId: t2.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: "missing", beforeTaskId: nil)
+        }
+        try await api.deleteTask(id: t3.id)
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t3.id, beforeTaskId: nil)
+        }
+
+        // 6. Cross-project equal sortKeys reject between-pair with invalid, and viewer list forbids reordering.
+        let pTask = try await api.createTask(CreateTaskInput(projectId: personal.id, title: "個人任務", schedule: .allDay(today)))
+        let otherEditable = try await api.createTask(CreateTaskInput(projectId: personal.id, title: "個人二", schedule: .allDay(today)))
+        let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
+        let me = try #require(try await api.listMembers().first { $0.isMe })
+        try await api.database.writer.write { db in
+            // Force a cross-project equal sortKey pair and a viewer-only list with a task.
+            try db.execute(sql: "UPDATE task SET sortKey = ? WHERE id = ?", arguments: [t2.sortKey, pTask.id])
+            try ProjectRecord(
+                id: "viewer-list", name: "唯讀", color: "#4AA8E8", icon: nil, folderId: nil,
+                viewMode: "list", kind: "task", isInbox: false, ownerId: "other-owner",
+                sortKey: "zz", showInSmart: "all", notifyMode: "all", archivedAt: nil,
+                createdAt: nowMs, updatedAt: nowMs, deletedAt: nil
+            ).insert(db)
+            try ProjectMemberRecord(
+                projectId: "viewer-list", memberId: me.id, role: "viewer",
+                createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+            try TaskRecord(
+                id: "viewer-task", projectId: "viewer-list", title: "別人任務", content: "",
+                priority: 0, status: 0, startDay: today.description, startMinute: nil,
+                endDay: nil, endMinute: nil, timeZone: nil,
+                reminders: [], repeatRule: nil, tags: [], assigneeId: nil, sortKey: "m",
+                completedAt: nil, sourceRaw: nil, importNote: nil,
+                createdAt: nowMs, updatedAt: nowMs, deletedAt: nil
+            ).insert(db)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: otherEditable.id, afterTaskId: t2.id, beforeTaskId: pTask.id)
+        }
+        do {
+            _ = try await api.reorderTask(id: "viewer-task", afterTaskId: nil, beforeTaskId: t1.id)
+            Issue.record("Expected viewer reorder to fail with forbidden")
+        } catch DayDoError.forbidden {
+            // expected
+        }
+        // An editable task CAN be placed relative to a viewer-list task in a smart list (only the editable task is written).
+        let relativeToViewer = try await api.reorderTask(id: otherEditable.id, afterTaskId: "viewer-task", beforeTaskId: nil)
+        #expect(relativeToViewer.sortKey > "m")
+    }
 }
