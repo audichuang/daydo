@@ -179,7 +179,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 邏輯位置：The LocalDayDoAPI tag section; reuse the existing project member resolution and canWriteTasks.
 - 驗收：cd DayDoCore && swift test --filter RolePermissionTests && swift test --filter APITests && swift test; ios/scripts/uitest.sh build; ios/scripts/uitest.sh mac
 - UI 測試：No flow change. DayDoCore tests, plus a detail-sheet screenshot with a foreign tag using C3's two-member fixture.
-- 進度：未開始
+- 進度：已完成（2ec3bdc）；偏離：C3 的兩人共享 fixture（`DebugStubTransport.swift` 的 `-DayDoSeedSharedList`／`-DayDoSeedSharedCompleted`）所有種子任務皆為 `tags: []`，且 `DebugStubTransport.swift` 與 `DayDoFlowTests.swift` 不在 C5 檔案清單內，因此未改動該二檔、未補拍陌生標籤詳情頁截圖；另 `updateTag` 合併進既有活標籤時一併保留目標標籤原有 `label`（與顏色一致），未寫目標列 outbox，改名建新列沿用舊標籤 `sortKey` 並以 `color ?? rec.color` 決定顏色（復活軟刪列亦同），輸入空或純 `#` 標籤會拋 `DayDoError.invalid`
 
 ### U6 移除無效的「時間軸」清單視圖，「全部延到今天」合成單一元件
 - 項目：B5、L5
