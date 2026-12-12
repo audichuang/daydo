@@ -215,7 +215,7 @@ Swipes are off in trash, viewer lists and Kanban. Never on Mac: macBody is separ
 - 邏輯位置：Shared SwipeActionRow in ios/DayDo/Components; actions call the existing AppModel methods.
 - 驗收：cd DayDoCore && swift test --filter ArchitectureTests; ios/scripts/uitest.sh build; ios/scripts/uitest.sh mac; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testDrawerSwipePinAndDelete -only-testing:DayDoUITests/DayDoFlowTests/testTaskRowSwipeCompleteAndDelete -only-testing:DayDoUITests/DayDoFlowTests/testDragReorderWithinSection; ios/scripts/uitest.sh ipad -only-testing:DayDoUITests/DayDoIPadTests/testIPadTaskRowSwipeActions -only-testing:DayDoUITests/DayDoIPadTests/testIPadPanelSwipeCoordinateSpaceAndDisabledWhileEditingOrOnSubpages; then full ipad suite
 - UI 測試：Existing DayDoFlowTests/testDrawerSwipePinAndDelete and DayDoIPadTests/testIPadPanelSwipeCoordinateSpaceAndDisabledWhileEditingOrOnSubpages; new DayDoFlowTests/testTaskRowSwipeCompleteAndDelete (iPhone) and DayDoIPadTests/testIPadTaskRowSwipeActions (iPad), both with shot(); also rerun testDragReorderWithinSection (C6). Mac: no swipe.
-- 進度：未開始
+- 進度：已完成（a254ac3）；偏離：規格寫刪除走既有的確認對話框，但既有任務刪除路徑無確認對話框（僅清單／資料夾刪除有），依規格於 `SectionCard` 補上對齊 `DrawerView` 的確認對話框後呼叫 `model.deleteTask`；因 `TaskListScreen.swift` 不在本票可改檔案內，`swipedId` 放在 `SectionCard` 並以輕量通知跨分段互斥（標記 TODO：日後可上提至 `TaskListScreen` 順便支援捲動收起）；`SwipeActionRow` 支援 `.compress`（抽屜）與 `.slide`（任務列避免多行標題重排）兩種位移，並在未滑開時不掛載隱藏按鈕避免 `.draggable` 容器暴露殘影無障礙節點；另以 `Palette.swipeForeground` 取代 `DrawerView` 裸 `.white` 並收緊 `ArchitectureTests` 白名單。驗收：`ArchitectureTests`（37/37）、`uitest.sh build`、`uitest.sh mac`、iPhone 3 項 UI 測試、iPad 定點 2 項與完整 `DayDoIPadTests`（25/25）全數通過，截圖存於 `.agent-work/tt-opt/u8-shots/`。
 
 ### U7 快速新增辨識自然語言日期（中文優先）
 - 項目：L1
