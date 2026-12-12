@@ -20,6 +20,7 @@ import {
 } from '../src/serverops/snapshot';
 import {
   addChecklistItemIntent,
+  batchNewTaskIntents,
   checklistIntents,
   completeOccurrence,
   completeTaskIntent,
@@ -199,6 +200,69 @@ describe('task intents', () => {
     expect(String(intents[2]!.set.sortKey) < String(intents[3]!.set.sortKey)).toBe(true);
   });
 
+  it('writes assigneeId and repeatFrom on newTaskIntents only when set (and repeatFrom only with repeatRule)', () => {
+    const snap = fakeSnapshot([]);
+    const schedule = { startDay: '2026-12-01', startMinute: null, endDay: null, endMinute: null, timeZone: null };
+    const [withBoth] = newTaskIntents(
+      snap, 'u-a', 'n1',
+      {
+        projectId: 'p1', title: 'Assigned', content: '', priority: 0, reminders: [], tags: [], subtasks: [],
+        schedule, repeatRule: 'RRULE:FREQ=DAILY', repeatFrom: 'completion', assigneeId: 'm-b',
+      },
+      NOW_ISH,
+    );
+    expect(withBoth!.set).toMatchObject({ repeatRule: 'RRULE:FREQ=DAILY', repeatFrom: 'completion', assigneeId: 'm-b' });
+
+    const [noRepeat] = newTaskIntents(
+      snap, 'u-a', 'n2',
+      {
+        projectId: 'p1', title: 'No repeat', content: '', priority: 0, reminders: [], tags: [], subtasks: [],
+        schedule: null, repeatRule: null, repeatFrom: 'completion', assigneeId: null,
+      },
+      NOW_ISH,
+    );
+    expect(noRepeat!.set.repeatFrom).toBeUndefined();
+    expect(noRepeat!.set.assigneeId).toBeUndefined();
+  });
+
+  it('batchNewTaskIntents chains distinct ascending sortKeys per list and dedupes tags across the batch', () => {
+    const snap = fakeSnapshot([
+      ['task', { id: 'existing', projectId: 'p1', sortKey: 'a0' }],
+      ['tag', { name: 'old', label: 'Old', sortKey: 'i', deletedAt: NOW_ISH }],
+    ]);
+    const base = {
+      content: '', priority: 0, reminders: [] as string[], subtasks: [] as string[], schedule: null, repeatRule: null,
+    };
+    const intents = batchNewTaskIntents(
+      snap,
+      'u-a',
+      [
+        { id: 'b1', task: { ...base, projectId: 'p1', title: 'First', tags: normalizeTagLabels(['Alpha', 'Old']) } },
+        { id: 'b2', task: { ...base, projectId: 'p1', title: 'Second', tags: normalizeTagLabels(['alpha', 'Beta']) } },
+        { id: 'b3', task: { ...base, projectId: 'p1', title: 'Third', tags: normalizeTagLabels(['old']) } },
+        { id: 'c1', task: { ...base, projectId: 'p2', title: 'Empty1', tags: [] } },
+        { id: 'c2', task: { ...base, projectId: 'p2', title: 'Empty2', tags: [] } },
+      ],
+      NOW_ISH,
+    );
+
+    const taskIntents = intents.filter((i) => i.entity === 'task');
+    const p1Keys = taskIntents.filter((i) => i.set.projectId === 'p1').map((i) => String(i.set.sortKey));
+    expect(p1Keys).toHaveLength(3);
+    expect(p1Keys[0]! < p1Keys[1]!).toBe(true);
+    expect(p1Keys[1]! < p1Keys[2]!).toBe(true);
+    expect(p1Keys[2]! < 'a0').toBe(true);
+
+    const p2Keys = taskIntents.filter((i) => i.set.projectId === 'p2').map((i) => String(i.set.sortKey));
+    expect(p2Keys).toHaveLength(2);
+    expect(p2Keys[0]! < p2Keys[1]!).toBe(true);
+
+    const tagCreates = intents.filter((i) => i.entity === 'tag');
+    expect(tagCreates.map((i) => i.entityId)).toEqual(['alpha', 'old', 'beta']);
+    expect(tagCreates[1]).toEqual({ entity: 'tag', entityId: 'old', set: { deletedAt: null } });
+    expect(String(tagCreates[0]!.set.sortKey) < String(tagCreates[2]!.set.sortKey)).toBe(true);
+  });
+
   it("creates missing tag rows after the user's last key, revives trashed ones and leaves live ones", () => {
     const snap = fakeSnapshot([
       ['tag', { name: 'old', label: 'Old', sortKey: 'i', deletedAt: NOW_ISH }],
@@ -297,6 +361,20 @@ describe('patchTaskIntents', () => {
     const [clearedRepeat] = patchTaskIntents(snap, 'u-a', task, { repeatRule: null }, NOW_ISH)!;
     expect(clearedRepeat!.set).toMatchObject({ repeatRule: null, repeatFrom: null });
     expect(patchTaskIntents(snap, 'u-a', dateless, { schedule: null }, NOW_ISH)).toBeNull();
+  });
+
+  it('sets and clears assigneeId and repeatFrom, and drops repeatFrom when no repeatRule remains', () => {
+    const [assigned] = patchTaskIntents(snap, 'u-a', task, { assigneeId: 'm-b', repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(assigned!.set).toEqual({ assigneeId: 'm-b', repeatFrom: 'completion' });
+
+    const [unassigned] = patchTaskIntents(snap, 'u-a', task, { assigneeId: null, repeatFrom: null }, NOW_ISH)!;
+    expect(unassigned!.set).toEqual({ assigneeId: null, repeatFrom: null });
+
+    const [clearedWithRepeat] = patchTaskIntents(snap, 'u-a', task, { repeatRule: null, repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(clearedWithRepeat!.set).toEqual({ repeatRule: null, repeatFrom: null });
+
+    const [noRepeat] = patchTaskIntents(snap, 'u-a', dateless, { repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(noRepeat!.set).toEqual({ repeatFrom: null });
   });
 
   it('reconciles the checklist: unmatched live items are trashed, new ones created in order', () => {

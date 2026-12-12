@@ -4,7 +4,7 @@
 // parsing, error wording and result formatting.
 import { nextOccurrenceOnOrAfter, type Recurrence } from '../domain/recurrence';
 import { movedSchedule, wallClockAt, type Schedule } from '../domain/schedule';
-import { after, before } from '../domain/sortKey';
+import { after, before, between } from '../domain/sortKey';
 import type { NormalizedTag } from '../domain/tags';
 import { uuidv5, uuidv7 } from '../domain/uuid';
 import { ENTITY_FIELDS } from '../sync/entities';
@@ -284,11 +284,27 @@ export interface NewTask {
   subtasks: readonly string[];
   schedule: Schedule | null;
   repeatRule: string | null;
+  repeatFrom?: 'completion' | null;
+  assigneeId?: string | null;
   countdown?: boolean;
 }
 
-/** The new task first in its list, then its tag rows and its checklist. */
-export function newTaskIntents(snapshot: Snapshot, userId: string, id: string, task: NewTask, nowMs: number): WriteIntent[] {
+export interface NewTaskIntentOptions {
+  /** Explicit sortKey (used by batch creation to chain distinct ascending keys within a list). */
+  sortKey?: string;
+  /** Skip per-task tag intents when the caller emits deduplicated tag intents once for a batch. */
+  skipTags?: boolean;
+}
+
+/** The new task first in its list (or at `options.sortKey`), then its tag rows and its checklist. */
+export function newTaskIntents(
+  snapshot: Snapshot,
+  userId: string,
+  id: string,
+  task: NewTask,
+  nowMs: number,
+  options: NewTaskIntentOptions = {},
+): WriteIntent[] {
   const columns: NewTaskColumns = {
     projectId: task.projectId,
     title: task.title,
@@ -296,17 +312,56 @@ export function newTaskIntents(snapshot: Snapshot, userId: string, id: string, t
     priority: task.priority,
     reminders: task.reminders,
     tags: task.tags.map((t) => t.name),
-    sortKey: before(firstTaskSortKey(snapshot, task.projectId)),
+    sortKey: options.sortKey ?? before(firstTaskSortKey(snapshot, task.projectId)),
   };
   return [
     createTaskIntent(id, columns, {
       ...(task.countdown !== undefined && { countdown: task.countdown }),
       ...(task.repeatRule !== null && { repeatRule: task.repeatRule }),
+      ...(task.repeatRule !== null && task.repeatFrom === 'completion' && { repeatFrom: 'completion' }),
+      ...(!isNil(task.assigneeId) && { assigneeId: task.assigneeId }),
       ...(task.schedule !== null && scheduleColumns(task.schedule)),
     }),
-    ...tagIntents(snapshot, userId, task.tags),
+    ...(options.skipTags ? [] : tagIntents(snapshot, userId, task.tags)),
     ...checklistIntents(id, task.subtasks, nowMs),
   ];
+}
+
+/**
+ * Batch variant of `newTaskIntents`: chains distinct ascending sortKeys per list (all before any
+ * existing task in that list) and deduplicates new/revived tag rows across the whole batch.
+ */
+export function batchNewTaskIntents(
+  snapshot: Snapshot,
+  userId: string,
+  entries: ReadonlyArray<{ id: string; task: NewTask }>,
+  nowMs: number,
+): WriteIntent[] {
+  const listKeys = new Map<string, { first: string | null; prev: string }>();
+  const uniqueTags = new Map<string, NormalizedTag>();
+  const intents: WriteIntent[] = [];
+
+  for (const { id, task } of entries) {
+    const state = listKeys.get(task.projectId);
+    let sortKey: string;
+    if (!state) {
+      const first = firstTaskSortKey(snapshot, task.projectId);
+      sortKey = before(first);
+      listKeys.set(task.projectId, { first, prev: sortKey });
+    } else {
+      sortKey = between(state.prev, state.first);
+      state.prev = sortKey;
+    }
+    for (const tag of task.tags) {
+      if (!uniqueTags.has(tag.name)) uniqueTags.set(tag.name, tag);
+    }
+    intents.push(...newTaskIntents(snapshot, userId, id, task, nowMs, { sortKey, skipTags: true }));
+  }
+
+  if (uniqueTags.size > 0) {
+    intents.push(...tagIntents(snapshot, userId, [...uniqueTags.values()]));
+  }
+  return intents;
 }
 
 /**
@@ -320,6 +375,8 @@ export interface TaskPatch {
   schedule?: Schedule | null;
   reminders?: readonly string[];
   repeatRule?: string | null;
+  repeatFrom?: 'completion' | null;
+  assigneeId?: string | null;
   tags?: readonly NormalizedTag[];
   subtasks?: readonly string[];
   countdown?: boolean;
@@ -343,6 +400,13 @@ export function patchTaskIntents(
   const taskId = String(task.row.id);
   const cur = rowSchedule(task.row);
   const next = patch.schedule;
+  const curRepeat = typeof task.row.repeatRule === 'string' && task.row.repeatRule !== '' ? task.row.repeatRule : null;
+  const clearedSchedule = next === null && cur !== null;
+  const effectiveRepeat = clearedSchedule
+    ? null
+    : patch.repeatRule !== undefined
+      ? patch.repeatRule
+      : curRepeat;
   const set: Record<string, unknown> = {
     ...(patch.title !== undefined && { title: patch.title }),
     ...(patch.content !== undefined && { content: patch.content }),
@@ -353,8 +417,12 @@ export function patchTaskIntents(
       repeatRule: patch.repeatRule,
       ...(patch.repeatRule === null && { repeatFrom: null }),
     }),
+    ...(patch.repeatFrom !== undefined && {
+      repeatFrom: effectiveRepeat === null ? null : patch.repeatFrom,
+    }),
+    ...(patch.assigneeId !== undefined && { assigneeId: patch.assigneeId }),
     ...(patch.countdown !== undefined && { countdown: patch.countdown }),
-    ...(next === null && cur !== null && { reminders: [], repeatRule: null, repeatFrom: null }),
+    ...(clearedSchedule && { reminders: [], repeatRule: null, repeatFrom: null }),
   };
   const extra: WriteIntent[] = [];
   if (patch.tags !== undefined) {

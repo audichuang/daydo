@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { attachmentObjectKey } from '../src/attachments/r2';
 import { acceptInvite, createInvite, removeProjectMember } from '../src/sharing';
+import { formatTask } from '../src/mcp/format';
 import {
   handleToolCall,
   HINTS,
   TOOL_DEFS,
 } from '../src/mcp/registry';
+import type { Snapshot, SnapshotRow } from '../src/serverops/snapshot';
 import {
   call,
   createServerHarness,
@@ -717,5 +719,84 @@ describe('S2 get_user_profile', () => {
       today: '2026-11-21',
       timezone: 'Asia/Taipei',
     });
+  });
+});
+
+describe('S3 task output: assignee_id, owner_id, comment_count', () => {
+  it('outputs assignee_id, owner_id (assignee -> live owner pm -> project.ownerId -> inbox me), and live comment_count', async () => {
+    const h = createServerHarness();
+    await seedShared(h, 'editor');
+    await h.devicePush('u-a', [
+      deviceOp(h, 'task', taskRow('t-inbox', 'inbox-u-a', { title: 'Inbox task' })),
+      deviceOp(h, 'task', taskRow('t-assigned', 'p1', { title: 'Assigned to B', assigneeId: 'm-b', sortKey: 'b' })),
+      deviceOp(h, 'comment', {
+        id: 'cm1', taskId: 't1', authorId: 'm-a', body: 'first', createdAt: NOW_ISH, updatedAt: NOW_ISH,
+      }),
+      deviceOp(h, 'comment', {
+        id: 'cm2', taskId: 't1', authorId: 'm-a', body: 'second', createdAt: NOW_ISH + 1, updatedAt: NOW_ISH + 1,
+      }),
+      deviceOp(h, 'comment', {
+        id: 'cm-del', taskId: 't1', authorId: 'm-a', body: 'deleted', createdAt: NOW_ISH + 2, updatedAt: NOW_ISH + 2, deletedAt: NOW_ISH + 3,
+      }),
+      deviceOp(h, 'comment', {
+        id: 'cm-other', taskId: 't-assigned', authorId: 'm-a', body: 'other task', createdAt: NOW_ISH, updatedAt: NOW_ISH,
+      }),
+    ]);
+
+    // Unassigned shared task: owner_id is the list owner ('m-a') for both owner and editor; comment_count excludes deleted comments.
+    const t1Owner = await call(h, 'u-a', 'get_task', { project_id: 'p1', task_id: 't1' });
+    expect(t1Owner.json).toMatchObject({ assignee_id: null, owner_id: 'm-a', comment_count: 2 });
+    const t1Editor = await call(h, 'u-b', 'get_task', { project_id: 'p1', task_id: 't1' });
+    expect(t1Editor.json).toMatchObject({ assignee_id: null, owner_id: 'm-a', comment_count: 2 });
+
+    // Assigned shared task: owner_id is the assignee ('m-b') for both owner and editor.
+    const assignedA = await call(h, 'u-a', 'get_task', { project_id: 'p1', task_id: 't-assigned' });
+    expect(assignedA.json).toMatchObject({ assignee_id: 'm-b', owner_id: 'm-b', comment_count: 1 });
+    const assignedB = await call(h, 'u-b', 'get_task', { project_id: 'p1', task_id: 't-assigned' });
+    expect(assignedB.json).toMatchObject({ assignee_id: 'm-b', owner_id: 'm-b', comment_count: 1 });
+
+    // Inbox task: owner_id is snapshot.meMemberId even if project.ownerId were absent.
+    const inboxTask = await call(h, 'u-a', 'get_task', { project_id: 'inbox-u-a', task_id: 't-inbox' });
+    expect(inboxTask.json).toMatchObject({ assignee_id: null, owner_id: 'm-a', comment_count: 0 });
+
+    // Summarized outputs (list_tasks) include the same three fields.
+    const listed = await call(h, 'u-b', 'list_tasks', { project_id: 'p1' });
+    const summaryT1 = listed.json.find((t: any) => t.id === 't1');
+    const summaryAssigned = listed.json.find((t: any) => t.id === 't-assigned');
+    expect(summaryT1).toMatchObject({ assignee_id: null, owner_id: 'm-a', comment_count: 2 });
+    expect(summaryAssigned).toMatchObject({ assignee_id: 'm-b', owner_id: 'm-b', comment_count: 1 });
+  });
+
+  it('falls back owner_id from live owner projectMember to project.ownerId to meMemberId', () => {
+    const rows: SnapshotRow[] = [
+      { entity: 'project', scope: 'u:u-a', row: { id: 'p-pm', isInbox: false, ownerId: 'm-proj' }, clocks: {}, serverSeq: 0 },
+      { entity: 'projectMember', scope: 'u:u-a', row: { projectId: 'p-pm', memberId: 'm-pm-owner', role: 'owner', createdAt: 1 }, clocks: {}, serverSeq: 0 },
+      { entity: 'project', scope: 'u:u-a', row: { id: 'p-fallback', isInbox: false, ownerId: 'm-proj' }, clocks: {}, serverSeq: 0 },
+      { entity: 'project', scope: 'u:u-a', row: { id: 'p-empty-owner', isInbox: false, ownerId: '' }, clocks: {}, serverSeq: 0 },
+      { entity: 'project', scope: 'u:u-a', row: { id: 'p-inbox', isInbox: true, ownerId: 'm-other' }, clocks: {}, serverSeq: 0 },
+    ];
+    const snap: Snapshot = {
+      userId: 'u-a',
+      meMemberId: 'm-me',
+      inboxProjectId: 'p-inbox',
+      memberships: new Map(),
+      rows: (e) => rows.filter((r) => r.entity === e),
+      findRow: (e, id) => rows.find((r) => r.entity === e && String(r.row.id) === id),
+      liveProjects: () => rows.filter((r) => r.entity === 'project'),
+      liveTasks: () => [],
+      canWrite: () => true,
+    };
+    const mkTask = (projectId: string, assigneeId?: string): SnapshotRow => ({
+      entity: 'task',
+      scope: 'u:u-a',
+      row: { id: `t-${projectId}`, projectId, title: 'x', ...(assigneeId !== undefined && { assigneeId }) },
+      clocks: {},
+      serverSeq: 0,
+    });
+    expect(formatTask(snap, mkTask('p-pm', 'm-assignee')).owner_id).toBe('m-assignee');
+    expect(formatTask(snap, mkTask('p-pm')).owner_id).toBe('m-pm-owner');
+    expect(formatTask(snap, mkTask('p-fallback')).owner_id).toBe('m-proj');
+    expect(formatTask(snap, mkTask('p-empty-owner')).owner_id).toBe('m-me');
+    expect(formatTask(snap, mkTask('p-inbox')).owner_id).toBe('m-me');
   });
 });

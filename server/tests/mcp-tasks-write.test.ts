@@ -80,6 +80,9 @@ describe('M11b registry', () => {
     expect(updateDef.inputSchema.properties.subtasks!.description).toContain('update_checklist_item');
     const createDef = TOOL_DEFS.find((t) => t.name === 'create_task')!;
     expect(createDef.inputSchema.properties.subtasks!.description).toContain('add_checklist_item');
+    expect(createDef.description).toContain('batch_add_tasks');
+    const completeDef = TOOL_DEFS.find((t) => t.name === 'complete_task')!;
+    expect(completeDef.description).toContain('complete_tasks');
   });
 
   it('rejects kind as an unknown argument without pushing', async () => {
@@ -768,5 +771,166 @@ describe('M11b countdown', () => {
     const ops = mcpOps(h);
     expect(ops).toHaveLength(1);
     expect(ops[0]!.fields).toEqual(['countdown', 'updatedAt']);
+  });
+});
+
+describe('S3 assignee_id and repeat_from on create_task / update_task / move_task', () => {
+  it('assigns valid members on shared lists, enforces me-only on inbox/personal lists, clears with empty or null, and keeps assignee on move_task', async () => {
+    const h = createHarness();
+    await seedShared(h, 'editor');
+    await h.devicePush('u-a', [deviceOp(h, 'project', projectRow('p-personal'))]);
+
+    // Shared list: owner creates assigned to editor; editor updates to owner; clearing with '' and null both work.
+    const created = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'Shared task',
+      assignee_id: 'm-b',
+    });
+    expect(created.isError, created.text).toBe(false);
+    expect(created.json).toMatchObject({ assignee_id: 'm-b', owner_id: 'm-b' });
+
+    const reassigned = await call(h, 'u-b', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: 'm-a',
+    });
+    expect(reassigned.isError, reassigned.text).toBe(false);
+    expect(reassigned.json).toMatchObject({ assignee_id: 'm-a', owner_id: 'm-a' });
+
+    const clearedEmpty = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: '',
+    });
+    expect(clearedEmpty.isError, clearedEmpty.text).toBe(false);
+    expect(clearedEmpty.json).toMatchObject({ assignee_id: null, owner_id: 'm-a' });
+
+    const reAssignedB = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: 'm-b',
+    });
+    expect(reAssignedB.json.assignee_id).toBe('m-b');
+
+    // move_task does NOT clear assignee_id.
+    const moved = await call(h, 'u-a', 'move_task', {
+      task_id: created.json.id,
+      from_project_id: 'p1',
+      to_project_id: 'p-personal',
+    });
+    expect(moved.isError, moved.text).toBe(false);
+    expect(moved.json).toMatchObject({ project_id: 'p-personal', assignee_id: 'm-b', owner_id: 'm-b' });
+
+    // Clear with explicit null.
+    const clearedNull = await call(h, 'u-a', 'update_task', {
+      project_id: 'p-personal',
+      task_id: created.json.id,
+      assignee_id: null,
+    });
+    expect(clearedNull.isError, clearedNull.text).toBe(false);
+    expect(clearedNull.json).toMatchObject({ assignee_id: null, owner_id: 'm-a' });
+
+    // Inbox and personal lists allow meMemberId only.
+    const inboxSelf = await call(h, 'u-a', 'create_task', {
+      project_id: 'inbox-u-a',
+      title: 'Inbox self',
+      assignee_id: 'm-a',
+    });
+    expect(inboxSelf.isError, inboxSelf.text).toBe(false);
+    expect(inboxSelf.json.assignee_id).toBe('m-a');
+
+    const personalSelf = await call(h, 'u-a', 'create_task', {
+      project_id: 'p-personal',
+      title: 'Personal self',
+      assignee_id: 'm-a',
+    });
+    expect(personalSelf.isError, personalSelf.text).toBe(false);
+    expect(personalSelf.json.assignee_id).toBe('m-a');
+
+    h.calls.length = 0;
+    for (const bad of [
+      ['create_task', { project_id: 'inbox-u-a', title: 'bad', assignee_id: 'm-b' }],
+      ['create_task', { project_id: 'p-personal', title: 'bad', assignee_id: 'm-b' }],
+      ['create_task', { project_id: 'p1', title: 'bad', assignee_id: 'm-stranger' }],
+      ['update_task', { project_id: 'p1', task_id: 't1', assignee_id: 'm-stranger' }],
+      ['update_task', { project_id: 'p-personal', task_id: personalSelf.json.id, assignee_id: 'm-b' }],
+    ] as const) {
+      const r = await call(h, 'u-a', bad[0], bad[1]);
+      expect(r.isError, JSON.stringify(bad)).toBe(true);
+      expect(r.text, JSON.stringify(bad)).toContain('assignee_id');
+    }
+    expect(h.calls).toEqual([]);
+  });
+
+  it('accepts repeat_from on create_task and update_task, rejects bad values, and clears when repeat or schedule is cleared', async () => {
+    const h = createHarness();
+    await seedBasic(h);
+
+    const created = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'Water plants',
+      start: '2026-12-01',
+      repeat: 'FREQ=DAILY;INTERVAL=3',
+      repeat_from: 'completion',
+    });
+    expect(created.isError, created.text).toBe(false);
+    expect(created.json).toMatchObject({ repeat: 'RRULE:FREQ=DAILY;INTERVAL=3', repeat_from: 'completion' });
+
+    // Without repeat, repeat_from is cleared to null on create.
+    const noRepeat = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'One-off',
+      start: '2026-12-01',
+      repeat_from: 'completion',
+    });
+    expect(noRepeat.isError, noRepeat.text).toBe(false);
+    expect(noRepeat.json).toMatchObject({ repeat: null, repeat_from: null });
+
+    // Clearing repeat_from explicitly with null resets to null while keeping repeat.
+    const resetNull = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat_from: null,
+    });
+    expect(resetNull.isError, resetNull.text).toBe(false);
+    expect(resetNull.json).toMatchObject({ repeat: 'RRULE:FREQ=DAILY;INTERVAL=3', repeat_from: null });
+
+    // Re-enable repeat_from, then clear repeat -> repeat_from is cleared automatically.
+    const reEnabled = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat_from: 'completion',
+    });
+    expect(reEnabled.json.repeat_from).toBe('completion');
+
+    const clearedRepeat = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat: '',
+    });
+    expect(clearedRepeat.isError, clearedRepeat.text).toBe(false);
+    expect(clearedRepeat.json).toMatchObject({ repeat: null, repeat_from: null });
+
+    // Clearing schedule also clears repeat and repeat_from.
+    const restoredRepeat = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat: 'FREQ=WEEKLY',
+      repeat_from: 'completion',
+    });
+    expect(restoredRepeat.json.repeat_from).toBe('completion');
+    const clearedDate = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      start: '',
+    });
+    expect(clearedDate.isError, clearedDate.text).toBe(false);
+    expect(clearedDate.json).toMatchObject({ start: null, repeat: null, repeat_from: null });
+
+    // Rejects invalid repeat_from values without pushing.
+    h.calls.length = 0;
+    expect((await call(h, 'u-a', 'create_task', { project_id: 'p1', title: 'bad', start: '2026-12-01', repeat: 'FREQ=DAILY', repeat_from: 'due' })).isError).toBe(true);
+    expect((await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', repeat_from: 'due' })).isError).toBe(true);
+    expect(h.calls).toEqual([]);
   });
 });

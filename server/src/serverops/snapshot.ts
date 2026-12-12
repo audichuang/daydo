@@ -2,8 +2,8 @@ import { user } from '@schema';
 import { eq } from 'void/db';
 import type { PullScopeRow, ScopeStub } from '../scope/api';
 import { canManageListLifecycle, hasWriteRole, roleOf } from '../sync/access';
-import type { MembershipRole } from '../sync/entities';
-import { executeSyncPull } from '../sync/pull';
+import { entityIdFromDbRow, type MembershipRole } from '../sync/entities';
+import { executeSyncPull, type PullMemberRow } from '../sync/pull';
 import type { AppDb } from '../appDb';
 import { userScope } from '../sync/scopeName';
 import type { WriteOutcome } from './writer';
@@ -54,6 +54,7 @@ export async function loadSnapshot(
   const byEntity = new Map<EntityName, Map<string, SnapshotRow>>();
   const cursors: Record<string, number> = {};
   const memberships = new Map<string, MembershipRole>();
+  let pullMembers: PullMemberRow[] = [];
   const inProgress = new Set<string>();
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -65,6 +66,7 @@ export async function loadSnapshot(
     });
     if (page === 0) {
       for (const m of res.memberships) memberships.set(m.projectId, m.role);
+      pullMembers = res.members;
     }
     inProgress.clear();
     for (const s of res.scopes) {
@@ -78,8 +80,7 @@ export async function loadSnapshot(
           bucket.delete(r.entityId);
           continue;
         }
-        // Tags are keyed by name; every other entity by id.
-        const id = String(r.entity === 'tag' ? r.row.name : r.row.id);
+        const id = entityIdFromDbRow(r.entity, r.row);
         bucket.set(id, {
           entity: r.entity,
           scope: s.scope,
@@ -101,6 +102,35 @@ export async function loadSnapshot(
     .where(eq(user.id, userId))) as Array<{ meMemberId: string | null }>;
   const meMemberId =
     userRows[0] && typeof userRows[0].meMemberId === 'string' ? userRows[0].meMemberId : null;
+
+  // Co-members arrive in executeSyncPull's `members` directory (member is owner-only in Scope DO),
+  // mirroring SyncEngine: D1 user profiles populate non-me rows while the caller's own row stays from scope.
+  if (pullMembers.length > 0) {
+    let memberBucket = byEntity.get('member');
+    if (!memberBucket) {
+      memberBucket = new Map();
+      byEntity.set('member', memberBucket);
+    }
+    for (const m of pullMembers) {
+      if (m.id === meMemberId) continue;
+      memberBucket.set(m.id, {
+        entity: 'member',
+        scope: '',
+        row: {
+          id: m.id,
+          name: m.name,
+          initial: m.initial,
+          color: m.color,
+          avatarUrl: m.avatarUrl,
+          isMe: false,
+          createdAt: m.createdAt,
+          updatedAt: m.updatedAt,
+        },
+        clocks: {},
+        serverSeq: 0,
+      });
+    }
+  }
 
   const ownScope = userScope(userId);
   // Same definition as the Scope DO's getInboxProjectId (login/refresh): own scope, isInbox, not
@@ -160,7 +190,7 @@ export function withCreated(snapshot: Snapshot, outcomes: readonly WriteOutcome[
   const created: SnapshotRow[] = outcomes
     .filter((o) => o.row && !snapshot.findRow(o.entity, o.entityId))
     .map((o) => ({ entity: o.entity, scope: '', row: o.row!, clocks: o.clocks, serverSeq: 0 }));
-  const keyOf = (r: SnapshotRow) => String(r.entity === 'tag' ? r.row.name : r.row.id);
+  const keyOf = (r: SnapshotRow) => entityIdFromDbRow(r.entity, r.row);
   return {
     ...snapshot,
     rows: (entity) => [...snapshot.rows(entity), ...created.filter((r) => r.entity === entity)],

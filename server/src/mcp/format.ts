@@ -2,6 +2,8 @@
 import { scheduleToAPI, type Schedule } from '../domain/schedule';
 import type { Snapshot, SnapshotRow } from '../serverops/snapshot';
 import { bySortKey, compareKeys, isLiveRow } from '../serverops/values';
+import { isOwner } from '../sync/access';
+import type { MembershipRole } from '../sync/entities';
 
 export const CONTENT_SUMMARY_LIMIT = 100;
 
@@ -85,13 +87,56 @@ function attachmentsOf(snapshot: Snapshot, taskId: string) {
     }));
 }
 
+function commentCountOf(snapshot: Snapshot, taskId: string): number {
+  return snapshot
+    .rows('comment')
+    .filter((c) => c.row.taskId === taskId && isLiveRow(c.row)).length;
+}
+
+/**
+ * Port of LocalDayDoAPI taskOwnerIds/taskOwnerId:
+ * 1. assigneeId if non-empty
+ * 2. inbox -> snapshot.meMemberId
+ * 3. live projectMember with role 'owner' on the list
+ * 4. project.ownerId if non-empty
+ * 5. snapshot.meMemberId
+ */
+function taskOwnerId(snapshot: Snapshot, r: Record<string, unknown>): string | null {
+  if (typeof r.assigneeId === 'string' && r.assigneeId !== '') return r.assigneeId;
+  const projectId = String(r.projectId ?? '');
+  const project = snapshot.findRow('project', projectId);
+  if (project?.row.isInbox === true) return snapshot.meMemberId;
+  const pmOwner = snapshot
+    .rows('projectMember')
+    .filter(
+      (pm) =>
+        pm.row.projectId === projectId &&
+        isLiveRow(pm.row) &&
+        isOwner(pm.row.role as MembershipRole | null | undefined),
+    )
+    .sort(
+      (a, b) =>
+        Number(a.row.createdAt ?? 0) - Number(b.row.createdAt ?? 0) ||
+        compareKeys(String(a.row.memberId), String(b.row.memberId)),
+    )[0];
+  if (pmOwner && typeof pmOwner.row.memberId === 'string' && pmOwner.row.memberId !== '') {
+    return pmOwner.row.memberId;
+  }
+  if (project && typeof project.row.ownerId === 'string' && project.row.ownerId !== '') {
+    return project.row.ownerId;
+  }
+  return snapshot.meMemberId;
+}
+
 /** Full task (get_task shape). */
 export function formatTask(snapshot: Snapshot, t: SnapshotRow) {
   const r = t.row;
+  const taskId = String(r.id);
   const sched = scheduleOf(r);
   const api = sched ? scheduleToAPI(sched) : { start: null, due: null, all_day: false, timezone: nil(r.timeZone as string | null | undefined) };
+  const assigneeId = typeof r.assigneeId === 'string' && r.assigneeId !== '' ? r.assigneeId : null;
   return {
-    id: String(r.id),
+    id: taskId,
     project_id: String(r.projectId ?? ''),
     title: String(r.title ?? ''),
     content: String(r.content ?? ''),
@@ -106,8 +151,11 @@ export function formatTask(snapshot: Snapshot, t: SnapshotRow) {
     repeat_from: nil(r.repeatFrom as string | null | undefined),
     countdown: r.countdown === true,
     tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
-    items: checklistOf(snapshot, String(r.id)),
-    attachments: attachmentsOf(snapshot, String(r.id)),
+    assignee_id: assigneeId,
+    owner_id: taskOwnerId(snapshot, r),
+    items: checklistOf(snapshot, taskId),
+    attachments: attachmentsOf(snapshot, taskId),
+    comment_count: commentCountOf(snapshot, taskId),
     completed_at: nil(r.completedAt as number | null | undefined),
     completed_by: nil(r.completedBy as string | null | undefined),
     created_at: nil(r.createdAt as number | null | undefined),
