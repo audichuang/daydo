@@ -9,6 +9,18 @@ public enum WidgetDeepLink: Equatable, Sendable {
     /// Opens `day` in the calendar's day view (the widgets' "+N" overflow badges), whatever mode
     /// the app was on; plain `calendar(day)` keeps the current mode.
     case dayView(LocalDay)
+    /// Opens the Tasks tab on list `id` (Today when that list no longer exists).
+    case project(String)
+    /// Opens the composer with list `projectId` preselected.
+    case composeInList(String)
+
+    private static func url(host: String, id: String) -> URL {
+        var comps = URLComponents()
+        comps.scheme = "daydo"
+        comps.host = host
+        comps.path = "/\(id)"
+        return comps.url!
+    }
 
     public var url: URL {
         switch self {
@@ -17,11 +29,11 @@ public enum WidgetDeepLink: Equatable, Sendable {
         case .compose:
             return URL(string: "daydo://compose")!
         case .task(let id):
-            var comps = URLComponents()
-            comps.scheme = "daydo"
-            comps.host = "task"
-            comps.path = "/\(id)"
-            return comps.url!
+            return Self.url(host: "task", id: id)
+        case .project(let id):
+            return Self.url(host: "project", id: id)
+        case .composeInList(let projectId):
+            return Self.url(host: "compose", id: projectId)
         case .calendar(let day):
             if let day {
                 return URL(string: "daydo://calendar/\(day.description)")!
@@ -32,8 +44,8 @@ public enum WidgetDeepLink: Equatable, Sendable {
         }
     }
 
-    /// Parses widget deep links (`daydo://today`, `daydo://compose`, `daydo://task/<id>`,
-    /// `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`, `daydo://calendar/<yyyy-MM-dd>/day`). Invite links
+    /// Parses widget deep links (`daydo://today`, `daydo://compose`, `daydo://compose/<projectId>`,
+    /// `daydo://task/<id>`, `daydo://project/<id>`, `daydo://calendar`, `daydo://calendar/<yyyy-MM-dd>`, `daydo://calendar/<yyyy-MM-dd>/day`). Invite links
     /// (`daydo://invite/<code>`) are intentionally ignored so
     /// `SyncEngine.parseInviteCode(from:)` handles them exclusively.
     public init?(url: URL) {
@@ -47,11 +59,19 @@ public enum WidgetDeepLink: Equatable, Sendable {
             guard segments.isEmpty else { return nil }
             self = .today
         case "compose":
-            guard segments.isEmpty else { return nil }
-            self = .compose
+            if segments.isEmpty {
+                self = .compose
+            } else if segments.count == 1 {
+                self = .composeInList(segments[0])
+            } else {
+                return nil
+            }
         case "task":
             guard segments.count == 1, !segments[0].isEmpty else { return nil }
             self = .task(segments[0])
+        case "project":
+            guard segments.count == 1 else { return nil }
+            self = .project(segments[0])
         case "calendar":
             if segments.isEmpty {
                 self = .calendar(nil)
@@ -68,7 +88,7 @@ public enum WidgetDeepLink: Equatable, Sendable {
     }
 }
 
-/// Snapshot for the 今日任務 widget. Mirrors the App's "今天" smart list.
+/// Snapshot for the 今日任務 widget (mirrors the App's "今天" smart list) and the configurable 清單 widget.
 public struct WidgetTodayData: Equatable, Sendable {
     public struct Item: Hashable, Sendable, Identifiable {
         public var task: TodoTask
@@ -141,40 +161,44 @@ public struct WidgetTodayData: Equatable, Sendable {
         self.completedItems = completedItems
     }
 
+    /// Shapes `listSections(scope)` output. `.smart(.today)` keeps only 已逾期／今天／已完成 (today);
+    /// any other scope keeps every active date section: overdue goes to `overdueItems`, the rest become
+    /// `todayItems` rows labelled with their section title (明天、之後、無日期、"11月18日 週三"…).
+    /// Their `.completed` section is a history page, not "done today", so it is dropped.
     public static func build(
         sections: [TaskSection],
         today: LocalDay,
-        projects: [Project] = []
+        projects: [Project] = [],
+        scope: TaskScope = .smart(.today)
     ) -> WidgetTodayData {
         let viewerProjectIds = Set(projects.filter(\.isViewer).map(\.id))
-        let overdue = (sections.first(where: { $0.kind == .overdue })?.tasks ?? []).map { t in
-            Item(
-                task: t,
-                isOverdue: true,
-                timeLabel: "逾期",
-                isViewer: viewerProjectIds.contains(t.projectId)
-            )
+        let isTodayScope = scope == .smart(.today)
+        func items(_ section: TaskSection, overdue: Bool = false, label: (TodoTask) -> String) -> [Item] {
+            section.tasks.map { t in
+                Item(task: t, isOverdue: overdue, timeLabel: label(t), isViewer: viewerProjectIds.contains(t.projectId))
+            }
         }
-        let todayTasks = (sections.first(where: { $0.kind == .today })?.tasks ?? []).map { t in
-            Item(
-                task: t,
-                isOverdue: false,
-                timeLabel: todayTimeLabel(for: t.schedule),
-                isViewer: viewerProjectIds.contains(t.projectId)
-            )
-        }
-        let completed = (sections.first(where: { $0.kind == .completed })?.tasks ?? []).map { t in
-            Item(
-                task: t,
-                isOverdue: false,
-                timeLabel: todayTimeLabel(for: t.schedule),
-                isViewer: viewerProjectIds.contains(t.projectId)
-            )
+        var overdue: [Item] = []
+        var rows: [Item] = []
+        var completed: [Item] = []
+        for section in sections {
+            switch section.kind {
+            case .overdue:
+                overdue += items(section, overdue: true) { _ in "逾期" }
+            case .today:
+                rows += items(section) { todayTimeLabel(for: $0.schedule) }
+            case .completed:
+                if isTodayScope { completed += items(section) { todayTimeLabel(for: $0.schedule) } }
+            case .trash:
+                break
+            default:
+                if !isTodayScope { rows += items(section) { _ in section.title } }
+            }
         }
         return WidgetTodayData(
             today: today,
             overdueItems: overdue,
-            todayItems: todayTasks,
+            todayItems: rows,
             completedItems: completed
         )
     }
@@ -190,28 +214,30 @@ public struct WidgetTodayData: Equatable, Sendable {
     public static func load(
         from api: any DayDoAPI,
         today: LocalDay,
-        projects: [Project]? = nil
+        projects: [Project]? = nil,
+        scope: TaskScope = .smart(.today)
     ) async throws -> WidgetTodayData {
         let resolvedProjects: [Project]
         let sections: [TaskSection]
         if let projects {
             resolvedProjects = projects
-            sections = try await api.listSections(.smart(.today), today: today)
+            sections = try await api.listSections(scope, today: today)
         } else {
-            async let fetchedSections = api.listSections(.smart(.today), today: today)
+            async let fetchedSections = api.listSections(scope, today: today)
             async let fetchedProjects = api.listProjects(includeArchived: false)
             (sections, resolvedProjects) = try await (fetchedSections, fetchedProjects)
         }
-        return build(sections: sections, today: today, projects: resolvedProjects)
+        return build(sections: sections, today: today, projects: resolvedProjects, scope: scope)
     }
 
-    /// Loads today's data and a midnight-rollover snapshot for tomorrow using
-    /// `DayDoAPI.listSections(.smart(.today), today:)`.
+    /// Loads `scope` for today and a midnight-rollover snapshot for tomorrow using
+    /// `DayDoAPI.listSections(scope, today:)`.
     public static func loadTimeline(
         from api: any DayDoAPI,
         now: Date,
         timeZone: TimeZone,
-        projects: [Project]? = nil
+        projects: [Project]? = nil,
+        scope: TaskScope = .smart(.today)
     ) async throws -> [(date: Date, data: WidgetTodayData)] {
         let today = LocalDay(date: now, in: timeZone)
         let tomorrow = today.adding(days: 1)
@@ -222,18 +248,18 @@ public struct WidgetTodayData: Equatable, Sendable {
         let tomorrowSections: [TaskSection]
         if let projects {
             resolvedProjects = projects
-            async let s0 = api.listSections(.smart(.today), today: today)
-            async let s1 = api.listSections(.smart(.today), today: tomorrow)
+            async let s0 = api.listSections(scope, today: today)
+            async let s1 = api.listSections(scope, today: tomorrow)
             (todaySections, tomorrowSections) = try await (s0, s1)
         } else {
             async let fetchedProjects = api.listProjects(includeArchived: false)
-            async let s0 = api.listSections(.smart(.today), today: today)
-            async let s1 = api.listSections(.smart(.today), today: tomorrow)
+            async let s0 = api.listSections(scope, today: today)
+            async let s1 = api.listSections(scope, today: tomorrow)
             (resolvedProjects, todaySections, tomorrowSections) = try await (fetchedProjects, s0, s1)
         }
 
-        let todayData = build(sections: todaySections, today: today, projects: resolvedProjects)
-        let tomorrowData = build(sections: tomorrowSections, today: tomorrow, projects: resolvedProjects)
+        let todayData = build(sections: todaySections, today: today, projects: resolvedProjects, scope: scope)
+        let tomorrowData = build(sections: tomorrowSections, today: tomorrow, projects: resolvedProjects, scope: scope)
         return [(now, todayData), (nextMidnight, tomorrowData)]
     }
 }

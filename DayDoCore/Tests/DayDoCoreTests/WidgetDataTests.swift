@@ -87,7 +87,15 @@ extension FileBackedDatabaseTests {
         #expect(WidgetDeepLink(url: WidgetDeepLink.compose.url) == .compose)
         #expect(WidgetDeepLink.compose.url.absoluteString == "daydo://compose")
         #expect(WidgetDeepLink(url: URL(string: "daydo://compose")!) == .compose)
-        #expect(WidgetDeepLink(url: URL(string: "daydo://compose/extra")!) == nil)
+        // daydo://compose/<projectId> is compose-in-list (U2); a deeper path is still rejected.
+        #expect(WidgetDeepLink(url: URL(string: "daydo://compose/extra")!) == .composeInList("extra"))
+        #expect(WidgetDeepLink(url: URL(string: "daydo://compose/a/b")!) == nil)
+        #expect(WidgetDeepLink.composeInList("p-1").url.absoluteString == "daydo://compose/p-1")
+        #expect(WidgetDeepLink(url: WidgetDeepLink.composeInList("p-1").url) == .composeInList("p-1"))
+        #expect(WidgetDeepLink.project("p-1").url.absoluteString == "daydo://project/p-1")
+        #expect(WidgetDeepLink(url: WidgetDeepLink.project("p-1").url) == .project("p-1"))
+        #expect(WidgetDeepLink(url: URL(string: "daydo://project")!) == nil)
+        #expect(WidgetDeepLink(url: URL(string: "daydo://project/p-1/x")!) == nil)
         #expect(WidgetDeepLink(url: WidgetDeepLink.task("t-123").url) == .task("t-123"))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(nil).url) == .calendar(nil))
         #expect(WidgetDeepLink(url: WidgetDeepLink.calendar(day("2026-11-15")).url) == .calendar(day("2026-11-15")))
@@ -171,6 +179,51 @@ extension FileBackedDatabaseTests {
         #expect(midnightSnap.data.todayItems.map(\.task.title).contains("Multi-day trip"))
         #expect(midnightSnap.data.todayItems.map(\.task.title).contains("Tomorrow task"))
         #expect(midnightSnap.data.completedItems.isEmpty)
+    }
+
+    @Test func listScopeKeepsAllActiveDateSectionsLabelledByDateAndRollsOver() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-list-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = day("2026-11-15").date(minute: 17 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+        let workId: String
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            let work = try #require(try await store.api.listProjects(includeArchived: false).first { $0.name == "工作" })
+            workId = work.id
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "逾期", start: "2026-11-14", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "今天會議", start: "2026-11-15T18:00:00+0800", timeZone: "Asia/Taipei"))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "明天", start: "2026-11-16", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "之後", start: "2026-11-20", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "無日期"))
+            let done = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "已完成", start: "2026-11-15", allDay: true))
+            _ = try await store.api.completeTask(id: done.id)
+            // Another list's task must not leak into this list's widget.
+            _ = try await store.api.createTask(CreateTaskInput(title: "收件匣今天", start: "2026-11-15", allDay: true))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let entries = try await WidgetTodayData.loadTimeline(from: readAPI, now: now, timeZone: taipei, scope: .project(workId))
+        let snap = entries[0].data
+        #expect(snap.overdueItems.map(\.task.title) == ["逾期"])
+        #expect(snap.todayItems.map(\.task.title) == ["今天會議", "明天", "之後", "無日期"])
+        #expect(snap.todayItems.map(\.timeLabel) == ["18:00", "明天", "之後", "無日期"])
+        #expect(snap.completedItems.isEmpty)
+        #expect(snap.totalCount == 5)
+
+        let midnight = entries[1].data
+        #expect(midnight.overdueItems.map(\.task.title) == ["逾期", "今天會議"])
+        #expect(midnight.todayItems.map(\.task.title) == ["明天", "之後", "無日期"])
+        #expect(midnight.todayItems.first?.timeLabel == "")
+
+        // Smart scopes other than 今天 use the same builder: 最近7天 labels rows by day title.
+        let next7 = try await WidgetTodayData.load(from: readAPI, today: day("2026-11-15"), scope: .smart(.next7))
+        #expect(next7.overdueItems.map(\.task.title) == ["逾期"])
+        #expect(next7.todayItems.first { $0.task.title == "明天" }?.timeLabel == "明天")
+        #expect(next7.todayItems.first { $0.task.title == "之後" }?.timeLabel == "11 月 20 日 週五")
     }
 
     @Test func todayAndByListIncludeCompletedTodayOnlyExcludeFromCountsAndDedupeProjectReads() async throws {

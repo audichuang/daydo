@@ -3939,12 +3939,13 @@ private let guards: [Guard] = [
         let dataCheck: (String) -> Bool = { src in
             !src.contains(#"showInSmart == "all""#)
                 && !src.contains("TaskGrouping.sections(for: .smart(.today)")
-                && src.contains("api.listSections(.smart(.today), today: tomorrow)")
+                && src.contains("api.listSections(scope, today: tomorrow)")
+                && src.contains("scope: TaskScope = .smart(.today)")
         }
-        #expect(dataCheck(widgetData), "WidgetData.swift must delegate midnight rollover to api.listSections(.smart(.today), today:) without duplicating showInSmart or TaskGrouping.sections")
+        #expect(dataCheck(widgetData), "WidgetData.swift must delegate midnight rollover to api.listSections(scope, today:) (default .smart(.today)) without duplicating showInSmart or TaskGrouping.sections")
         #expect(!dataCheck(widgetData + "\nlet _ = projects.filter { $0.showInSmart == \"all\" }"))
         #expect(!dataCheck(widgetData + "\nlet _ = TaskGrouping.sections(for: .smart(.today), tasks: [], completed: [], today: tomorrow)"))
-        #expect(!dataCheck(widgetData.replacingOccurrences(of: "api.listSections(.smart(.today), today: tomorrow)", with: "api.listSections(.smart(.today))")))
+        #expect(!dataCheck(widgetData.replacingOccurrences(of: "api.listSections(scope, today: tomorrow)", with: "api.listSections(scope)")))
 
         // Completed checkboxes live in the one shared WidgetTaskCheckboxButton; Today views must not fork a second copy.
         let themeView = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
