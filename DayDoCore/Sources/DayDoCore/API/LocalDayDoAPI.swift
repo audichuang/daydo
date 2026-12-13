@@ -935,11 +935,17 @@ extension LocalDayDoAPI {
         return projectOwners[projectId] ?? meId
     }
 
-    func completedToday(_ db: Database) throws -> [TodoTask] {
+    func completedToday(_ db: Database, on day: LocalDay) throws -> [TodoTask] {
         let tz = clock.timeZone()
-        let start = today.date(minute: 0, in: tz).epochMillis
+        let start = day.date(minute: 0, in: tz).epochMillis
+        let end = day.adding(days: 1).date(minute: 0, in: tz).epochMillis
         let live = try liveProjectIds(db, smartOnly: true)
-        let recs = try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 2 && Column("completedAt") >= start)
+        let recs = try TaskRecord.filter(
+            Column("deletedAt") == nil
+                && Column("status") == 2
+                && Column("completedAt") >= start
+                && Column("completedAt") < end
+        )
             .order(Column("completedAt").desc).fetchAll(db).filter { live.contains($0.projectId) }
         return try tasks(db, recs)
     }
@@ -948,8 +954,8 @@ extension LocalDayDoAPI {
         try await writer.read { db in try self.fetchActive(db, query: query, smartOnly: false) }
     }
 
-    public func listSections(_ scope: TaskScope, limit: Int?, memberId: String?) async throws -> [TaskSection] {
-        let today = today
+    public func listSections(_ scope: TaskScope, limit: Int?, memberId: String?, today referenceDay: LocalDay?) async throws -> [TaskSection] {
+        let today = referenceDay ?? self.today
         return try await writer.read { db in
             let meId = try self.me(db).id
             switch scope {
@@ -957,8 +963,8 @@ extension LocalDayDoAPI {
                 switch v {
                 case .today, .tomorrow, .next7:
                     let active = try self.fetchActive(db, query: TaskQuery(), smartOnly: true).filter { $0.schedule != nil }
-                    let done = v == .next7 ? [] : try self.completedToday(db)
-                    return TaskGrouping.sections(for: scope, tasks: active, completed: v == .tomorrow ? [] : done, today: today)
+                    let done = v == .today ? try self.completedToday(db, on: today) : []
+                    return TaskGrouping.sections(for: scope, tasks: active, completed: done, today: today)
                 case .inbox:
                     let pid = try self.inbox(db).id
                     let active = try self.fetchActive(db, query: TaskQuery(projectId: pid), smartOnly: false)

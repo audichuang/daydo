@@ -24,7 +24,7 @@ struct TodayEntry: TimelineEntry {
 struct TodayProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodayEntry {
         let today = LocalDay(date: Date(), in: .current)
-        return TodayEntry(date: Date(), data: WidgetTodayData(today: today, overdueItems: [], todayItems: []), accent: WidgetAccent.fromSharedDefaults(), appearance: WidgetAppearance.fromSharedDefaults())
+        return TodayEntry(date: Date(), data: WidgetTodayData(today: today, overdueItems: [], todayItems: [], completedItems: []), accent: WidgetAccent.fromSharedDefaults(), appearance: WidgetAppearance.fromSharedDefaults())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {

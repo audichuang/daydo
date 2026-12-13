@@ -1424,4 +1424,48 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         let relativeToViewer = try await api.reorderTask(id: otherEditable.id, afterTaskId: "viewer-task", beforeTaskId: nil)
         #expect(relativeToViewer.sortKey > "m")
     }
+
+    @Test func listSectionsUsesExplicitTodayForGroupingAndCompletedToday() async throws {
+        let api = try await makeAPI() // fixed at 2026-11-15 12:00 Asia/Taipei
+        let yesterday = LocalDay("2026-11-14")!
+        let today = LocalDay("2026-11-15")!
+        let tomorrow = LocalDay("2026-11-16")!
+
+        let hiddenList = try await api.createProject(CreateProjectInput(name: "隱藏清單"))
+        var hideInput = UpdateProjectInput(projectId: hiddenList.id)
+        hideInput.showInSmart = "none"
+        _ = try await api.updateProject(hideInput)
+
+        _ = try await api.createTask(CreateTaskInput(title: "今天待辦", start: "2026-11-15T18:00"))
+        _ = try await api.createTask(CreateTaskInput(title: "明天待辦", start: "2026-11-16T09:00"))
+        _ = try await api.createTask(CreateTaskInput(projectId: hiddenList.id, title: "隱藏明天", start: "2026-11-16T10:00"))
+        let doneToday = try await api.createTask(CreateTaskInput(title: "今天完成", start: "2026-11-15"))
+        _ = try await api.completeTask(id: doneToday.id)
+        let doneHidden = try await api.createTask(CreateTaskInput(projectId: hiddenList.id, title: "隱藏已完成", start: "2026-11-15"))
+        _ = try await api.completeTask(id: doneHidden.id)
+        let doneYesterday = try await api.createTask(CreateTaskInput(title: "昨天完成", start: "2026-11-14"))
+        _ = try await api.completeTask(id: doneYesterday.id)
+        let yesterdayNoonMs = yesterday.date(minute: 12 * 60, in: taipei).epochMillis
+        try await api.database.writer.write { db in
+            try db.execute(sql: "UPDATE task SET completedAt = ? WHERE id = ?", arguments: [yesterdayNoonMs, doneYesterday.id])
+        }
+
+        // nil defaults to device today (2026-11-15): includes only tasks completed on 11-15 in smart lists.
+        let defaultToday = try await api.listSections(.smart(.today))
+        let explicitToday = try await api.listSections(.smart(.today), today: today)
+        #expect(defaultToday.map(\.kind) == explicitToday.map(\.kind))
+        #expect(explicitToday.first(where: { $0.kind == .today })?.tasks.map(\.title) == ["今天待辦"])
+        #expect(explicitToday.first(where: { $0.kind == .completed })?.tasks.map(\.title) == ["今天完成"])
+
+        // Tomorrow (2026-11-16): 11-15 active task becomes overdue, 11-16 task becomes today,
+        // hidden list stays excluded, and 11-15 completed task is NOT in 11-16 completedToday.
+        let asTomorrow = try await api.listSections(.smart(.today), today: tomorrow)
+        #expect(asTomorrow.first(where: { $0.kind == .overdue })?.tasks.map(\.title) == ["今天待辦"])
+        #expect(asTomorrow.first(where: { $0.kind == .today })?.tasks.map(\.title) == ["明天待辦"])
+        #expect(asTomorrow.first(where: { $0.kind == .completed }) == nil)
+
+        // Yesterday (2026-11-14): only tasks completed on 11-14 appear (upper bound excludes 11-15 completions).
+        let asYesterday = try await api.listSections(.smart(.today), today: yesterday)
+        #expect(asYesterday.first(where: { $0.kind == .completed })?.tasks.map(\.title) == ["昨天完成"])
+    }
 }

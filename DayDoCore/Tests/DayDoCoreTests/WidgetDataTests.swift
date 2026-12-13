@@ -156,6 +156,7 @@ extension FileBackedDatabaseTests {
         let todaySnap = entries[0].data
         #expect(todaySnap.today == day("2026-11-15"))
         #expect(todaySnap.totalCount == 4)
+        #expect(todaySnap.completedItems.isEmpty)
         #expect(todaySnap.overdueItems.map(\.task.title) == ["Yesterday task"])
         #expect(todaySnap.overdueItems.first?.timeLabel == "逾期")
         #expect(todaySnap.todayItems.first(where: { $0.task.title == "Today meeting" })?.timeLabel == "18:00")
@@ -169,6 +170,159 @@ extension FileBackedDatabaseTests {
         #expect(midnightSnap.data.overdueItems.count == 3)
         #expect(midnightSnap.data.todayItems.map(\.task.title).contains("Multi-day trip"))
         #expect(midnightSnap.data.todayItems.map(\.task.title).contains("Tomorrow task"))
+        #expect(midnightSnap.data.completedItems.isEmpty)
+    }
+
+    @Test func todayAndByListIncludeCompletedTodayOnlyExcludeFromCountsAndDedupeProjectReads() async throws {
+        final class CountingAPI: DayDoAPI, @unchecked Sendable {
+            let base: any DayDoAPI
+            let lock = NSLock()
+            var listProjectsCalls = 0
+            init(_ base: any DayDoAPI) { self.base = base }
+            func listMembers() async throws -> [Member] { try await base.listMembers() }
+            func updateMe(name: String, color: String?) async throws -> Member { try await base.updateMe(name: name, color: color) }
+            func listFolders() async throws -> [Folder] { try await base.listFolders() }
+            func createFolder(name: String) async throws -> Folder { try await base.createFolder(name: name) }
+            func updateFolder(id: String, name: String) async throws -> Folder { try await base.updateFolder(id: id, name: name) }
+            func deleteFolder(id: String) async throws { try await base.deleteFolder(id: id) }
+            func listProjects(includeArchived: Bool) async throws -> [Project] {
+                lock.withLock { listProjectsCalls += 1 }
+                return try await base.listProjects(includeArchived: includeArchived)
+            }
+            func getProject(id: String) async throws -> Project { try await base.getProject(id: id) }
+            func getProjectData(id: String) async throws -> ProjectData { try await base.getProjectData(id: id) }
+            func createProject(_ input: CreateProjectInput) async throws -> Project { try await base.createProject(input) }
+            func updateProject(_ input: UpdateProjectInput) async throws -> Project { try await base.updateProject(input) }
+            func moveProject(id: String, beforeProjectId: String?) async throws -> Project { try await base.moveProject(id: id, beforeProjectId: beforeProjectId) }
+            func duplicateProject(id: String) async throws -> Project { try await base.duplicateProject(id: id) }
+            func transferProjectOwner(projectId: String, toMemberId: String) async throws -> Project { try await base.transferProjectOwner(projectId: projectId, toMemberId: toMemberId) }
+            func deleteProject(id: String) async throws { try await base.deleteProject(id: id) }
+            func listProjectMembers(projectId: String) async throws -> [ProjectMemberInfo] { try await base.listProjectMembers(projectId: projectId) }
+            func updateMemberRole(projectId: String, memberId: String, role: String) async throws { try await base.updateMemberRole(projectId: projectId, memberId: memberId, role: role) }
+            func removeMember(projectId: String, memberId: String) async throws { try await base.removeMember(projectId: projectId, memberId: memberId) }
+            func listInvites(projectId: String) async throws -> [ProjectInvite] { try await base.listInvites(projectId: projectId) }
+            func inviteMember(projectId: String, email: String, role: String) async throws -> ProjectInvite { try await base.inviteMember(projectId: projectId, email: email, role: role) }
+            func cancelInvite(id: String) async throws { try await base.cancelInvite(id: id) }
+            func updateInviteRole(id: String, role: String) async throws -> ProjectInvite { try await base.updateInviteRole(id: id, role: role) }
+            func listTasks(_ query: TaskQuery) async throws -> [TodoTask] { try await base.listTasks(query) }
+            func listSections(_ scope: TaskScope, limit: Int?, memberId: String?, today: LocalDay?) async throws -> [TaskSection] {
+                try await base.listSections(scope, limit: limit, memberId: memberId, today: today)
+            }
+            func searchTasks(text: String, activeOnly: Bool) async throws -> [TodoTask] { try await base.searchTasks(text: text, activeOnly: activeOnly) }
+            func getTask(id: String) async throws -> TodoTask { try await base.getTask(id: id) }
+            func createTask(_ input: CreateTaskInput) async throws -> TodoTask { try await base.createTask(input) }
+            func updateTask(_ input: UpdateTaskInput) async throws -> TodoTask { try await base.updateTask(input) }
+            func completeTask(id: String, ifUpdatedAt: EpochMillis?) async throws -> TodoTask { try await base.completeTask(id: id, ifUpdatedAt: ifUpdatedAt) }
+            func uncompleteTask(id: String) async throws -> TodoTask { try await base.uncompleteTask(id: id) }
+            func deleteTask(id: String) async throws { try await base.deleteTask(id: id) }
+            func restoreTask(id: String) async throws -> TodoTask { try await base.restoreTask(id: id) }
+            func purgeTask(id: String) async throws { try await base.purgeTask(id: id) }
+            func moveTask(id: String, toProjectId: String) async throws -> TodoTask { try await base.moveTask(id: id, toProjectId: toProjectId) }
+            func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) async throws -> TodoTask {
+                try await base.reorderTask(id: id, afterTaskId: afterTaskId, beforeTaskId: beforeTaskId)
+            }
+            func getCompletedTasks(projectId: String?, limit: Int) async throws -> [TodoTask] { try await base.getCompletedTasks(projectId: projectId, limit: limit) }
+            func postponeOverdue(taskIds: [String]) async throws -> Int { try await base.postponeOverdue(taskIds: taskIds) }
+            func smartCounts() async throws -> SmartCounts { try await base.smartCounts() }
+            func addChecklistItem(taskId: String, title: String) async throws -> ChecklistItem { try await base.addChecklistItem(taskId: taskId, title: title) }
+            func updateChecklistItem(id: String, title: String?, done: Bool?) async throws -> ChecklistItem { try await base.updateChecklistItem(id: id, title: title, done: done) }
+            func deleteChecklistItem(id: String) async throws { try await base.deleteChecklistItem(id: id) }
+            func listTags() async throws -> [DayDoCore.Tag] { try await base.listTags() }
+            func createTag(label: String, color: String?) async throws -> DayDoCore.Tag { try await base.createTag(label: label, color: color) }
+            func updateTag(name: String, label: String?, color: String?) async throws -> DayDoCore.Tag { try await base.updateTag(name: name, label: label, color: color) }
+            func deleteTag(name: String) async throws { try await base.deleteTag(name: name) }
+            func uploadAttachment(taskId: String, fileName: String, data: Data, mimeType: String, originalPath: String?) async throws -> DayDoCore.Attachment {
+                try await base.uploadAttachment(taskId: taskId, fileName: fileName, data: data, mimeType: mimeType, originalPath: originalPath)
+            }
+            func deleteAttachment(id: String) async throws { try await base.deleteAttachment(id: id) }
+            func attachmentURL(_ attachment: DayDoCore.Attachment) -> URL? { base.attachmentURL(attachment) }
+            func attachmentFile(_ attachment: DayDoCore.Attachment) async throws -> URL { try await base.attachmentFile(attachment) }
+            func upcomingReminders(limit: Int) async throws -> [ScheduledReminder] { try await base.upcomingReminders(limit: limit) }
+        }
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-completed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let nov14 = day("2026-11-14")
+        let nov15 = day("2026-11-15")
+        let now = nov15.date(minute: 17 * 60, in: taipei)
+        let yesterdayClock = Clock.fixed(nov14.date(minute: 15 * 60, in: taipei), timeZone: taipei)
+        let todayClock = Clock.fixed(now, timeZone: taipei)
+
+        do {
+            // Complete one task on Nov 14 so we verify yesterday's completions stay excluded on Nov 15.
+            let yStore = try DayDoStorage.openForApp(in: dir, clock: yesterdayClock)
+            try await yStore.bootstrap()
+            let allProjects = try await yStore.api.listProjects(includeArchived: false)
+            let work = try #require(allProjects.first { $0.name == "工作" })
+            let yDone = try await yStore.api.createTask(CreateTaskInput(projectId: work.id, title: "昨天已完成", start: "2026-11-14", allDay: true))
+            _ = try await yStore.api.completeTask(id: yDone.id)
+        }
+
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: todayClock)
+            let allProjects = try await store.api.listProjects(includeArchived: false)
+            let work = try #require(allProjects.first { $0.name == "工作" })
+            let personal = try #require(allProjects.first { $0.name == "個人" })
+            let hidden = try await store.api.createProject(CreateProjectInput(name: "不進今天清單"))
+            var hide = UpdateProjectInput(projectId: hidden.id)
+            hide.showInSmart = "none"
+            _ = try await store.api.updateProject(hide)
+
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "工作待辦", start: "2026-11-15T18:00:00+0800", timeZone: "Asia/Taipei"))
+            let workDone = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "工作已完成", start: "2026-11-15T10:00:00+0800", timeZone: "Asia/Taipei"))
+            _ = try await store.api.completeTask(id: workDone.id)
+            // Personal has ONLY a completed task today.
+            let personalDone = try await store.api.createTask(CreateTaskInput(projectId: personal.id, title: "個人已完成", start: "2026-11-15", allDay: true))
+            _ = try await store.api.completeTask(id: personalDone.id)
+            // Hidden list task (active and completed) must stay excluded on both today and tomorrow.
+            _ = try await store.api.createTask(CreateTaskInput(projectId: hidden.id, title: "隱藏明天", start: "2026-11-16", allDay: true))
+            let hiddenDone = try await store.api.createTask(CreateTaskInput(projectId: hidden.id, title: "隱藏已完成", start: "2026-11-15", allDay: true))
+            _ = try await store.api.completeTask(id: hiddenDone.id)
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: todayClock)
+
+        // 1. WidgetTodayData: completedItems has only Nov 15 smart-list completions, excluded from totalCount and accessorySummary, cleared at midnight.
+        let timeline = try await WidgetTodayData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        #expect(timeline.count == 2)
+        let todaySnap = timeline[0].data
+        #expect(todaySnap.totalCount == 1)
+        #expect(todaySnap.allItems.map(\.task.title) == ["工作待辦"])
+        #expect(Set(todaySnap.completedItems.map(\.task.title)) == Set(["工作已完成", "個人已完成"]))
+        #expect(todaySnap.completedItems.first(where: { $0.task.title == "工作已完成" })?.timeLabel == "10:00")
+        #expect(todaySnap.displayItems.map(\.task.isCompleted) == [false, true, true])
+        #expect(todaySnap.accessorySummary.remainingCount == 1)
+        #expect(todaySnap.accessorySummary.headline == "今天剩 1 項")
+
+        let tomorrowSnap = timeline[1].data
+        #expect(tomorrowSnap.totalCount == 1)
+        #expect(tomorrowSnap.overdueItems.map(\.task.title) == ["工作待辦"])
+        #expect(tomorrowSnap.todayItems.isEmpty)
+        #expect(tomorrowSnap.completedItems.isEmpty)
+
+        // 2. WidgetTodayByListData.load & loadTimeline: deduped listProjects (1 call each),
+        // completed rows excluded from totalCount, completed-only lists sort after active lists, cleared at midnight.
+        let loadSpy = CountingAPI(readAPI)
+        let loadedByList = try await WidgetTodayByListData.load(from: loadSpy, today: nov15)
+        #expect(loadSpy.listProjectsCalls == 1)
+        #expect(loadedByList.totalCount == 1)
+        #expect(loadedByList.groups.map(\.projectName) == ["工作", "個人"])
+        #expect(loadedByList.groups[0].items.map(\.task.title) == ["工作待辦"])
+        #expect(loadedByList.groups[0].completedItems.map(\.task.title) == ["工作已完成"])
+        #expect(loadedByList.groups[0].displayItems.map(\.task.title) == ["工作待辦", "工作已完成"])
+        #expect(loadedByList.groups[1].items.isEmpty)
+        #expect(loadedByList.groups[1].completedItems.map(\.task.title) == ["個人已完成"])
+
+        let timelineSpy = CountingAPI(readAPI)
+        let byListTimeline = try await WidgetTodayByListData.loadTimeline(from: timelineSpy, now: now, timeZone: taipei)
+        #expect(timelineSpy.listProjectsCalls == 1)
+        #expect(byListTimeline.count == 2)
+        #expect(byListTimeline[0].data.totalCount == 1)
+        #expect(byListTimeline[1].data.totalCount == 1)
+        #expect(byListTimeline[1].data.groups.map(\.projectName) == ["工作"])
+        #expect(byListTimeline[1].data.groups[0].completedItems.isEmpty)
     }
 
     @Test func nextDataSelectsUpcomingOngoingAndTimelineBoundaries() {
@@ -578,13 +732,21 @@ extension FileBackedDatabaseTests {
         #expect(todayOnly.inlineText == "今天 1 項")
         #expect(todayOnly.remainingCount == 1)
 
-        // Empty today state.
-        let empty = WidgetTodayData(today: today, overdueItems: [], todayItems: []).accessorySummary
+        // Empty today state (including when completed-today items exist: completed items never count toward AccessorySummary).
+        let done = WidgetTodayData.Item(
+            task: makeTask("d1", title: "已寄出信件", status: 2, schedule: .allDay(today)),
+            isOverdue: false,
+            timeLabel: ""
+        )
+        let empty = WidgetTodayData(today: today, overdueItems: [], todayItems: [], completedItems: [done]).accessorySummary
         #expect(empty.headline == "今天沒有待辦")
         #expect(empty.nextTaskTitle == nil)
         #expect(empty.nextTaskTimeLabel == "")
         #expect(empty.inlineText == "今天 0 項")
         #expect(empty.remainingCount == 0)
+
+        let withDoneAndActive = WidgetTodayData(today: today, overdueItems: [], todayItems: [timed], completedItems: [done]).accessorySummary
+        #expect(withDoneAndActive == todayOnly)
     }
 
     @Test func nextAccessorySummaryCoversUpcomingOngoingTomorrowAndEmpty() {
@@ -853,16 +1015,22 @@ extension FileBackedDatabaseTests {
                 makeTask("t-edit", title: "可編輯", projectId: "edit", schedule: .allDay(today)),
                 makeTask("t-view", title: "唯讀今天", projectId: "view", schedule: .allDay(today)),
             ]),
+            TaskSection(id: TaskSection.Kind.completed.id, title: "已完成", tasks: [
+                makeTask("t-edit-done", title: "可編輯已完成", projectId: "edit", status: 2, schedule: .allDay(today)),
+                makeTask("t-view-done", title: "唯讀已完成", projectId: "view", status: 2, schedule: .allDay(today)),
+            ]),
         ]
 
         let todayData = WidgetTodayData.build(sections: sections, today: today, projects: [editable, viewer])
         #expect(todayData.overdueItems.first?.isViewer == true)
         #expect(todayData.todayItems.first(where: { $0.task.id == "t-edit" })?.isViewer == false)
         #expect(todayData.todayItems.first(where: { $0.task.id == "t-view" })?.isViewer == true)
+        #expect(todayData.completedItems.first(where: { $0.task.id == "t-edit-done" })?.isViewer == false)
+        #expect(todayData.completedItems.first(where: { $0.task.id == "t-view-done" })?.isViewer == true)
 
         let grouped = WidgetTodayByListData.build(todayData: todayData, projects: [editable, viewer])
-        #expect(grouped.groups.first(where: { $0.projectId == "edit" })?.items.allSatisfy { !$0.isViewer } == true)
-        #expect(grouped.groups.first(where: { $0.projectId == "view" })?.items.allSatisfy(\.isViewer) == true)
+        #expect(grouped.groups.first(where: { $0.projectId == "edit" })?.displayItems.allSatisfy { !$0.isViewer } == true)
+        #expect(grouped.groups.first(where: { $0.projectId == "view" })?.displayItems.allSatisfy(\.isViewer) == true)
     }
 }
 }

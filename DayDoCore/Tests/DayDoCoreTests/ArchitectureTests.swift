@@ -3930,6 +3930,32 @@ private let guards: [Guard] = [
         #expect(!containerCheck(sectionCode.replacingOccurrences(of: "inTrash ? nil : $swipedId", with: "$swipedId"), kanbanCode, searchCode))
     }
 
+    /// Guards U1 (W6/W3): WidgetData delegates smart-list filtering and today/tomorrow
+    /// grouping to `DayDoAPI.listSections(.smart(.today), today:)` instead of re-implementing
+    /// `showInSmart == "all"` or calling `TaskGrouping.sections(for: .smart(.today)` directly,
+    /// and completed checkboxes in Today widgets preserve the `isViewer` guard.
+    @Test func widgetTodayDelegatesSmartRulesToListSections() throws {
+        let widgetData = try codeLines("DayDoCore/Sources/DayDoCore/Domain/WidgetData.swift")
+        let dataCheck: (String) -> Bool = { src in
+            !src.contains(#"showInSmart == "all""#)
+                && !src.contains("TaskGrouping.sections(for: .smart(.today)")
+                && src.contains("api.listSections(.smart(.today), today: tomorrow)")
+        }
+        #expect(dataCheck(widgetData), "WidgetData.swift must delegate midnight rollover to api.listSections(.smart(.today), today:) without duplicating showInSmart or TaskGrouping.sections")
+        #expect(!dataCheck(widgetData + "\nlet _ = projects.filter { $0.showInSmart == \"all\" }"))
+        #expect(!dataCheck(widgetData + "\nlet _ = TaskGrouping.sections(for: .smart(.today), tasks: [], completed: [], today: tomorrow)"))
+        #expect(!dataCheck(widgetData.replacingOccurrences(of: "api.listSections(.smart(.today), today: tomorrow)", with: "api.listSections(.smart(.today))")))
+
+        let todayView = try codeLines("ios/DayDoWidgets/Views/TodayWidgetView.swift")
+        let completedCheckboxCheck: (String) -> Bool = { src in
+            src.contains("struct TodayTaskCheckboxButton")
+                && src.contains("if isViewer {")
+                && src.contains("Button(intent: ToggleTaskCompletionIntent(task: task))")
+        }
+        #expect(completedCheckboxCheck(todayView), "TodayTaskCheckboxButton must keep the isViewer guard on completed checkboxes")
+        #expect(!completedCheckboxCheck(todayView.replacingOccurrences(of: "if isViewer {", with: "if false {")))
+    }
+
     private func propertyBody(named name: String, in code: String) throws -> String {
         let marker = "var \(name): some View"
         let startRange = try #require(code.range(of: marker), "Property \(name) not found")

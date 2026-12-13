@@ -95,6 +95,60 @@ struct TodayMediumWidgetMetrics: Equatable {
     }
 }
 
+/// Checkbox button for Today widgets: delegates active tasks to `WidgetTaskCheckboxButton`
+/// and renders a filled checkmark box for completed tasks while keeping the same
+/// `ToggleTaskCompletionIntent` (un-complete path) and read-only `isViewer` guard.
+// TODO: Fold completed checked-box rendering into WidgetTaskCheckboxButton when WidgetTheme.swift is edited.
+struct TodayTaskCheckboxButton: View {
+    var task: TodoTask
+    var isViewer: Bool
+    var accent: WidgetAccent
+    var size: CGFloat
+    var cornerRadius: CGFloat
+    var lineWidth: CGFloat
+    var hitWidth: CGFloat
+    var hitHeight: CGFloat
+
+    var body: some View {
+        if task.isCompleted {
+            if isViewer {
+                checkedBox
+                    .opacity(0.45)
+                    .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+            } else {
+                Button(intent: ToggleTaskCompletionIntent(task: task)) {
+                    checkedBox
+                        .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("取消完成任務")
+            }
+        } else {
+            WidgetTaskCheckboxButton(
+                task: task,
+                isViewer: isViewer,
+                size: size,
+                cornerRadius: cornerRadius,
+                lineWidth: lineWidth,
+                hitWidth: hitWidth,
+                hitHeight: hitHeight
+            )
+        }
+    }
+
+    private var checkedBox: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(accent.color)
+            .overlay {
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.55, weight: .heavy))
+                    .foregroundStyle(accent.onAccent)
+            }
+            .frame(width: size, height: size)
+    }
+}
+
 struct TodayWidgetView: View {
     var data: WidgetTodayData?
     var family: WidgetFamily
@@ -228,8 +282,10 @@ struct TodayWidgetView: View {
 #endif
 
     private func small(_ data: WidgetTodayData) -> some View {
-        let items = Array(data.allItems.prefix(3))
-        let extra = max(0, data.totalCount - items.count)
+        let maxVisible = 3
+        let items = Array(data.displayItems.prefix(maxVisible))
+        let visibleActiveCount = min(data.totalCount, maxVisible)
+        let extra = max(0, data.totalCount - visibleActiveCount)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
                 Text("今天")
@@ -250,10 +306,12 @@ struct TodayWidgetView: View {
                 Spacer(minLength: 0)
             } else {
                 ForEach(items) { item in
+                    let isDone = item.task.isCompleted
                     HStack(spacing: 3) {
-                        WidgetTaskCheckboxButton(
+                        TodayTaskCheckboxButton(
                             task: item.task,
                             isViewer: item.isViewer,
+                            accent: accent,
                             size: 12,
                             cornerRadius: 4,
                             lineWidth: 1.6,
@@ -262,7 +320,8 @@ struct TodayWidgetView: View {
                         )
                         Text(item.task.title)
                             .font(.system(size: 12))
-                            .foregroundStyle(WidgetPalette.text)
+                            .foregroundStyle(isDone ? WidgetPalette.textTertiary : WidgetPalette.text)
+                            .strikethrough(isDone, color: WidgetPalette.textTertiary)
                             .lineLimit(1)
                     }
                 }
@@ -278,7 +337,7 @@ struct TodayWidgetView: View {
     }
 
     private func medium(_ data: WidgetTodayData, metrics m: TodayMediumWidgetMetrics) -> some View {
-        let items = Array(data.allItems.prefix(m.maxVisibleRows))
+        let items = Array(data.displayItems.prefix(m.maxVisibleRows))
         return HStack(alignment: .top, spacing: m.columnGap) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("週\(LocalDay.weekdaySymbols[data.today.weekday])")
@@ -317,10 +376,12 @@ struct TodayWidgetView: View {
                 } else {
                     VStack(alignment: .leading, spacing: m.rowGap) {
                         ForEach(items) { item in
+                            let isDone = item.task.isCompleted
                             HStack(spacing: 2) {
-                                WidgetTaskCheckboxButton(
+                                TodayTaskCheckboxButton(
                                     task: item.task,
                                     isViewer: item.isViewer,
+                                    accent: accent,
                                     size: m.checkboxSize,
                                     cornerRadius: 5,
                                     lineWidth: 1.8,
@@ -331,14 +392,15 @@ struct TodayWidgetView: View {
                                     HStack(spacing: 4) {
                                         Text(item.task.title)
                                             .font(.system(size: m.titleFontSize))
-                                            .foregroundStyle(WidgetPalette.text)
+                                            .foregroundStyle(isDone ? WidgetPalette.textTertiary : WidgetPalette.text)
+                                            .strikethrough(isDone, color: WidgetPalette.textTertiary)
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
                                         if !item.timeLabel.isEmpty {
                                             Text(item.timeLabel)
                                                 .font(.system(size: m.timeFontSize, weight: .semibold))
                                                 .monospacedDigit()
-                                                .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                                                .foregroundStyle(isDone ? WidgetPalette.textTertiary : (item.isOverdue ? WidgetPalette.overdue : accent.text))
                                         }
                                     }
                                     .frame(maxWidth: .infinity, minHeight: m.rowHeight, alignment: .leading)
@@ -360,10 +422,12 @@ struct TodayWidgetView: View {
     private func large(_ data: WidgetTodayData) -> some View {
         let maxVisible = 7
         let visibleOverdue = Array(data.overdueItems.prefix(maxVisible))
-        let remainingBudget = max(0, maxVisible - visibleOverdue.count)
-        let visibleToday = Array(data.todayItems.prefix(remainingBudget))
-        let shownCount = visibleOverdue.count + visibleToday.count
-        let extra = max(0, data.totalCount - shownCount)
+        let remainingAfterOverdue = max(0, maxVisible - visibleOverdue.count)
+        let visibleToday = Array(data.todayItems.prefix(remainingAfterOverdue))
+        let shownActiveCount = visibleOverdue.count + visibleToday.count
+        let remainingForCompleted = max(0, maxVisible - shownActiveCount)
+        let visibleCompleted = Array(data.completedItems.prefix(remainingForCompleted))
+        let extra = max(0, data.totalCount - shownActiveCount)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
@@ -381,7 +445,7 @@ struct TodayWidgetView: View {
                 WidgetComposeLink(accent: accent, size: 22)
             }
 
-            if data.totalCount == 0 {
+            if visibleOverdue.isEmpty && visibleToday.isEmpty && visibleCompleted.isEmpty {
                 Spacer(minLength: 0)
                 Text("今天沒有待辦")
                     .font(.system(size: 13))
@@ -394,6 +458,9 @@ struct TodayWidgetView: View {
                 }
                 if !visibleToday.isEmpty {
                     largeGroup(title: "今天", titleColor: WidgetPalette.textSection, items: visibleToday)
+                }
+                if !visibleCompleted.isEmpty {
+                    largeGroup(title: "已完成", titleColor: WidgetPalette.textTertiary, items: visibleCompleted)
                 }
                 Spacer(minLength: 0)
                 if extra > 0 {
@@ -414,10 +481,12 @@ struct TodayWidgetView: View {
                 .padding(.top, 4)
 
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let isDone = item.task.isCompleted
                 HStack(spacing: 2) {
-                    WidgetTaskCheckboxButton(
+                    TodayTaskCheckboxButton(
                         task: item.task,
                         isViewer: item.isViewer,
+                        accent: accent,
                         size: 15,
                         cornerRadius: 5,
                         lineWidth: 1.8,
@@ -428,7 +497,8 @@ struct TodayWidgetView: View {
                         HStack(spacing: 4) {
                             Text(item.task.title)
                                 .font(.system(size: 13))
-                                .foregroundStyle(WidgetPalette.text)
+                                .foregroundStyle(isDone ? WidgetPalette.textTertiary : WidgetPalette.text)
+                                .strikethrough(isDone, color: WidgetPalette.textTertiary)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 4)
@@ -436,7 +506,7 @@ struct TodayWidgetView: View {
                                 Text(item.timeLabel)
                                     .font(.system(size: 11, weight: .semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                                    .foregroundStyle(isDone ? WidgetPalette.textTertiary : (item.isOverdue ? WidgetPalette.overdue : accent.text))
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)

@@ -88,8 +88,10 @@ public struct WidgetTodayData: Equatable, Sendable {
     public var today: LocalDay
     public var overdueItems: [Item]
     public var todayItems: [Item]
+    public var completedItems: [Item]
 
     public var allItems: [Item] { overdueItems + todayItems }
+    public var displayItems: [Item] { overdueItems + todayItems + completedItems }
     public var totalCount: Int { overdueItems.count + todayItems.count }
 
     /// Compact summary for iOS Lock Screen accessory widgets (circular, rectangular, inline).
@@ -127,10 +129,16 @@ public struct WidgetTodayData: Equatable, Sendable {
         )
     }
 
-    public init(today: LocalDay, overdueItems: [Item], todayItems: [Item]) {
+    public init(
+        today: LocalDay,
+        overdueItems: [Item],
+        todayItems: [Item],
+        completedItems: [Item] = []
+    ) {
         self.today = today
         self.overdueItems = overdueItems
         self.todayItems = todayItems
+        self.completedItems = completedItems
     }
 
     public static func build(
@@ -155,7 +163,20 @@ public struct WidgetTodayData: Equatable, Sendable {
                 isViewer: viewerProjectIds.contains(t.projectId)
             )
         }
-        return WidgetTodayData(today: today, overdueItems: overdue, todayItems: todayTasks)
+        let completed = (sections.first(where: { $0.kind == .completed })?.tasks ?? []).map { t in
+            Item(
+                task: t,
+                isOverdue: false,
+                timeLabel: todayTimeLabel(for: t.schedule),
+                isViewer: viewerProjectIds.contains(t.projectId)
+            )
+        }
+        return WidgetTodayData(
+            today: today,
+            overdueItems: overdue,
+            todayItems: todayTasks,
+            completedItems: completed
+        )
     }
 
     private static func todayTimeLabel(for schedule: Schedule?) -> String {
@@ -166,41 +187,53 @@ public struct WidgetTodayData: Equatable, Sendable {
         return schedule.isMultiDay ? "全天" : ""
     }
 
-    public static func load(from api: any DayDoAPI, today: LocalDay) async throws -> WidgetTodayData {
-        async let sections = api.listSections(.smart(.today))
-        async let projects = api.listProjects(includeArchived: false)
-        return try await build(sections: sections, today: today, projects: projects)
+    public static func load(
+        from api: any DayDoAPI,
+        today: LocalDay,
+        projects: [Project]? = nil
+    ) async throws -> WidgetTodayData {
+        let resolvedProjects: [Project]
+        let sections: [TaskSection]
+        if let projects {
+            resolvedProjects = projects
+            sections = try await api.listSections(.smart(.today), today: today)
+        } else {
+            async let fetchedSections = api.listSections(.smart(.today), today: today)
+            async let fetchedProjects = api.listProjects(includeArchived: false)
+            (sections, resolvedProjects) = try await (fetchedSections, fetchedProjects)
+        }
+        return build(sections: sections, today: today, projects: resolvedProjects)
     }
 
     /// Loads today's data and a midnight-rollover snapshot for tomorrow using
-    /// the same smart-list rules as `LocalDayDoAPI.listSections(.smart(.today))`.
+    /// `DayDoAPI.listSections(.smart(.today), today:)`.
     public static func loadTimeline(
         from api: any DayDoAPI,
         now: Date,
-        timeZone: TimeZone
+        timeZone: TimeZone,
+        projects: [Project]? = nil
     ) async throws -> [(date: Date, data: WidgetTodayData)] {
         let today = LocalDay(date: now, in: timeZone)
-        let projects = try await api.listProjects(includeArchived: false)
-        let todaySections = try await api.listSections(.smart(.today))
-        let todayData = build(sections: todaySections, today: today, projects: projects)
-
         let tomorrow = today.adding(days: 1)
         let nextMidnight = tomorrow.date(minute: 0, in: timeZone)
 
-        let smartProjectIds = Set(
-            projects
-                .filter { $0.showInSmart == "all" }
-                .map(\.id)
-        )
-        let activeScheduled = try await api.listTasks(TaskQuery(includeCompleted: false))
-            .filter { $0.schedule != nil && smartProjectIds.contains($0.projectId) }
-        let tomorrowSections = TaskGrouping.sections(
-            for: .smart(.today),
-            tasks: activeScheduled,
-            completed: [],
-            today: tomorrow
-        )
-        let tomorrowData = build(sections: tomorrowSections, today: tomorrow, projects: projects)
+        let resolvedProjects: [Project]
+        let todaySections: [TaskSection]
+        let tomorrowSections: [TaskSection]
+        if let projects {
+            resolvedProjects = projects
+            async let s0 = api.listSections(.smart(.today), today: today)
+            async let s1 = api.listSections(.smart(.today), today: tomorrow)
+            (todaySections, tomorrowSections) = try await (s0, s1)
+        } else {
+            async let fetchedProjects = api.listProjects(includeArchived: false)
+            async let s0 = api.listSections(.smart(.today), today: today)
+            async let s1 = api.listSections(.smart(.today), today: tomorrow)
+            (resolvedProjects, todaySections, tomorrowSections) = try await (fetchedProjects, s0, s1)
+        }
+
+        let todayData = build(sections: todaySections, today: today, projects: resolvedProjects)
+        let tomorrowData = build(sections: tomorrowSections, today: tomorrow, projects: resolvedProjects)
         return [(now, todayData), (nextMidnight, tomorrowData)]
     }
 }
@@ -250,6 +283,8 @@ public struct WidgetTodayByListData: Equatable, Sendable {
         public var isInbox: Bool
         public var sortKey: String
         public var items: [WidgetTodayData.Item]
+        public var completedItems: [WidgetTodayData.Item]
+        public var displayItems: [WidgetTodayData.Item] { items + completedItems }
         public var id: String { projectId }
 
         public init(
@@ -258,7 +293,8 @@ public struct WidgetTodayByListData: Equatable, Sendable {
             projectColorHex: String?,
             isInbox: Bool,
             sortKey: String,
-            items: [WidgetTodayData.Item]
+            items: [WidgetTodayData.Item],
+            completedItems: [WidgetTodayData.Item] = []
         ) {
             self.projectId = projectId
             self.projectName = projectName
@@ -266,6 +302,7 @@ public struct WidgetTodayByListData: Equatable, Sendable {
             self.isInbox = isInbox
             self.sortKey = sortKey
             self.items = items
+            self.completedItems = completedItems
         }
     }
 
@@ -279,25 +316,43 @@ public struct WidgetTodayByListData: Equatable, Sendable {
         self.totalCount = groups.reduce(0) { $0 + $1.items.count }
     }
 
-    /// Groups overdue and today items from `todayData` by list, preserving
-    /// overdue-before-today order inside each list and ordering lists by `sortKey`.
+    /// Groups overdue, today, and completed-today items from `todayData` by list,
+    /// preserving overdue-before-today order inside `items` and keeping `completedItems`
+    /// separate so they do not count toward `totalCount` or overflow badges.
+    /// Lists with active items sort ahead of completed-only lists, each ordered by `sortKey`.
     public static func build(todayData: WidgetTodayData, projects: [Project]) -> WidgetTodayByListData {
         let projectsById = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
         var itemsByProjectId: [String: [WidgetTodayData.Item]] = [:]
+        var completedByProjectId: [String: [WidgetTodayData.Item]] = [:]
+        var seenSet: Set<String> = []
         var seenOrder: [String] = []
-        for item in todayData.allItems {
-            let pid = item.task.projectId
-            if itemsByProjectId[pid] == nil {
+        func note(_ pid: String) {
+            if seenSet.insert(pid).inserted {
                 seenOrder.append(pid)
             }
+        }
+        for item in todayData.allItems {
+            let pid = item.task.projectId
+            note(pid)
             var adjusted = item
             if projectsById[pid]?.isViewer == true {
                 adjusted.isViewer = true
             }
             itemsByProjectId[pid, default: []].append(adjusted)
         }
+        for item in todayData.completedItems {
+            let pid = item.task.projectId
+            note(pid)
+            var adjusted = item
+            if projectsById[pid]?.isViewer == true {
+                adjusted.isViewer = true
+            }
+            completedByProjectId[pid, default: []].append(adjusted)
+        }
         var groups: [ListGroup] = seenOrder.compactMap { pid in
-            guard let items = itemsByProjectId[pid], !items.isEmpty else { return nil }
+            let active = itemsByProjectId[pid] ?? []
+            let done = completedByProjectId[pid] ?? []
+            guard !active.isEmpty || !done.isEmpty else { return nil }
             let project = projectsById[pid]
             return ListGroup(
                 projectId: pid,
@@ -305,10 +360,15 @@ public struct WidgetTodayByListData: Equatable, Sendable {
                 projectColorHex: project?.color,
                 isInbox: project?.isInbox ?? false,
                 sortKey: project?.sortKey ?? "\u{FFFF}",
-                items: items
+                items: active,
+                completedItems: done
             )
         }
+        // TODO: Confirm whether completed-only lists should sort after active lists or be hidden once active lists exist.
         groups.sort { a, b in
+            let aHasActive = !a.items.isEmpty
+            let bHasActive = !b.items.isEmpty
+            if aHasActive != bHasActive { return aHasActive }
             if a.sortKey != b.sortKey { return a.sortKey < b.sortKey }
             return a.projectId < b.projectId
         }
@@ -316,9 +376,9 @@ public struct WidgetTodayByListData: Equatable, Sendable {
     }
 
     public static func load(from api: any DayDoAPI, today: LocalDay) async throws -> WidgetTodayByListData {
-        async let todayData = WidgetTodayData.load(from: api, today: today)
-        async let projects = api.listProjects(includeArchived: false)
-        return try await build(todayData: todayData, projects: projects)
+        let projects = try await api.listProjects(includeArchived: false)
+        let todayData = try await WidgetTodayData.load(from: api, today: today, projects: projects)
+        return build(todayData: todayData, projects: projects)
     }
 
     public static func loadTimeline(
@@ -326,10 +386,9 @@ public struct WidgetTodayByListData: Equatable, Sendable {
         now: Date,
         timeZone: TimeZone
     ) async throws -> [(date: Date, data: WidgetTodayByListData)] {
-        async let snapshots = WidgetTodayData.loadTimeline(from: api, now: now, timeZone: timeZone)
-        async let projects = api.listProjects(includeArchived: false)
-        let (todaySnapshots, projectList) = try await (snapshots, projects)
-        return todaySnapshots.map { (date: $0.date, data: build(todayData: $0.data, projects: projectList)) }
+        let projects = try await api.listProjects(includeArchived: false)
+        let snapshots = try await WidgetTodayData.loadTimeline(from: api, now: now, timeZone: timeZone, projects: projects)
+        return snapshots.map { (date: $0.date, data: build(todayData: $0.data, projects: projects)) }
     }
 }
 
