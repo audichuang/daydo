@@ -117,10 +117,14 @@ struct DayDoApp: App {
         from oldPhase: ScenePhase,
         to phase: ScenePhase,
         model: AppModel,
-        coordinator: DatabaseSuspensionCoordinator
+        coordinator: DatabaseSuspensionCoordinator,
+        scheduleBackgroundRefresh: @MainActor () -> Void = AppLifecycleCoordinator.defaultScheduleBackgroundRefresh
     ) {
         if phase == .background {
             coordinator.enterBackground()
+            if model.syncEnabled && model.isSignedIn {
+                scheduleBackgroundRefresh()
+            }
             return
         }
         if oldPhase == .background {
@@ -194,6 +198,9 @@ struct DayDoApp: App {
                     }
                 }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        }
+        .dayDoBackgroundRefresh(identifier: AppLifecycleCoordinator.backgroundRefreshTaskIdentifier) { [lifecycleCoordinator] in
+            await lifecycleCoordinator.performBackgroundRefresh()
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -276,6 +283,19 @@ struct DayDoApp: App {
             height: StickyNoteMetrics.defaultSize.height
         )
         .handlesExternalEvents(matching: [])
+#endif
+    }
+}
+
+private extension Scene {
+    func dayDoBackgroundRefresh(
+        identifier: String,
+        action: @escaping @Sendable () async -> Void
+    ) -> some Scene {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        backgroundTask(.appRefresh(identifier), action: action)
+#else
+        self
 #endif
     }
 }

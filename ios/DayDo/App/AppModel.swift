@@ -1675,6 +1675,36 @@ final class AppModel {
         }
     }
 
+    /// Runs a single background sync (pull + push) and reloads all widget timelines.
+    /// The caller (`AppLifecycleCoordinator`) owns DB resume/re-suspend around this call.
+    func backgroundRefresh(
+        reloadWidgets: @MainActor () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) async {
+        guard syncEnabled else { return }
+        // On cold background launch, `launch()` has not run yet so `isSignedIn` is still false;
+        // verify persisted session state while DB access is resumed.
+        if !ready && !isSignedIn {
+            let signedIn = (try? await syncEngine.isSignedIn) ?? false
+            guard signedIn else { return }
+            isSignedIn = true
+        }
+        guard isSignedIn else { return }
+        guard !Task.isCancelled else { return }
+
+        await runSyncNow()
+        guard !Task.isCancelled else { return }
+
+        cancelPendingBackgroundSyncTasks()
+        reloadWidgets()
+    }
+
+    func cancelPendingBackgroundSyncTasks() {
+        retrySyncTask?.cancel()
+        retrySyncTask = nil
+        widgetReloadTask?.cancel()
+        widgetReloadTask = nil
+    }
+
     func handleErrorIfSignedOut(_ error: Error) async -> Bool {
         if case SyncError.signedOut = error {
             await handleSyncError(.signedOut)
