@@ -229,6 +229,7 @@ struct WidgetTaskCheckboxButton: View {
         if task.isCompleted {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(accent.color)
+                .widgetAccentable()
                 .overlay {
                     Image(systemName: "checkmark")
                         .font(.system(size: size * 0.55, weight: .heavy))
@@ -259,6 +260,7 @@ struct WidgetComposeLink: View {
                 .foregroundStyle(accent.text)
                 .frame(width: size, height: size)
                 .background(accent.color.opacity(0.16), in: Circle())
+                .widgetAccentable()
                 .contentShape(Circle())
         }
         .accessibilityLabel("新增任務")
@@ -275,6 +277,7 @@ struct WidgetUnavailableView: View {
             Text(title)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(accent.text)
+                .widgetAccentable()
             Spacer(minLength: 0)
             Text(message)
                 .font(.system(size: 12))
@@ -315,6 +318,49 @@ struct QuickCaptureBackground: View {
                 endPoint: .bottomTrailing
             )
         }
+    }
+}
+
+/// Accented (tinted) home screen mode drops hue, so list colors become opacity steps.
+/// Tokens: widgetAccentedSteps (stripe/bar opacity), widgetAccentedChipScale (chip fill = step * scale).
+extension WidgetPalette {
+    static let widgetAccentedSteps: [Double] = [0.45, 0.7, 1.0]
+    static let widgetAccentedChipScale = 0.3
+
+    /// Stable step per list color; same hex always maps to the same opacity.
+    static func accentedStep(_ hex: String?) -> Double {
+        let sum = (hex ?? "").uppercased().unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return widgetAccentedSteps[sum % widgetAccentedSteps.count]
+    }
+}
+
+enum WidgetBarRole { case stripe, chip, listBar }
+
+private struct WidgetBarFill<S: Shape>: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    var shape: S
+    var role: WidgetBarRole
+    var hex: String?
+    var completed: Bool
+
+    var body: some View {
+        if mode == .accented {
+            let step = WidgetPalette.accentedStep(hex) * (completed ? 0.5 : 1)
+            shape.fill(Color.white.opacity(role == .chip ? step * WidgetPalette.widgetAccentedChipScale : step))
+                .widgetAccentable(role != .chip)
+        } else {
+            switch role {
+            case .stripe: shape.fill(WidgetPalette.eventBarStripe(hex, completed: completed))
+            case .chip: shape.fill(WidgetPalette.eventBarFill(hex, completed: completed))
+            case .listBar: shape.fill(WidgetPalette.listColor(hex))
+            }
+        }
+    }
+}
+
+extension Shape {
+    func widgetBarFill(_ role: WidgetBarRole, _ hex: String?, completed: Bool = false) -> some View {
+        WidgetBarFill(shape: self, role: role, hex: hex, completed: completed)
     }
 }
 

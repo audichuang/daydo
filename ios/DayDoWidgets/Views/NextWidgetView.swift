@@ -123,7 +123,7 @@ struct NextWidgetView: View {
 
                 HStack(alignment: .top, spacing: 7) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(WidgetPalette.listColor(next.projectColorHex))
+                        .widgetBarFill(.listBar, next.projectColorHex)
                         .frame(width: 3)
                     Text(next.task.title)
                         .font(.system(size: 15, weight: .bold))
@@ -180,7 +180,7 @@ struct NextWidgetView: View {
 
                     HStack(alignment: .top, spacing: 7) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(WidgetPalette.listColor(next.projectColorHex))
+                            .widgetBarFill(.listBar, next.projectColorHex)
                             .frame(width: 3)
                         Text(next.task.title)
                             .font(.system(size: 16, weight: .bold))
@@ -236,7 +236,7 @@ struct NextWidgetView: View {
                         Link(destination: WidgetDeepLink.task(item.task.id).url) {
                             HStack(alignment: .top, spacing: 6) {
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(WidgetPalette.listColor(item.projectColorHex))
+                                    .widgetBarFill(.listBar, item.projectColorHex)
                                     .frame(width: 3)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.task.title)
@@ -291,7 +291,7 @@ struct NextWidgetView: View {
                         Link(destination: WidgetDeepLink.task(chip.task.id).url) {
                             HStack(spacing: 0) {
                                 Rectangle()
-                                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                    .widgetBarFill(.stripe, hex, completed: done)
                                     .frame(width: 2)
                                 Text(chip.displayTitle)
                                     .font(.system(size: 11, weight: .medium))
@@ -304,7 +304,7 @@ struct NextWidgetView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                    .widgetBarFill(.chip, hex, completed: done)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
@@ -368,7 +368,7 @@ struct NextWidgetView: View {
                         Link(destination: WidgetDeepLink.task(block.task.id).url) {
                             HStack(alignment: .top, spacing: 0) {
                                 Rectangle()
-                                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                    .widgetBarFill(.stripe, hex, completed: done)
                                     .frame(width: stripeW)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(block.task.title)
@@ -393,7 +393,7 @@ struct NextWidgetView: View {
                             .frame(width: w, height: h, alignment: .topLeading)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(bg)
+                                    .widgetBarFill(.chip, hex, completed: done)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }

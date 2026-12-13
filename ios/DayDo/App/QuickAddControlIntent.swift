@@ -5,16 +5,24 @@ import DayDoCore
 /// Target destination for `OpenQuickAddIntent`, satisfying `OpenIntent`'s `AppValue` requirement.
 enum QuickAddTarget: String, AppEnum {
     case compose
+    case today
+    case calendar
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "快速新增")
     static let caseDisplayRepresentations: [QuickAddTarget: DisplayRepresentation] = [
         .compose: DisplayRepresentation(title: "新增任務"),
+        .today: DisplayRepresentation(title: "今天"),
+        .calendar: DisplayRepresentation(title: "日曆"),
     ]
 
     var deepLink: WidgetDeepLink {
         switch self {
         case .compose:
             return .compose
+        case .today:
+            return .today
+        case .calendar:
+            return .calendar(nil)
         }
     }
 }

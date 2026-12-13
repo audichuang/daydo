@@ -756,6 +756,23 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
     }
 
+    func testAccentedModeUsesStableOpacityStepsAndRenders() async throws {
+        let steps = Palette.listColors.map { WidgetPalette.accentedStep($0.1) }
+        XCTAssertEqual(steps, Palette.listColors.map { WidgetPalette.accentedStep($0.1) })
+        XCTAssertGreaterThan(Set(steps).count, 1, "list colors must not collapse to one step")
+        XCTAssertTrue(steps.allSatisfy(WidgetPalette.widgetAccentedSteps.contains))
+
+        // widgetRenderingMode can be injected, so the accented branch is rendered here;
+        // the real system tint is only visible on a device home screen.
+        let bar = VStack {
+            Rectangle().widgetBarFill(.stripe, "#4FC3A1").frame(width: 20, height: 20)
+            RoundedRectangle(cornerRadius: 4).widgetBarFill(.chip, "#F2555A").frame(width: 20, height: 20)
+        }
+        .environment(\.widgetRenderingMode, .accented)
+        let renderer = ImageRenderer(content: bar)
+        XCTAssertNotNil(renderer.cgImage)
+    }
+
     func testWidgetAppearanceModifierForcesLightInsideDarkWindow() async throws {
         let store = try DeviceStore.inMemory()
         try await store.bootstrap()

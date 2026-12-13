@@ -664,6 +664,34 @@ struct DayDoQuickAddControlWidget: ControlWidget {
         .description("快速開啟 DayDo 新增一筆任務。")
     }
 }
+
+struct DayDoTodayControlWidget: ControlWidget {
+    let kind = "DayDoTodayControlWidget"
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: kind) {
+            ControlWidgetButton(action: OpenQuickAddIntent(target: .today)) {
+                Label("今天", systemImage: "checkmark.circle")
+            }
+        }
+        .displayName("今天")
+        .description("快速開啟 DayDo 的今天。")
+    }
+}
+
+struct DayDoCalendarControlWidget: ControlWidget {
+    let kind = "DayDoCalendarControlWidget"
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: kind) {
+            ControlWidgetButton(action: OpenQuickAddIntent(target: .calendar)) {
+                Label("日曆", systemImage: "calendar")
+            }
+        }
+        .displayName("日曆")
+        .description("快速開啟 DayDo 的日曆。")
+    }
+}
 #endif
 
 // MARK: - Bundle
@@ -681,6 +709,8 @@ struct DayDoWidgetsBundle: WidgetBundle {
         DayDoQuickCaptureWidget()
 #if os(iOS) && !targetEnvironment(macCatalyst)
         DayDoQuickAddControlWidget()
+        DayDoTodayControlWidget()
+        DayDoCalendarControlWidget()
 #endif
     }
 }

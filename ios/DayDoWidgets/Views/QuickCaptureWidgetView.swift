@@ -24,10 +24,12 @@ struct QuickCaptureWidgetView: View {
                         .foregroundStyle(accent.onAccent)
                         .frame(width: badgeSize, height: badgeSize)
                         .background(accent.color, in: Circle())
+                        .widgetAccentable()
                     Spacer(minLength: 4)
                     Image(systemName: "sparkles")
                         .font(.system(size: sparkleSize, weight: .semibold))
                         .foregroundStyle(accent.text.opacity(0.85))
+                        .widgetAccentable()
                 }
 
                 Spacer(minLength: 4)
@@ -42,6 +44,7 @@ struct QuickCaptureWidgetView: View {
                     Text("快速記錄")
                         .font(.system(size: captionSize, weight: .semibold))
                         .foregroundStyle(accent.text)
+                        .widgetAccentable()
                         .lineLimit(1)
                 }
             }

@@ -44,6 +44,7 @@
 - 改成 `.txt` 的文字若放在固定寬度的框裡（例如時間欄），框寬也要乘 `textScale`。
 - 月格、週議程這類固定格子要對 `textScale` 設上限，130% 時版面不能爆。
 - Widget（`ios/DayDoWidgets`）不在這份規矩的範圍。
+  - Widget 的 tinted／accented 呈現（`widgetRenderingMode == .accented`）會丟掉色相：清單色條與事件塊改用不透明度三階（`WidgetPalette.widgetAccentedSteps` 0.45／0.7／1.0，依清單色 hex 穩定對應；事件塊底色再乘 `widgetAccentedChipScale` 0.3；已完成再減半）。標題、勾選框、新增鈕、關鍵圖示要 `.widgetAccentable()`。`.fullColor` 不變。
 
 ## 圓角
 

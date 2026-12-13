@@ -240,6 +240,7 @@ struct TodayByListWidgetView: View {
                     Text("今天")
                         .font(.system(size: m.headerTitleSize, weight: .bold))
                         .foregroundStyle(accent.text)
+                        .widgetAccentable()
                     Text("\(data.today.month) 月 \(data.today.day) 日 週\(LocalDay.weekdaySymbols[data.today.weekday])・\(data.totalCount) 項")
                         .font(.system(size: m.headerMetaSize))
                         .monospacedDigit()

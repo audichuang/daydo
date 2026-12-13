@@ -268,7 +268,7 @@ In TodayByListWidgetView, the group title and its +N link to .project(id). In th
 - 邏輯位置：Existing OpenQuickAddIntent + WidgetControlRouter; tokens in WidgetTheme.swift.
 - 驗收：ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoTests/WidgetSnapshotTests; ios/scripts/uitest.sh mac; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testWidgetDeepLinkOpensTaskDetailAndTabs
 - UI 測試：No automated Control Center or tinted test is possible. Snapshot tests (add an accented render if widgetRenderingMode can be injected; otherwise say so) and a manual tinted home-screen check, or report it as not tested.
-- 進度：未開始
+- 進度：已完成（見本分支最新 commit）；偏離：accented 以 `.widgetBarFill` 把清單色條／事件塊換成白色不透明度三階（依 hex 穩定對應，已完成減半），事件塊未加外框（TODO）；widgetAccentable 只補在標題、勾選框、新增鈕、今天圓圈、QuickCapture 圖示；Control Center 與 tinted 主畫面未實測（無法自動化）
 
 ### U4 背景重新整理（BGAppRefresh）：拉推同步後重載 Widget
 - 項目：W2

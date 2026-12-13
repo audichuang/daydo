@@ -170,6 +170,7 @@ struct MonthAgendaWidgetView: View {
                 .font(.system(size: metrics.monthFontSize, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(accent.text)
+                .widgetAccentable()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .frame(height: metrics.monthRowHeight)
 
@@ -202,6 +203,7 @@ struct MonthAgendaWidgetView: View {
                                         .background(
                                             Capsule()
                                                 .fill(isToday ? accent.color : .clear)
+                                                .widgetAccentable()
                                         )
                                     Circle()
                                         .fill(cell.hasEvent ? (isToday ? accent.text : WidgetPalette.textSecondary) : .clear)
@@ -268,7 +270,7 @@ struct MonthAgendaWidgetView: View {
         return Link(destination: WidgetDeepLink.task(event.task.id).url) {
             HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 1.25, style: .continuous)
-                    .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                    .widgetBarFill(.stripe, hex, completed: done)
                     .frame(width: 2.5, height: metrics.stripeHeight)
 
                 Text(event.timeText ?? "全天")

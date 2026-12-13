@@ -120,6 +120,7 @@ struct CalendarWidgetView: View {
                 .font(.system(size: 12, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(accent.text)
+                .widgetAccentable()
                 .padding(.leading, 2)
 
             weekdayHeader(fontSize: 9)
@@ -199,6 +200,7 @@ struct CalendarWidgetView: View {
                     .font(.system(size: metrics.monthFontSize, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(accent.text)
+                    .widgetAccentable()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: metrics.monthRowHeight)
 
@@ -281,6 +283,7 @@ private struct WidgetCalendarWeekView: View {
                                         .background(
                                             Capsule()
                                                 .fill(isToday ? accent.color : .clear)
+                                                .widgetAccentable()
                                         )
                                 }
 
@@ -314,7 +317,7 @@ private struct WidgetCalendarWeekView: View {
                     Link(destination: WidgetDeepLink.task(bar.task.id).url) {
                         HStack(spacing: 0) {
                             Rectangle()
-                                .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                .widgetBarFill(.stripe, hex, completed: done)
                                 .frame(width: 2)
                             Text(Self.barTitle(bar, showSingleDayTimePrefix: metrics.showSingleDayTimePrefix))
                                 .font(.system(size: metrics.barFontSize, weight: .medium))
@@ -329,7 +332,7 @@ private struct WidgetCalendarWeekView: View {
                         .frame(width: barW, height: metrics.barHeight, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                .widgetBarFill(.chip, hex, completed: done)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
                     }
@@ -412,6 +415,7 @@ private struct WidgetTwoWeekRowView: View {
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .fill(isToday ? accent.color : .clear)
+                                        .widgetAccentable()
                                 )
                                 .padding(.leading, 2)
                                 .padding(.top, 2)
@@ -431,7 +435,7 @@ private struct WidgetTwoWeekRowView: View {
                     Link(destination: WidgetDeepLink.task(bar.task.id).url) {
                         HStack(spacing: 0) {
                             Rectangle()
-                                .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                .widgetBarFill(.stripe, hex, completed: done)
                                 .frame(width: 2)
                             Text((bar.continues ? "‹ " : "") + bar.task.title)
                                 .font(.system(size: 9, weight: .semibold))
@@ -445,7 +449,7 @@ private struct WidgetTwoWeekRowView: View {
                         .frame(width: barW, height: barH, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                .widgetBarFill(.chip, hex, completed: done)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     }
