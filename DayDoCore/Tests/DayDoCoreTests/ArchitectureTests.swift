@@ -3946,14 +3946,19 @@ private let guards: [Guard] = [
         #expect(!dataCheck(widgetData + "\nlet _ = TaskGrouping.sections(for: .smart(.today), tasks: [], completed: [], today: tomorrow)"))
         #expect(!dataCheck(widgetData.replacingOccurrences(of: "api.listSections(.smart(.today), today: tomorrow)", with: "api.listSections(.smart(.today))")))
 
+        // Completed checkboxes live in the one shared WidgetTaskCheckboxButton; Today views must not fork a second copy.
+        let themeView = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
         let todayView = try codeLines("ios/DayDoWidgets/Views/TodayWidgetView.swift")
-        let completedCheckboxCheck: (String) -> Bool = { src in
-            src.contains("struct TodayTaskCheckboxButton")
-                && src.contains("if isViewer {")
-                && src.contains("Button(intent: ToggleTaskCompletionIntent(task: task))")
+        let completedCheckboxCheck: (String, String) -> Bool = { theme, today in
+            theme.contains("struct WidgetTaskCheckboxButton")
+                && theme.contains("if isViewer {")
+                && theme.contains("if task.isCompleted {")
+                && theme.contains("Button(intent: ToggleTaskCompletionIntent(task: task))")
+                && !today.contains("CheckboxButton: View")
         }
-        #expect(completedCheckboxCheck(todayView), "TodayTaskCheckboxButton must keep the isViewer guard on completed checkboxes")
-        #expect(!completedCheckboxCheck(todayView.replacingOccurrences(of: "if isViewer {", with: "if false {")))
+        #expect(completedCheckboxCheck(themeView, todayView), "WidgetTaskCheckboxButton must own the isViewer guard and checked box for Today widgets")
+        #expect(!completedCheckboxCheck(themeView.replacingOccurrences(of: "if isViewer {", with: "if false {"), todayView))
+        #expect(!completedCheckboxCheck(themeView, todayView + "\nstruct TodayTaskCheckboxButton: View {}"))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {

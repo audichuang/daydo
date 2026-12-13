@@ -614,6 +614,36 @@ extension FileBackedDatabaseTests {
         #expect(entries[1].data.weekDays[2].events.first?.timeText == "13:00")
     }
 
+    /// A list holding only completed rows must not count toward the grid size, otherwise it
+    /// splits the cell and shrinks the room for the other list's active rows.
+    @Test func todayByListLayoutCountIgnoresCompletedOnlyLists() {
+        let today = day("2026-11-15")
+        func proj(_ id: String, _ sortKey: String) -> Project {
+            Project(
+                id: id, name: id, color: nil, viewMode: "list", kind: "TASK",
+                isInbox: false, ownerId: "me", sortKey: sortKey, showInSmart: "all",
+                notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0,
+                createdAt: 0, updatedAt: 0
+            )
+        }
+        func item(_ id: String, _ pid: String, done: Bool) -> WidgetTodayData.Item {
+            .init(task: makeTask(id, projectId: pid, status: done ? 2 : 0, schedule: .allDay(today)), isOverdue: false, timeLabel: "")
+        }
+        let projects = [proj("work", "a"), proj("personal", "b")]
+        let work = (1...8).map { item("w\($0)", "work", done: false) }
+        let mixed = WidgetTodayByListData.build(
+            todayData: WidgetTodayData(today: today, overdueItems: [], todayItems: work, completedItems: [item("p1", "personal", done: true)]),
+            projects: projects
+        )
+        #expect(mixed.groups.count == 2)
+        #expect(mixed.layoutGroupCount == 1)
+        let onlyDone = WidgetTodayByListData.build(
+            todayData: WidgetTodayData(today: today, overdueItems: [], todayItems: [], completedItems: [item("p1", "personal", done: true)]),
+            projects: projects
+        )
+        #expect(onlyDone.layoutGroupCount == 1)
+    }
+
     @Test func todayByListGroupsByProjectSortKeyWithOverdueFirstAndSkipsEmptyLists() async throws {
         let today = day("2026-11-15")
         func proj(_ id: String, _ name: String, _ color: String?, sortKey: String, isInbox: Bool = false) -> Project {

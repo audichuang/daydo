@@ -201,6 +201,7 @@ struct WidgetPriorityBox: View {
 struct WidgetTaskCheckboxButton: View {
     var task: TodoTask
     var isViewer: Bool
+    var accent: WidgetAccent
     var size: CGFloat
     var cornerRadius: CGFloat
     var lineWidth: CGFloat
@@ -209,27 +210,38 @@ struct WidgetTaskCheckboxButton: View {
 
     var body: some View {
         if isViewer {
+            box
+                .opacity(0.45)
+                .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+        } else {
+            Button(intent: ToggleTaskCompletionIntent(task: task)) {
+                box
+                    .frame(width: hitWidth, height: hitHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(task.isCompleted ? "取消完成任務" : "完成任務")
+        }
+    }
+
+    @ViewBuilder
+    private var box: some View {
+        if task.isCompleted {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(accent.color)
+                .overlay {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: size * 0.55, weight: .heavy))
+                        .foregroundStyle(accent.onAccent)
+                }
+                .frame(width: size, height: size)
+        } else {
             WidgetPriorityBox(
                 priority: task.priority,
                 size: size,
                 cornerRadius: cornerRadius,
                 lineWidth: lineWidth
             )
-            .opacity(0.45)
-            .frame(width: hitWidth, height: hitHeight, alignment: .leading)
-        } else {
-            Button(intent: ToggleTaskCompletionIntent(task: task)) {
-                WidgetPriorityBox(
-                    priority: task.priority,
-                    size: size,
-                    cornerRadius: cornerRadius,
-                    lineWidth: lineWidth
-                )
-                .frame(width: hitWidth, height: hitHeight, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(task.isCompleted ? "取消完成任務" : "完成任務")
         }
     }
 }

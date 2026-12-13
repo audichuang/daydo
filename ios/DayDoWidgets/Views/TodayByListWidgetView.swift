@@ -57,12 +57,6 @@ struct TodayByListWidgetMetrics: Equatable {
         return (visible, 0, activeCount - visible, false)
     }
 
-    /// Computes how many tasks to show and whether "+N" goes in the footer or header.
-    func cellLayout(itemCount: Int) -> (visibleCount: Int, overflowCount: Int, overflowInFooter: Bool) {
-        let layout = cellLayout(activeCount: itemCount, completedCount: 0)
-        return (layout.visibleActive, layout.overflowCount, layout.overflowInFooter)
-    }
-
     static func resolve(
         containerSize: CGSize,
         family: WidgetFamily,
@@ -219,7 +213,7 @@ struct TodayByListWidgetView: View {
                     let metrics = TodayByListWidgetMetrics.resolve(
                         containerSize: proxy.size,
                         family: family,
-                        groupCount: data.groups.count
+                        groupCount: data.layoutGroupCount
                     )
                     content(data, metrics: metrics)
                 }
@@ -344,7 +338,7 @@ struct TodayByListWidgetView: View {
     private func taskRow(_ item: WidgetTodayData.Item, metrics m: TodayByListWidgetMetrics) -> some View {
         let isDone = item.task.isCompleted
         return HStack(spacing: 2) {
-            TodayTaskCheckboxButton(
+            WidgetTaskCheckboxButton(
                 task: item.task,
                 isViewer: item.isViewer,
                 accent: accent,

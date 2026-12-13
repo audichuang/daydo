@@ -95,57 +95,41 @@ struct TodayMediumWidgetMetrics: Equatable {
     }
 }
 
-/// Checkbox button for Today widgets: delegates active tasks to `WidgetTaskCheckboxButton`
-/// and renders a filled checkmark box for completed tasks while keeping the same
-/// `ToggleTaskCompletionIntent` (un-complete path) and read-only `isViewer` guard.
-// TODO: Fold completed checked-box rendering into WidgetTaskCheckboxButton when WidgetTheme.swift is edited.
-struct TodayTaskCheckboxButton: View {
-    var task: TodoTask
-    var isViewer: Bool
-    var accent: WidgetAccent
-    var size: CGFloat
-    var cornerRadius: CGFloat
-    var lineWidth: CGFloat
-    var hitWidth: CGFloat
-    var hitHeight: CGFloat
+/// Height budget for the large 今日任務 widget so completed rows only fill space that is really left
+/// (e.g. 253×253 iPad mini). Constants mirror the fixed fonts and 34pt rows of `largeGroup`.
+enum TodayLargeWidgetMetrics {
+    static let headerHeight: CGFloat = 22 + 6
+    static let groupOverhead: CGFloat = 6 + 18
+    static let rowHeight: CGFloat = 34 + 2
+    static let footerHeight: CGFloat = 6 + 14
 
-    var body: some View {
-        if task.isCompleted {
-            if isViewer {
-                checkedBox
-                    .opacity(0.45)
-                    .frame(width: hitWidth, height: hitHeight, alignment: .leading)
-            } else {
-                Button(intent: ToggleTaskCompletionIntent(task: task)) {
-                    checkedBox
-                        .frame(width: hitWidth, height: hitHeight, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("取消完成任務")
-            }
-        } else {
-            WidgetTaskCheckboxButton(
-                task: task,
-                isViewer: isViewer,
-                size: size,
-                cornerRadius: cornerRadius,
-                lineWidth: lineWidth,
-                hitWidth: hitWidth,
-                hitHeight: hitHeight
-            )
-        }
+    static func contentHeight(overdue: Int, today: Int, completed: Int, footer: Bool) -> CGFloat {
+        [overdue, today, completed].filter { $0 > 0 }
+            .reduce(headerHeight + (footer ? footerHeight : 0)) { $0 + groupOverhead + rowHeight * CGFloat($1) }
     }
 
-    private var checkedBox: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(accent.color)
-            .overlay {
-                Image(systemName: "checkmark")
-                    .font(.system(size: size * 0.55, weight: .heavy))
-                    .foregroundStyle(accent.onAccent)
-            }
-            .frame(width: size, height: size)
+    /// Active rows (overdue first) are cut only when they alone cannot fit; completed rows take what remains.
+    static func layout(
+        availableHeight: CGFloat,
+        overdue: Int,
+        today: Int,
+        completed: Int
+    ) -> (overdue: Int, today: Int, completed: Int) {
+        let activeTotal = overdue + today
+        func split(_ n: Int) -> (Int, Int) {
+            let o = min(overdue, n)
+            return (o, min(today, n - o))
+        }
+        var n = activeTotal
+        while n > 1 {
+            let (o, t) = split(n)
+            if contentHeight(overdue: o, today: t, completed: 0, footer: n < activeTotal) <= availableHeight { break }
+            n -= 1
+        }
+        let (o, t) = split(n)
+        var c = n == activeTotal ? completed : 0
+        while c > 0, contentHeight(overdue: o, today: t, completed: c, footer: false) > availableHeight { c -= 1 }
+        return (o, t, c)
     }
 }
 
@@ -188,8 +172,10 @@ struct TodayWidgetView: View {
                         medium(data, metrics: metrics)
                     }
                 case .systemLarge:
-                    large(data)
-                        .widgetPadding(for: family)
+                    GeometryReader { proxy in
+                        large(data, availableHeight: proxy.size.height)
+                    }
+                    .widgetPadding(for: family)
                 default:
                     small(data)
                         .widgetPadding(for: family)
@@ -308,7 +294,7 @@ struct TodayWidgetView: View {
                 ForEach(items) { item in
                     let isDone = item.task.isCompleted
                     HStack(spacing: 3) {
-                        TodayTaskCheckboxButton(
+                        WidgetTaskCheckboxButton(
                             task: item.task,
                             isViewer: item.isViewer,
                             accent: accent,
@@ -378,7 +364,7 @@ struct TodayWidgetView: View {
                         ForEach(items) { item in
                             let isDone = item.task.isCompleted
                             HStack(spacing: 2) {
-                                TodayTaskCheckboxButton(
+                                WidgetTaskCheckboxButton(
                                     task: item.task,
                                     isViewer: item.isViewer,
                                     accent: accent,
@@ -419,14 +405,17 @@ struct TodayWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func large(_ data: WidgetTodayData) -> some View {
-        let maxVisible = 7
-        let visibleOverdue = Array(data.overdueItems.prefix(maxVisible))
-        let remainingAfterOverdue = max(0, maxVisible - visibleOverdue.count)
-        let visibleToday = Array(data.todayItems.prefix(remainingAfterOverdue))
+    private func large(_ data: WidgetTodayData, availableHeight: CGFloat) -> some View {
+        let fit = TodayLargeWidgetMetrics.layout(
+            availableHeight: availableHeight,
+            overdue: data.overdueItems.count,
+            today: data.todayItems.count,
+            completed: data.completedItems.count
+        )
+        let visibleOverdue = Array(data.overdueItems.prefix(fit.overdue))
+        let visibleToday = Array(data.todayItems.prefix(fit.today))
         let shownActiveCount = visibleOverdue.count + visibleToday.count
-        let remainingForCompleted = max(0, maxVisible - shownActiveCount)
-        let visibleCompleted = Array(data.completedItems.prefix(remainingForCompleted))
+        let visibleCompleted = Array(data.completedItems.prefix(fit.completed))
         let extra = max(0, data.totalCount - shownActiveCount)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -483,7 +472,7 @@ struct TodayWidgetView: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let isDone = item.task.isCompleted
                 HStack(spacing: 2) {
-                    TodayTaskCheckboxButton(
+                    WidgetTaskCheckboxButton(
                         task: item.task,
                         isViewer: item.isViewer,
                         accent: accent,

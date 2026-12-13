@@ -369,8 +369,8 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(blLargeMetrics.columns, 2)
         XCTAssertEqual(blLargeMetrics.gridRows, 2)
         XCTAssertGreaterThanOrEqual(blLargeMetrics.maxTaskRowsPerCell, 5)
-        let large6Layout = blLargeMetrics.cellLayout(itemCount: 6)
-        XCTAssertEqual(large6Layout.visibleCount, 5)
+        let large6Layout = blLargeMetrics.cellLayout(activeCount: 6, completedCount: 0)
+        XCTAssertEqual(large6Layout.visibleActive, 5)
         XCTAssertEqual(large6Layout.overflowCount, 1)
         XCTAssertTrue(large6Layout.overflowInFooter)
         // Completed rows are cut first on overflow and never count toward the "+N" badge.
@@ -388,15 +388,37 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(large0Plus2Done.visibleActive, 0)
         XCTAssertEqual(large0Plus2Done.visibleCompleted, 2)
         XCTAssertEqual(large0Plus2Done.overflowCount, 0)
-        let usedLargeOverflowHeight = CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowHeight
-            + CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowGap
+        let usedLargeOverflowHeight = CGFloat(large6Layout.visibleActive) * blLargeMetrics.rowHeight
+            + CGFloat(large6Layout.visibleActive) * blLargeMetrics.rowGap
             + blLargeMetrics.overflowRowHeight
         XCTAssertLessThanOrEqual(usedLargeOverflowHeight, blLargeMetrics.rowsAreaHeight + 0.01)
 
         let blXL6Metrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 715, height: 364), family: .systemExtraLarge, groupCount: 6)
         XCTAssertEqual(blXL6Metrics.columns, 3)
         XCTAssertEqual(blXL6Metrics.gridRows, 2)
-        XCTAssertEqual(blXL6Metrics.cellLayout(itemCount: 6).visibleCount, 5)
+        XCTAssertEqual(blXL6Metrics.cellLayout(activeCount: 6, completedCount: 0).visibleActive, 5)
+
+        // Completed-only lists do not count toward grid size (WidgetTodayByListData.layoutGroupCount):
+        // one cell keeps all 8 active rows on a 346x364 large widget, two cells would cut them to 5.
+        let largeOne = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 1)
+        XCTAssertEqual(largeOne.cellLayout(activeCount: 8, completedCount: 0).visibleActive, 8)
+        let largeTwo = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 2)
+        XCTAssertEqual(largeTwo.cellLayout(activeCount: 8, completedCount: 0).visibleActive, 5)
+
+        // Large Today widget fits its rows to the real height (253x253 iPad mini: 3 active + 4 completed).
+        for (height, overdue, today, completed) in [
+            (CGFloat(227), 0, 3, 4), (227, 1, 5, 2), (227, 0, 9, 3), (338, 0, 3, 4), (338, 2, 6, 5),
+        ] {
+            let fit = TodayLargeWidgetMetrics.layout(availableHeight: height, overdue: overdue, today: today, completed: completed)
+            let footer = fit.overdue + fit.today < overdue + today
+            XCTAssertLessThanOrEqual(
+                TodayLargeWidgetMetrics.contentHeight(overdue: fit.overdue, today: fit.today, completed: fit.completed, footer: footer),
+                height, "Large overflow at height \(height) for \(overdue)/\(today)/\(completed)"
+            )
+        }
+        let miniFit = TodayLargeWidgetMetrics.layout(availableHeight: 227, overdue: 0, today: 3, completed: 4)
+        XCTAssertEqual(miniFit.today, 3, "Active rows stay visible on iPad mini")
+        XCTAssertLessThan(miniFit.completed, 4, "Completed rows are trimmed to the remaining height")
 
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {

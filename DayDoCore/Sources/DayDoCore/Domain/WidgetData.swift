@@ -310,6 +310,13 @@ public struct WidgetTodayByListData: Equatable, Sendable {
     public var groups: [ListGroup]
     public var totalCount: Int
 
+    /// Cell count the grid is sized for: lists with active items only, so completed-only lists
+    /// never shrink the room for active rows (they just fill leftover cells).
+    public var layoutGroupCount: Int {
+        let active = groups.filter { !$0.items.isEmpty }.count
+        return active == 0 ? groups.count : active
+    }
+
     public init(today: LocalDay, groups: [ListGroup]) {
         self.today = today
         self.groups = groups
@@ -364,7 +371,6 @@ public struct WidgetTodayByListData: Equatable, Sendable {
                 completedItems: done
             )
         }
-        // TODO: Confirm whether completed-only lists should sort after active lists or be hidden once active lists exist.
         groups.sort { a, b in
             let aHasActive = !a.items.isEmpty
             let bHasActive = !b.items.isEmpty
