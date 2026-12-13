@@ -25,6 +25,8 @@ struct ComposerSheet: View {
     @State private var createdHaptic = 0
     @State private var isSubmitting = false
     @State private var hasManualDate = false
+    /// Title with the recognized date words removed, when the date panel was seeded from them.
+    @State private var panelParsedTitle: String?
     @State private var hint = QuickAddHintState()
     @State private var contentHeight: CGFloat = 168
     @FocusState private var focus: Field?
@@ -88,7 +90,12 @@ struct ComposerSheet: View {
         .adaptiveSheet(detents: [.height(contentHeight)], dragIndicator: .hidden, macSize: CGSize(width: 460, height: 176))
         .sheet(isPresented: $showDate) {
             DateEditorFlow(draft: $panelDraft, today: model.today, title: title, excludeTaskId: nil,
-                           cancel: { showDate = false }, confirm: { draft = panelDraft; hasManualDate = true; showDate = false })
+                           cancel: { showDate = false }, confirm: {
+                               draft = panelDraft
+                               if let t = panelParsedTitle { title = t }
+                               hasManualDate = true
+                               showDate = false
+                           })
                 .environment(model)
                 .adaptiveSheet(detents: [.large], macSize: CGSize(width: 420, height: 560))
                 .onDisappear { focus = .title }
@@ -128,7 +135,9 @@ struct ComposerSheet: View {
     var toolbar: some View {
         HStack(spacing: 4) {
             Button {
-                panelDraft = activeParsedDate?.draft ?? draft
+                let parsed = activeParsedDate
+                panelDraft = parsed?.draft ?? draft
+                panelParsedTitle = parsed?.title
                 showDate = true
             } label: {
                 HStack(spacing: 6) {

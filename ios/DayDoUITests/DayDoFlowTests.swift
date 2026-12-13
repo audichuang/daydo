@@ -3059,6 +3059,16 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(hint.waitForNonExistence(timeout: 3), "Tapping the hint must dismiss it")
         sendBtn.tap()
 
+        // 3. Confirming the date panel seeded from a recognized date also strips the date words.
+        field.typeText("後天 繳費")
+        XCTAssertTrue(hint.waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["composerDate"].tap()
+        XCTAssertTrue(app.buttons["確定"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["確定"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "繳費", "Date words should be stripped after confirming the panel")
+        sendBtn.tap()
+
         app.buttons["composerMore"].tap()
         app.buttons["關閉"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 3), app.debugDescription)

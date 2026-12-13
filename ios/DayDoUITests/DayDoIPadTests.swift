@@ -1510,7 +1510,9 @@ final class DayDoIPadTests: XCTestCase {
         closeArrange.tap()
         XCTAssertTrue(arrangePanel.waitForNonExistence(timeout: 3), app.debugDescription)
 
-        mondayCell.tap()
+        // Tap the date-number strip: repeat previews (U9) can fill the cell centre and would open a task.
+        mondayCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        XCTAssertFalse(app.buttons["taskDetailClose"].exists, "Selecting the day must not open a task\n\(app.debugDescription)")
 
         // 5. Pinch-out (spread) from Month -> Week (one step per gesture).
         window.pinch(withScale: 1.8, velocity: 1.5)
