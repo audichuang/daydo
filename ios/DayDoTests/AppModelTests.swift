@@ -957,6 +957,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.pendingWidgetComposeProjectId)
         XCTAssertEqual(model.composing?.projectId, list.id)
 
+        // A default compose queued after a list compose replaces it instead of inheriting the queued list.
+        model.composing = nil
+        model.openTask("blocking-detail-task")
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        model.handleWidgetDeepLink(.compose)
+        XCTAssertNil(model.pendingWidgetComposeProjectId)
+        model.dismissDetailSheet()
+        model.flushPendingPresentations()
+        XCTAssertNotEqual(model.composing?.projectId, list.id)
+        XCTAssertEqual(model.composing?.day, model.today)
+
         // Mac: switches to that list and focuses the inline quick-add field, also after a queued flush.
         let (macModel, _) = try await makeModel(isMac: true)
         await macModel.launch()
@@ -977,6 +988,13 @@ final class AppModelTests: XCTestCase {
         macModel.flushPendingPresentations()
         XCTAssertEqual(macModel.scope, .project(macList.id))
         XCTAssertEqual(macModel.quickAddFocusTrigger, trigger + 2)
+
+        macModel.openEditProject("blocking-project")
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        macModel.handleWidgetDeepLink(.compose)
+        macModel.editingProjectId = nil
+        macModel.flushPendingPresentations()
+        XCTAssertEqual(macModel.scope, .smart(.today))
     }
 
     func testWidgetMutationNotificationReloadsOnlyWhenNotBackgrounded() async throws {

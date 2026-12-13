@@ -3690,7 +3690,8 @@ private let guards: [Guard] = [
     ///   and reschedules reminders via ReminderNotificationSync (skipping Mac Debug).
     /// - WidgetTaskCheckboxButton suppresses Button(intent:) when isViewer is true.
     /// - AppModel routes widget .compose through openComposeFromWidget + flushPendingPresentations so active sheets
-    ///   never drop the request.
+    ///   never drop the request; only the flush re-applies the queued list, so a newer default compose isn't
+    ///   redirected into it.
     @Test func interactiveWidgetSafetyAndQueueingGuards() throws {
         let intents = try codeLines("ios/DayDoWidgets/Views/WidgetIntents.swift")
         let intentCheck: (String) -> Bool = {
@@ -3714,10 +3715,12 @@ private let guards: [Guard] = [
         let appModel = try codeLines("ios/DayDo/App/AppModel.swift")
         let composeCheck: (String) -> Bool = {
             $0.contains("case .compose:\n            openComposeFromWidget()")
-                && $0.contains("if pendingWidgetCompose {\n            openComposeFromWidget()")
+                && $0.contains("if pendingWidgetCompose {\n            openComposeFromWidget(projectId: pendingWidgetComposeProjectId)")
+                && !$0.contains("?? pendingWidgetComposeProjectId")
         }
         #expect(composeCheck(appModel), "Widget .compose deep link must queue via pendingWidgetCompose and flushPendingPresentations")
         #expect(!composeCheck("case .compose:\n            openComposer(ComposeRequest(day: today))"))
+        #expect(!composeCheck(appModel + "\nlet projectId = requested ?? pendingWidgetComposeProjectId"))
     }
 
     /// Mac sticky notes must never mount a second text editor for the same task (single-editor rule),

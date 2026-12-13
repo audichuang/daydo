@@ -164,6 +164,7 @@ public struct WidgetTodayData: Equatable, Sendable {
     /// Shapes `listSections(scope)` output. `.smart(.today)` keeps only 已逾期／今天／已完成 (today);
     /// any other scope keeps every active date section: overdue goes to `overdueItems`, the rest become
     /// `todayItems` rows labelled with their section title (明天、之後、無日期、"11月18日 週三"…).
+    /// A task spanning several date sections is listed once, under its first section.
     /// Their `.completed` section is a history page, not "done today", so it is dropped.
     public static func build(
         sections: [TaskSection],
@@ -173,8 +174,10 @@ public struct WidgetTodayData: Equatable, Sendable {
     ) -> WidgetTodayData {
         let viewerProjectIds = Set(projects.filter(\.isViewer).map(\.id))
         let isTodayScope = scope == .smart(.today)
+        // A multi-day task occurs in every date section it spans; the widget lists it once, under the first.
+        var seen = Set<String>()
         func items(_ section: TaskSection, overdue: Bool = false, label: (TodoTask) -> String) -> [Item] {
-            section.tasks.map { t in
+            section.tasks.filter { seen.insert($0.id).inserted }.map { t in
                 Item(task: t, isOverdue: overdue, timeLabel: label(t), isViewer: viewerProjectIds.contains(t.projectId))
             }
         }

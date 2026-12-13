@@ -226,6 +226,34 @@ extension FileBackedDatabaseTests {
         #expect(next7.todayItems.first { $0.task.title == "之後" }?.timeLabel == "11 月 20 日 週五")
     }
 
+    @Test func listScopeListsMultiDayTaskOnceAcrossDateSections() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-multiday-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let today = day("2026-11-15")
+        let clock = Clock.fixed(today.date(minute: 9 * 60, in: taipei), timeZone: taipei)
+        let workId: String
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            let work = try #require(try await store.api.listProjects(includeArchived: false).first { $0.name == "工作" })
+            workId = work.id
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "兩天", start: "2026-11-15", due: "2026-11-16", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "整週", start: "2026-11-15", due: "2026-11-21", allDay: true))
+            _ = try await store.api.createTask(CreateTaskInput(projectId: work.id, title: "明天", start: "2026-11-16", allDay: true))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        for scope in [TaskScope.project(workId), .smart(.next7)] {
+            let data = try await WidgetTodayData.load(from: readAPI, today: today, scope: scope)
+            let ids = data.allItems.map(\.id)
+            #expect(Set(ids).count == ids.count, "\(scope) lists a task twice: \(data.allItems.map(\.task.title))")
+            #expect(data.allItems.map(\.task.title).sorted() == ["兩天", "整週", "明天"].sorted())
+            #expect(data.totalCount == 3)
+        }
+    }
+
     @Test func todayAndByListIncludeCompletedTodayOnlyExcludeFromCountsAndDedupeProjectReads() async throws {
         final class CountingAPI: DayDoAPI, @unchecked Sendable {
             let base: any DayDoAPI

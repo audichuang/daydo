@@ -635,7 +635,7 @@ final class AppModel {
             return
         }
         if pendingWidgetCompose {
-            openComposeFromWidget()
+            openComposeFromWidget(projectId: pendingWidgetComposeProjectId)
         }
     }
     var composing: ComposeRequest?
@@ -1599,9 +1599,8 @@ final class AppModel {
         }
     }
 
-    /// `projectId` nil = default list, or the list a compose queued behind a sheet was aimed at.
-    private func openComposeFromWidget(projectId requested: String? = nil) {
-        let projectId = requested ?? pendingWidgetComposeProjectId
+    /// `projectId` nil = default list. A newer request replaces a queued one, list included.
+    private func openComposeFromWidget(projectId: String? = nil) {
         drawerOpen = false
         if hasActiveRootSheet {
             if composing == nil {
