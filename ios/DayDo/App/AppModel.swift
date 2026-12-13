@@ -1694,7 +1694,6 @@ final class AppModel {
         await runSyncNow()
         guard !Task.isCancelled else { return }
 
-        cancelPendingBackgroundSyncTasks()
         reloadWidgets()
     }
 

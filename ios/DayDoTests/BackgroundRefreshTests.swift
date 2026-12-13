@@ -13,6 +13,7 @@ private actor BackgroundRefreshMockTransport: SyncTransport {
     private var pullStartedContinuation: CheckedContinuation<Void, Never>?
     private var pullReleaseContinuation: CheckedContinuation<Void, Never>?
     private var didStartPull = false
+    private var hungPullReleaseStatus: Int?
 
     func queueRemoteTask(id: String, projectId: String, title: String) {
         remoteTaskToPull = (id, projectId, title)
@@ -20,6 +21,8 @@ private actor BackgroundRefreshMockTransport: SyncTransport {
 
     func setHangOnPull(_ hang: Bool) {
         hangOnPull = hang
+        // Only pulls issued after arming count, not ones from sign-in.
+        didStartPull = false
     }
 
     func waitForPullStart() async {
@@ -29,8 +32,9 @@ private actor BackgroundRefreshMockTransport: SyncTransport {
         }
     }
 
-    func releaseHungPull() {
+    func releaseHungPull(withStatus status: Int? = nil) {
         hangOnPull = false
+        hungPullReleaseStatus = status
         let cont = pullReleaseContinuation
         pullReleaseContinuation = nil
         cont?.resume()
@@ -81,6 +85,10 @@ private actor BackgroundRefreshMockTransport: SyncTransport {
             if hangOnPull {
                 await withCheckedContinuation { cont in
                     pullReleaseContinuation = cont
+                }
+                if let status = hungPullReleaseStatus {
+                    hungPullReleaseStatus = nil
+                    return try jsonResponse(status, ["error": "unavailable"])
                 }
                 throw CancellationError()
             }
@@ -446,6 +454,44 @@ final class BackgroundRefreshTests: XCTestCase {
             "Expiration must re-suspend DB promptly without waiting for slow network or reloading widgets"
         )
         await transport.releaseHungPull()
+    }
+
+    func testForegroundReturnDuringBackgroundRefreshKeepsRetryAfterRetryableError() async throws {
+        let (model, _, transport, _) = try await makeSignedInModel()
+        await transport.setHangOnPull(true)
+
+        let suspension = DatabaseSuspensionCoordinator(
+            isInitiallyBackgrounded: false,
+            beginBackgroundTask: { _, _ in .invalid },
+            endBackgroundTask: { _ in },
+            suspend: {},
+            resume: {}
+        )
+        suspension.enterBackground()
+        let lifecycle = AppLifecycleCoordinator(
+            model: model,
+            suspensionCoordinator: suspension,
+            scheduleBackgroundRefresh: {}
+        )
+
+        let refreshTask = Task { @MainActor in
+            await lifecycle.performBackgroundRefresh(reloadWidgets: {})
+        }
+        await transport.waitForPullStart()
+
+        // User returns to the foreground mid-refresh, then the pull fails with a retryable 503.
+        suspension.leaveBackground()
+        await transport.releaseHungPull(withStatus: 503)
+        await refreshTask.value
+
+        let pullsAfterRefresh = await transport.pullCount
+        let deadline = Date().addingTimeInterval(5)
+        var pulls = pullsAfterRefresh
+        while pulls == pullsAfterRefresh && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            pulls = await transport.pullCount
+        }
+        XCTAssertGreaterThan(pulls, pullsAfterRefresh, "Foreground retry scheduled after a retryable error must survive the background refresh ending")
     }
 
     func testPerformBackgroundRefreshSkipsWithoutWakingDBWhenSignedOutOrSyncDisabled() async throws {

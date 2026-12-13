@@ -27,7 +27,6 @@ final class AppLifecycleCoordinator {
     private let suspensionCoordinator: DatabaseSuspensionCoordinator
     private let notificationCenter: NotificationCenter
     private let scheduleBackgroundRefresh: BackgroundRefreshScheduler
-    private var isInBackground: Bool
     private var observers: [NSObjectProtocol] = []
 
     init(
@@ -40,7 +39,6 @@ final class AppLifecycleCoordinator {
         self.suspensionCoordinator = suspensionCoordinator
         self.notificationCenter = notificationCenter
         self.scheduleBackgroundRefresh = scheduleBackgroundRefresh
-        self.isInBackground = suspensionCoordinator.isBackgrounded
     }
 
     static func defaultScheduleBackgroundRefresh() {
@@ -144,7 +142,6 @@ final class AppLifecycleCoordinator {
     }
 
     private func handleDidEnterBackground() {
-        isInBackground = true
         DayDoApp.handleScenePhaseChange(
             from: .active,
             to: .background,
@@ -155,8 +152,7 @@ final class AppLifecycleCoordinator {
     }
 
     private func handleWillEnterForeground() {
-        guard isInBackground || suspensionCoordinator.isBackgrounded else { return }
-        isInBackground = false
+        guard suspensionCoordinator.isBackgrounded else { return }
         DayDoApp.handleScenePhaseChange(
             from: .background,
             to: .inactive,
@@ -167,8 +163,7 @@ final class AppLifecycleCoordinator {
     }
 
     private func handleDidBecomeActive() {
-        let previous: ScenePhase = (isInBackground || suspensionCoordinator.isBackgrounded) ? .background : .inactive
-        isInBackground = false
+        let previous: ScenePhase = suspensionCoordinator.isBackgrounded ? .background : .inactive
         DayDoApp.handleScenePhaseChange(
             from: previous,
             to: .active,
