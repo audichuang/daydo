@@ -1676,10 +1676,13 @@ final class DayDoIPadTests: XCTestCase {
         // 1. Right swipe reveals 完成 and completes the task.
         let groceries = row("去全聯買菜")
         XCTAssertTrue(groceries.waitForExistence(timeout: 5), app.debugDescription)
+        let restingMinY = groceries.frame.minY
         let rightStart = groceries.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
         rightStart.press(forDuration: 0.05, thenDragTo: rightStart.withOffset(CGVector(dx: 100, dy: 0)))
         let completeBtn = app.buttons["完成"]
         XCTAssertTrue(completeBtn.waitForExistence(timeout: 3), app.debugDescription)
+        // Revealing the 46pt action buttons must not grow a single-line row and push it down.
+        XCTAssertEqual(groceries.frame.minY, restingMinY, accuracy: 0.5, "Opening a swipe must not change the row height")
         shot("u8-ipad-swipe-complete")
         completeBtn.tap()
         XCTAssertTrue(groceries.waitForNonExistence(timeout: 5), app.debugDescription)

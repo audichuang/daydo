@@ -141,7 +141,8 @@ struct SwipeActionRow<ID: Hashable, Content: View>: View {
 
             shiftedContent
         }
-        .frame(minHeight: minHeight)
+        // Reserve the action buttons' height up front so revealing them never grows the row.
+        .frame(minHeight: max(minHeight ?? 0, btnSize))
         .contentShape(Rectangle())
         .clipped()
         .gesture(
