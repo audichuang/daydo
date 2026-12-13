@@ -1156,7 +1156,7 @@ struct CalendarScreen: View {
                             month: (days.first ?? sel).firstOfMonth,
                             selected: sel,
                             tasks: timeGrid.displayedTasks,
-                            projectedKeys: projectedKeys,
+                            projectedKeys: timeGrid.projectedKeys,
                             today: model.today,
                             isRegular: isRegular,
                             showOwnerAvatars: showOwnerAvatars,
@@ -1180,7 +1180,7 @@ struct CalendarScreen: View {
                         .transition(pageTransition)
                     } else {
                         TimeGrid(days: days, tasks: timeGrid.displayedTasks, allDayItems: timeGrid.allDayItems, blocksByDay: timeGrid.blocksByDay,
-                                 projectedKeys: projectedKeys,
+                                 projectedKeys: timeGrid.projectedKeys,
                                  today: model.today, selected: sel, isRegular: isRegular,
                                  isActive: isActive,
                                  scrollResetToken: timeGridScrollReset,

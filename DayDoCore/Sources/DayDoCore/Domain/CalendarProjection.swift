@@ -366,11 +366,14 @@ public enum CalendarProjection {
         public var displayedTasks: [TodoTask]
         public var allDayItems: [TimeGridAllDayItem]
         public var blocksByDay: [[DayLayout.Block]]
+        /// Preview keys after a pending move: a moved original on a preview's day is real, not a preview.
+        public var projectedKeys: Set<ProjectedKey>
 
-        public init(displayedTasks: [TodoTask], allDayItems: [TimeGridAllDayItem], blocksByDay: [[DayLayout.Block]]) {
+        public init(displayedTasks: [TodoTask], allDayItems: [TimeGridAllDayItem], blocksByDay: [[DayLayout.Block]], projectedKeys: Set<ProjectedKey> = []) {
             self.displayedTasks = displayedTasks
             self.allDayItems = allDayItems
             self.blocksByDay = blocksByDay
+            self.projectedKeys = projectedKeys
         }
     }
 
@@ -479,7 +482,11 @@ public enum CalendarProjection {
         }
 
         let blocksByDay = days.map { DayLayout.blocks(for: displayed, on: $0, minDuration: minDuration) }
-        return TimeGridData(displayedTasks: displayed, allDayItems: allDay, blocksByDay: blocksByDay)
+        var keys = projectedKeys
+        if let pending = pendingMove {
+            keys.remove(ProjectedKey(taskId: pending.taskId, startDay: pending.schedule.startDay))
+        }
+        return TimeGridData(displayedTasks: displayed, allDayItems: allDay, blocksByDay: blocksByDay, projectedKeys: keys)
     }
 }
 

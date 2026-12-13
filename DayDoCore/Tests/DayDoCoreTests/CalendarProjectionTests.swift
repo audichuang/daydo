@@ -789,5 +789,7 @@ import Testing
         )
         #expect(data.blocksByDay[0].isEmpty)
         #expect(data.blocksByDay[1].count == 1)
+        // The moved original must stay draggable: it is no longer keyed as a preview.
+        #expect(!data.projectedKeys.contains(CalendarProjection.ProjectedKey(taskId: "rep", startDay: day("2026-11-16"))))
     }
 }
