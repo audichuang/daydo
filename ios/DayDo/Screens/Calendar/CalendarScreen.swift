@@ -20,8 +20,8 @@ struct CalendarScreen: View {
     @State private var month: LocalDay?
     @State private var memberFilter: String?
     @State private var projectFilter: String?
-    @State private var query = ResidentQuery<CalReload, [TodoTask]>(
-        initialValue: [],
+    @State private var query = ResidentQuery<CalReload, CalendarProjection.LoadedTasks>(
+        initialValue: CalendarProjection.LoadedTasks(),
         isSameQuery: { $0.queryKey == $1.queryKey }
     )
     @State private var arrangeQuery = ResidentQuery<ArrangeReload, [TodoTask]>(
@@ -59,9 +59,14 @@ struct CalendarScreen: View {
         )
     }
 
-    private var tasks: [TodoTask] { query.value }
+    private var tasks: [TodoTask] { query.value.tasks }
+    private var projectedKeys: Set<CalendarProjection.ProjectedKey> { query.value.projectedKeys }
     private var tasksVersion: Int { query.version }
     private var arrangeTasks: [TodoTask] { arrangeQuery.value }
+
+    private func isProjected(_ task: TodoTask) -> Bool {
+        query.value.isProjected(task)
+    }
 
     private var currentReload: CalReload {
         CalReload(range: range, member: effectiveMemberFilter, completed: showCompleted, revision: model.revision)
@@ -837,8 +842,12 @@ struct CalendarScreen: View {
 
     private func load(for reload: CalReload?) async {
         let outcome = await query.run(activeKey: reload) { key in
-            let q = TaskQuery(from: key.range.lowerBound, to: key.range.upperBound, includeCompleted: key.completed, memberId: key.member)
-            return try await model.api.listTasks(q)
+            try await CalendarProjection.loadTasks(
+                from: model.api,
+                in: key.range,
+                includeCompleted: key.completed,
+                memberId: key.member
+            )
         } apply: { sameQuery, commit in
             if sameQuery {
                 withAnimation(Motion.layout(reduceMotion)) { commit() }
@@ -1137,7 +1146,8 @@ struct CalendarScreen: View {
                     pendingMove: scheduleEdits.pendingMove,
                     days: days,
                     tasks: tasks,
-                    minDuration: timeGridMinDuration
+                    minDuration: timeGridMinDuration,
+                    projectedKeys: projectedKeys
                 )
                 ZStack {
                     if mode == .week && weekAgendaStyle {
@@ -1146,6 +1156,7 @@ struct CalendarScreen: View {
                             month: (days.first ?? sel).firstOfMonth,
                             selected: sel,
                             tasks: timeGrid.displayedTasks,
+                            projectedKeys: projectedKeys,
                             today: model.today,
                             isRegular: isRegular,
                             showOwnerAvatars: showOwnerAvatars,
@@ -1169,6 +1180,7 @@ struct CalendarScreen: View {
                         .transition(pageTransition)
                     } else {
                         TimeGrid(days: days, tasks: timeGrid.displayedTasks, allDayItems: timeGrid.allDayItems, blocksByDay: timeGrid.blocksByDay,
+                                 projectedKeys: projectedKeys,
                                  today: model.today, selected: sel, isRegular: isRegular,
                                  isActive: isActive,
                                  scrollResetToken: timeGridScrollReset,
@@ -1329,7 +1341,7 @@ struct CalendarScreen: View {
                 .padding(.bottom, 8)
             Group {
                 if items.isEmpty { emptyDay }
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, t in
+                ForEach(Array(items.enumerated()), id: \.element.occurrenceID) { index, t in
                     AgendaRow(
                         task: t,
                         day: sel,
@@ -1337,6 +1349,7 @@ struct CalendarScreen: View {
                         flatPadStyle: true,
                         showOwnerAvatar: showOwnerAvatars,
                         showProject: projectFilter == nil,
+                        isProjected: isProjected(t),
                         onOpen: openCalendarTask
                     )
                     .transition(Motion.rowTransition(reduceMotion))
@@ -1354,8 +1367,8 @@ struct CalendarScreen: View {
             Text(dayTitle).txt(22, .bold).foregroundStyle(Palette.text).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
             Group {
                 if items.isEmpty { emptyDay }
-                ForEach(items) { t in
-                    AgendaRow(task: t, day: sel, showOwnerAvatar: showOwnerAvatars, showProject: projectFilter == nil, onOpen: openCalendarTask)
+                ForEach(items, id: \.occurrenceID) { t in
+                    AgendaRow(task: t, day: sel, showOwnerAvatar: showOwnerAvatars, showProject: projectFilter == nil, isProjected: isProjected(t), onOpen: openCalendarTask)
                         .transition(Motion.rowTransition(reduceMotion))
                 }
             }
@@ -1374,8 +1387,8 @@ struct CalendarScreen: View {
             Text(dayTitle).txt(17, .bold).foregroundStyle(Palette.text).padding(.vertical, 8)
             Group {
                 if items.isEmpty { emptyDay.card(16) }
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, t in
-                    TimelineAgendaRow(task: t, day: sel, last: i == items.count - 1, showOwnerAvatar: showOwnerAvatars, onOpen: openCalendarTask)
+                ForEach(Array(items.enumerated()), id: \.element.occurrenceID) { i, t in
+                    TimelineAgendaRow(task: t, day: sel, last: i == items.count - 1, showOwnerAvatar: showOwnerAvatars, isProjected: isProjected(t), onOpen: openCalendarTask)
                         .transition(Motion.rowTransition(reduceMotion))
                 }
             }
@@ -1392,7 +1405,8 @@ struct CalendarScreen: View {
             projectFilter: projectFilter,
             month: shownMonth,
             projects: model.projects,
-            tasks: tasks
+            tasks: tasks,
+            projectedKeys: projectedKeys
         )
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -1407,7 +1421,7 @@ struct CalendarScreen: View {
                     }
                 } open: { id in
                     openCalendarTask(id)
-                } task: { id in tasks.first { $0.id == id } }
+                } task: { id in tasks.first { $0.id == id && !isProjected($0) } }
                 .equatable()
             }
         }
@@ -1427,7 +1441,8 @@ struct CalendarScreen: View {
             projects: model.projects,
             tasks: tasks,
             maxLanes: maxLanes,
-            inlineOverflow: true
+            inlineOverflow: true,
+            projectedKeys: projectedKeys
         )
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -1467,7 +1482,7 @@ struct CalendarScreen: View {
                         },
                         openDay: { d in openDayFromMonth(d) },
                         open: { id in openCalendarTask(id) },
-                        task: { id in tasks.first { $0.id == id } },
+                        task: { id in tasks.first { $0.id == id && !isProjected($0) } },
                         create: { d in
                             if canCreate { compose(day: d, minute: nil) }
                         },

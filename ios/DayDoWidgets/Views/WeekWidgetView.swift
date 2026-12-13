@@ -159,7 +159,7 @@ struct WeekWidgetView: View {
                     } else {
                         HStack(spacing: 4) {
                             ForEach(visible) { event in
-                                let done = event.task.isCompleted
+                                let done = event.isProjected ? false : event.task.isCompleted
                                 let hex = event.projectColorHex
                                 Link(destination: WidgetDeepLink.task(event.task.id).url) {
                                     HStack(spacing: 0) {
@@ -180,6 +180,7 @@ struct WeekWidgetView: View {
                                             .widgetBarFill(.chip, hex, completed: done)
                                     )
                                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .opacity(event.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                                 }
                             }
                             if extra > 0 {
@@ -274,7 +275,7 @@ struct WeekWidgetView: View {
     }
 
     private func columnEventRow(_ event: WidgetCalendarData.DayAgenda.Event) -> some View {
-        let done = event.task.isCompleted
+        let done = event.isProjected ? false : event.task.isCompleted
         let hex = event.projectColorHex
         return Link(destination: WidgetDeepLink.task(event.task.id).url) {
             HStack(alignment: .top, spacing: 4) {
@@ -304,6 +305,7 @@ struct WeekWidgetView: View {
                     .widgetBarFill(.chip, hex, completed: done)
             )
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .opacity(event.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
         }
     }
 
@@ -385,7 +387,7 @@ struct WidgetAgendaEventRow: View {
     var timeSize: CGFloat = 11.5
 
     var body: some View {
-        let done = event.task.isCompleted
+        let done = event.isProjected ? false : event.task.isCompleted
         let hex = event.projectColorHex
 
         Link(destination: WidgetDeepLink.task(event.task.id).url) {
@@ -418,6 +420,7 @@ struct WidgetAgendaEventRow: View {
                     .frame(width: 2.5)
             }
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .opacity(event.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
         }
     }
 }

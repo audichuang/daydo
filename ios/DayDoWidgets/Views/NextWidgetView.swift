@@ -133,6 +133,7 @@ struct NextWidgetView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
+                .opacity(next.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
 
                 Text(metaLine(for: next))
                     .font(.system(size: 12))
@@ -140,6 +141,7 @@ struct NextWidgetView: View {
                     .foregroundStyle(WidgetPalette.textSecondary)
                     .lineLimit(1)
                     .padding(.leading, 10)
+                    .opacity(next.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
 
                 Spacer(minLength: 0)
 
@@ -155,6 +157,7 @@ struct NextWidgetView: View {
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(WidgetPalette.textTertiary)
+                    .opacity(second.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                 }
             } else {
                 Text("接下來")
@@ -190,6 +193,7 @@ struct NextWidgetView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
+                    .opacity(next.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
 
                     Text(metaLine(for: next))
                         .font(.system(size: 12))
@@ -197,6 +201,7 @@ struct NextWidgetView: View {
                         .foregroundStyle(WidgetPalette.textSecondary)
                         .lineLimit(1)
                         .padding(.leading, 10)
+                        .opacity(next.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
 
                     Spacer(minLength: 0)
 
@@ -251,6 +256,7 @@ struct NextWidgetView: View {
                                 }
                             }
                             .fixedSize(horizontal: false, vertical: true)
+                            .opacity(item.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                         }
                     }
                 }
@@ -307,6 +313,7 @@ struct NextWidgetView: View {
                                     .widgetBarFill(.chip, hex, completed: done)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .opacity(chip.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                         }
                     }
                     if extraAllDay > 0 {
@@ -395,6 +402,7 @@ struct NextWidgetView: View {
                                     .widgetBarFill(.chip, hex, completed: done)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .opacity(block.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                         }
                         .offset(x: x, y: y)
                     }

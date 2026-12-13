@@ -20,6 +20,174 @@ public enum CalMode: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// and time-grid layout data.
 public enum CalendarProjection {
     public static let fallbackDotColor = "#5B6461"
+    /// Default per-task cap for projected future occurrences (covers a full leap year of daily repeats).
+    public static let defaultProjectionCap = 400
+    /// Dimmed opacity for projected future occurrences shared by calendar and widget views.
+    public static let projectedOccurrenceOpacity = 0.65
+
+    /// Stable identity for a specific occurrence of a task on its `startDay`.
+    /// Distinguishes projected future occurrences from the stored occurrence (which share `task.id`).
+    public struct ProjectedKey: Hashable, Sendable {
+        public var taskId: String
+        public var startDay: LocalDay
+
+        public init(taskId: String, startDay: LocalDay) {
+            self.taskId = taskId
+            self.startDay = startDay
+        }
+
+        public init?(_ task: TodoTask) {
+            guard let startDay = task.schedule?.startDay else { return nil }
+            self.init(taskId: task.id, startDay: startDay)
+        }
+
+        public var idString: String { "\(taskId)#\(startDay.description)" }
+    }
+
+    /// Calendar tasks merged with projected future occurrences and the keys of projected items.
+    public struct LoadedTasks: Equatable, Sendable {
+        public var tasks: [TodoTask]
+        public var projectedKeys: Set<ProjectedKey>
+
+        public init(tasks: [TodoTask] = [], projectedKeys: Set<ProjectedKey> = []) {
+            self.tasks = tasks
+            self.projectedKeys = projectedKeys
+        }
+
+        public func isProjected(_ task: TodoTask) -> Bool {
+            guard let key = ProjectedKey(task) else { return false }
+            return projectedKeys.contains(key)
+        }
+    }
+
+    /// Stable per-occurrence identifier (`task.id` + `schedule.startDay`) for SwiftUI lists
+    /// where multiple occurrences of the same repeating task can coexist.
+    public static func occurrenceID(for task: TodoTask) -> String {
+        guard let startDay = task.schedule?.startDay else { return task.id }
+        return "\(task.id)#\(startDay.description)"
+    }
+
+    public static func projectedKeys(for tasks: [TodoTask]) -> Set<ProjectedKey> {
+        Set(tasks.compactMap(ProjectedKey.init))
+    }
+
+    /// Expands active repeating tasks into future occurrences overlapping `range`, excluding each
+    /// task's stored occurrence. Preserves duration, multi-day spans, and wall-clock minutes via
+    /// `Schedule.moved(to:)` (`LocalDay` + wall-clock minutes, never midnight + elapsed offset).
+    /// Respects `UNTIL`, skips `repeatFrom == "completion"`, and caps projections per task at `cap`.
+    public static func projectedOccurrences(
+        of tasks: [TodoTask],
+        in range: ClosedRange<LocalDay>,
+        cap: Int = defaultProjectionCap
+    ) -> [TodoTask] {
+        guard cap > 0 else { return [] }
+        var out: [TodoTask] = []
+        // Bounded catch-up chunks over Recurrence.nextOccurrence (maxCatchUp = 1000 per call)
+        // so tasks whose stored start is several years before `range` still project cleanly.
+        let maxCatchUpChunks = 20
+
+        for task in tasks {
+            guard !task.isCompleted,
+                  task.deletedAt == nil,
+                  task.repeatFrom != "completion",
+                  let sched = task.schedule,
+                  sched.startDay <= range.upperBound,
+                  let rrule = task.repeat,
+                  let recurrence = Recurrence(rrule: rrule) else {
+                continue
+            }
+
+            let spanDays = max(0, sched.startDay.days(until: sched.lastDay))
+            let earliestStart = range.lowerBound.adding(days: -spanDays)
+
+            var candidate = recurrence.nextOccurrence(after: sched.startDay, notBefore: earliestStart)
+            var chunks = 0
+            while let c = candidate, c < earliestStart, chunks < maxCatchUpChunks {
+                if let until = recurrence.until, c > until {
+                    candidate = nil
+                    break
+                }
+                guard let next = recurrence.nextOccurrence(after: c, notBefore: earliestStart),
+                      next > c else {
+                    candidate = nil
+                    break
+                }
+                candidate = next
+                chunks += 1
+            }
+
+            var emitted = 0
+            while let occDay = candidate, occDay <= range.upperBound, emitted < cap {
+                if let until = recurrence.until, occDay > until { break }
+                if occDay >= earliestStart {
+                    let shifted = sched.moved(to: occDay)
+                    if shifted.overlaps(range.lowerBound, range.upperBound) {
+                        var copy = task
+                        copy.schedule = shifted
+                        if task.start != nil {
+                            copy.start = shifted.apiStart
+                            copy.due = shifted.apiDue
+                        }
+                        out.append(copy)
+                        emitted += 1
+                    }
+                }
+                let next = recurrence.next(after: occDay)
+                guard next > occDay else { break }
+                candidate = next
+            }
+        }
+        return out
+    }
+
+    /// Loads stored tasks overlapping `range` (honoring `projectId`, `memberId`, and `includeCompleted`)
+    /// plus projected future occurrences of active repeating tasks starting on or before `range.upperBound`.
+    public static func loadTasks(
+        from api: any DayDoAPI,
+        in range: ClosedRange<LocalDay>,
+        projectId: String? = nil,
+        includeCompleted: Bool,
+        memberId: String? = nil,
+        cap: Int = defaultProjectionCap
+    ) async throws -> LoadedTasks {
+        let baseTasks: [TodoTask]
+        let repeatingSources: [TodoTask]
+        if includeCompleted {
+            async let inRange = api.listTasks(TaskQuery(
+                projectId: projectId,
+                from: range.lowerBound,
+                to: range.upperBound,
+                includeCompleted: true,
+                memberId: memberId
+            ))
+            async let active = api.listTasks(TaskQuery(
+                projectId: projectId,
+                includeCompleted: false,
+                memberId: memberId
+            ))
+            (baseTasks, repeatingSources) = try await (inRange, active)
+        } else {
+            let active = try await api.listTasks(TaskQuery(
+                projectId: projectId,
+                includeCompleted: false,
+                memberId: memberId
+            ))
+            baseTasks = active.filter { $0.schedule?.overlaps(range.lowerBound, range.upperBound) ?? false }
+            repeatingSources = active
+        }
+        let candidates = repeatingSources.filter {
+            guard $0.repeat != nil, let startDay = $0.schedule?.startDay else { return false }
+            return startDay <= range.upperBound
+        }
+        let projected = projectedOccurrences(of: candidates, in: range, cap: cap)
+        // Order active real tasks ahead of projected occurrences and completed tasks so real items win tie lanes.
+        let activeBase = baseTasks.filter { !$0.isCompleted }
+        let completedBase = baseTasks.filter(\.isCompleted)
+        return LoadedTasks(
+            tasks: activeBase + projected + completedBase,
+            projectedKeys: projectedKeys(for: projected)
+        )
+    }
 
     /// Direction of an iPad calendar pinch gesture.
     public enum PinchDirection: Equatable, Sendable {
@@ -262,12 +430,16 @@ public enum CalendarProjection {
         tasks: [TodoTask],
         days: [LocalDay],
         pendingMove: ScheduleOverride? = nil,
-        minDuration: Int = TimeGridDrag.stepMinutes
+        minDuration: Int = TimeGridDrag.stepMinutes,
+        projectedKeys: Set<ProjectedKey> = []
     ) -> TimeGridData {
         let displayed: [TodoTask]
         if let pending = pendingMove {
             displayed = tasks.map { task in
                 guard task.id == pending.taskId else { return task }
+                if let key = ProjectedKey(task), projectedKeys.contains(key) {
+                    return task
+                }
                 var copy = task
                 copy.schedule = pending.schedule
                 return copy
@@ -304,4 +476,9 @@ public enum CalendarProjection {
         let blocksByDay = days.map { DayLayout.blocks(for: displayed, on: $0, minDuration: minDuration) }
         return TimeGridData(displayedTasks: displayed, allDayItems: allDay, blocksByDay: blocksByDay)
     }
+}
+
+public extension TodoTask {
+    /// Per-occurrence identifier (`id` + `schedule.startDay`) safe for multi-day/multi-occurrence `ForEach`.
+    var occurrenceID: String { CalendarProjection.occurrenceID(for: self) }
 }

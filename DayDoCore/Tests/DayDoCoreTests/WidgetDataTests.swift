@@ -1143,5 +1143,125 @@ extension FileBackedDatabaseTests {
         #expect(grouped.groups.first(where: { $0.projectId == "edit" })?.displayItems.allSatisfy { !$0.isViewer } == true)
         #expect(grouped.groups.first(where: { $0.projectId == "view" })?.displayItems.allSatisfy(\.isViewer) == true)
     }
+
+    @Test func nextWidgetLoadTimelineProjectsFutureRepeatOccurrencesWithDistinctIDs() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-next-repeat-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let today = day("2026-11-15")
+        let now = today.date(minute: 12 * 60, in: taipei) // 12:00
+        let clock = Clock.fixed(now, timeZone: taipei)
+
+        let standupId: String
+        let overnightId: String
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            // Stored today at 09:00-09:30 (already ended at 12:00), daily -> projects tomorrow 09:00, day+2 09:00, ...
+            standupId = try await store.api.createTask(CreateTaskInput(
+                title: "每日站會",
+                schedule: .timed(today, start: 9 * 60, end: 9 * 60 + 30, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=DAILY"
+            )).id
+            // Cross-midnight daily task stored yesterday 23:00-01:00 -> projects today 23:00-01:00 & future days.
+            overnightId = try await store.api.createTask(CreateTaskInput(
+                title: "夜間巡檢",
+                schedule: .timed(today.adding(days: -1), start: 23 * 60, end: 1 * 60, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=DAILY"
+            )).id
+            // Completion-based repeat must NOT project.
+            _ = try await store.api.createTask(CreateTaskInput(
+                title: "依完成日站會",
+                schedule: .timed(today, start: 10 * 60, end: 10 * 60 + 30, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=DAILY",
+                repeatFrom: "completion"
+            ))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let entries = try await WidgetNextData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        let snap = try #require(entries.first?.data)
+
+        // Next upcoming is today's projected 23:00 夜間巡檢, followed by tomorrow 09:00 每日站會.
+        #expect(snap.currentOrNext?.task.id == overnightId)
+        #expect(snap.currentOrNext?.isProjected == true)
+        #expect(snap.currentOrNext?.task.schedule?.startDay == today)
+
+        let standupItems = snap.after.filter { $0.task.id == standupId }
+        #expect(standupItems.count == 7) // 11/16..11/22 within 7-day horizon
+        #expect(standupItems.allSatisfy { $0.isProjected })
+        #expect(Set(standupItems.map(\.id)).count == standupItems.count)
+        #expect(!snap.after.contains { $0.task.title == "依完成日站會" })
+
+        // Verify cross-midnight two occurrences on the same day keep distinct TimelineBlock IDs and only one isPrimary.
+        let at0030 = today.date(minute: 30, in: taipei)
+        let earlyEntries = try await WidgetNextData.loadTimeline(from: readAPI, now: at0030, timeZone: taipei)
+        let earlySnap = try #require(earlyEntries.first?.data)
+        #expect(earlySnap.currentOrNext?.task.id == overnightId)
+        #expect(earlySnap.currentOrNext?.isProjected == false)
+        #expect(earlySnap.currentOrNext?.isOngoing == true)
+        #expect(earlySnap.timelineBlocks.filter(\.isPrimary).count == 1)
+    }
+
+    @Test func calendarWidgetLoadTimelineProjectsRepeatingTasksWithDistinctEventIDs() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-cal-repeat-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let today = day("2026-11-15") // Sunday
+        let now = today.date(minute: 10 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+
+        let weeklyId: String
+        let multiDailyId: String
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            // Stored in October (before Nov month grid), weekly on Sunday until Nov 22 -> projects Nov 1, 8, 15, 22 (not 29).
+            weeklyId = try await store.api.createTask(CreateTaskInput(
+                title: "週日整理",
+                schedule: .allDay(day("2026-10-18")),
+                repeat: "RRULE:FREQ=WEEKLY;UNTIL=20261122"
+            )).id
+            // 2-day span repeating daily starting 11/15 -> on 11/16 both stored (11/15..11/16) and projected (11/16..11/17) coexist.
+            multiDailyId = try await store.api.createTask(CreateTaskInput(
+                title: "連續巡檢",
+                schedule: .allDay(today, through: today.adding(days: 1)),
+                repeat: "RRULE:FREQ=DAILY;UNTIL=20261116"
+            )).id
+            // Completion-based repeat must NOT project.
+            _ = try await store.api.createTask(CreateTaskInput(
+                title: "完成後重複",
+                schedule: .allDay(day("2026-10-18")),
+                repeat: "RRULE:FREQ=WEEKLY",
+                repeatFrom: "completion"
+            ))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let entries = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: taipei, includeCompleted: false)
+        let snap = try #require(entries.first?.data)
+
+        // Weekly task projects onto Nov 1, 8, 15, 22 (and stops before Nov 29 because of UNTIL=20261122).
+        #expect(snap.daysWithEvents.contains(day("2026-11-01")))
+        #expect(snap.daysWithEvents.contains(day("2026-11-08")))
+        #expect(snap.daysWithEvents.contains(day("2026-11-15")))
+        #expect(snap.daysWithEvents.contains(day("2026-11-22")))
+        #expect(!snap.daysWithEvents.contains(day("2026-11-29")))
+
+        let weeklyBars = snap.monthLayout.weeks.flatMap(\.bars).filter { $0.task.id == weeklyId }
+        #expect(weeklyBars.count == 4)
+        #expect(weeklyBars.allSatisfy { snap.isProjected($0.task) })
+        #expect(!snap.monthLayout.weeks.flatMap(\.bars).contains { $0.task.title == "完成後重複" })
+
+        // On Mon 11/16 (weekDays[1]), two occurrences of multiDailyId coexist with distinct Event IDs:
+        // stored (startDay 11/15, isProjected = false) and projected (startDay 11/16, isProjected = true).
+        let monEvents = snap.weekDays[1].events.filter { $0.task.id == multiDailyId }
+        #expect(monEvents.count == 2)
+        #expect(Set(monEvents.map(\.id)).count == 2)
+        #expect(monEvents.filter { !$0.isProjected }.count == 1)
+        #expect(monEvents.filter(\.isProjected).count == 1)
+    }
 }
 }

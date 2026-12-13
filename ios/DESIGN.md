@@ -10,6 +10,7 @@
 - Mac 便利貼視窗：`Palette.stickyBackground`（淺色 `#FFF7D1`／深色 `#2B2617`）、分隔線 `Palette.stickySeparator`（淺色 `#EDE0A8`／深色 `#403923`）、次要控制底 `Palette.stickyControl`（淺色 `#F5E9B4`／深色 `#3A331E`）；文字沿用 `text`／`textSecondary`／`textTertiary`，淺深色皆 ≥ 4.5。
 - 標籤膠囊：自己的標籤走 `Palette.tagStyle` 的粉彩色（未指定色時依名稱雜湊）；他人或未收錄於自己標籤表的標籤（例如共享任務上的陌生標籤）走中性樣式 `Palette.neutralTagStyle`（`Palette.chip` 底、`Palette.textSecondary` 字，淺深色對比皆 ≥ 4.5）。
 - 滑動動作圓鈕（淺深色固定同色）：白圖示用 `Palette.swipeForeground`（置頂黃底用深色 `Palette.swipePinText` `#1A1206`）；清單抽屜用 `swipePin`（`#F7B500`）、`swipeEdit`（`#FF8A1E`）、`swipeDelete`（`#F2555A`）；任務列右滑用 `swipeComplete`（`#2BB673`），左滑用 `swipeDate`（`#4772FA`）、`swipeMove`（`#8B6CE8`）、`swipeDelete`（`#F2555A`）。
+- 重複任務未來預覽：日曆長條、時間區塊、週清單與 Widget 的未來發生日使用 `Palette.projectedOccurrenceOpacity`（0.65，與 `CalendarProjection.projectedOccurrenceOpacity` 共用）淡化呈現；清單列不顯示勾選框，標題與日期採次要／註記灰階。
 - 深色值不動。改版只調淺色，深色是使用者已經習慣的樣子。
 
 ## 灰字三階

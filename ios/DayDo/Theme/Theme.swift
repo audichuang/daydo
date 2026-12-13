@@ -79,6 +79,8 @@ enum Palette {
     static let gridColumnLine = dynamic(dark: "#1E2022", light: "#ECEEF0")
     static let blockMuted = dynamic(dark: "#26292B", light: "#ECEDEF")
     static let blockMutedBorder = dynamic(dark: "#33373A", light: "#D5D8DC")
+    /// Dimmed opacity for projected future occurrences of repeating tasks in calendar views.
+    static let projectedOccurrenceOpacity: Double = CalendarProjection.projectedOccurrenceOpacity
     static let overnightTint = dynamic(dark: "#F5A623", light: "#F5A623", darkAlpha: 0.05, lightAlpha: 0.08)
     static let checkboxMuted = dynamic(dark: "#5B6461", light: "#9AA19E")
     static let codeWell = dynamic(dark: "#121314", light: "#FFFFFF")

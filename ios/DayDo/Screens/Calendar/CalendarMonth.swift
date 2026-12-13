@@ -55,6 +55,7 @@ struct WeekRowBar: Equatable {
     var title: String
     var colorHex: String?
     var isCompleted: Bool
+    var isProjected: Bool = false
     /// Regular (iPad/Mac) leading time prefix ("10:00 ") for single-day timed events.
     var leadingTimePrefix: String
     var startColumn: Int
@@ -231,7 +232,8 @@ final class CalendarDerivedCache {
         projects: [Project],
         tasks: [TodoTask],
         maxLanes: Int = 5,
-        inlineOverflow: Bool = false
+        inlineOverflow: Bool = false,
+        projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     ) -> [WeekRowModel] {
         let first = month.firstOfMonth
         let (cVer, map) = resolveColorMap(for: projects)
@@ -254,11 +256,13 @@ final class CalendarDerivedCache {
                 // Show start-time prefix for timed events (single- or multi-day) in the week
                 // they start, never on continuation weeks.
                 let leadingPrefix = !bar.continues ? (startTimeText.map { "\($0) " } ?? "") : ""
+                let projected = CalendarProjection.ProjectedKey(bar.task).map(projectedKeys.contains) ?? false
                 return WeekRowBar(
                     taskId: bar.task.id,
                     title: bar.task.title,
                     colorHex: map[bar.task.projectId],
                     isCompleted: bar.task.isCompleted,
+                    isProjected: projected,
                     leadingTimePrefix: leadingPrefix,
                     startColumn: bar.startColumn,
                     endColumn: bar.endColumn,
@@ -300,7 +304,8 @@ final class CalendarDerivedCache {
         pendingMove: PendingBlockMove?,
         days: [LocalDay],
         tasks: [TodoTask],
-        minDuration: Int = TimeGridDrag.stepMinutes
+        minDuration: Int = TimeGridDrag.stepMinutes,
+        projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     ) -> CalendarProjection.TimeGridData {
         let token = pendingMove?.token
         if let key = timeGridKey, let cached = cachedTimeGrid,
@@ -309,7 +314,13 @@ final class CalendarDerivedCache {
         }
         let base = filteredTasks(tasksVersion: tasksVersion, projectFilter: projectFilter, tasks: tasks)
         let pending = pendingMove?.scheduleOverride
-        let data = CalendarProjection.timeGridData(tasks: base, days: days, pendingMove: pending, minDuration: minDuration)
+        let data = CalendarProjection.timeGridData(
+            tasks: base,
+            days: days,
+            pendingMove: pending,
+            minDuration: minDuration,
+            projectedKeys: projectedKeys
+        )
         timeGridKey = (tasksVersion, projectFilter, token, days, minDuration)
         cachedTimeGrid = data
         return data
@@ -596,7 +607,8 @@ struct WeekRow: View, Equatable {
                     }
                 }
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
-                    let done = bar.isCompleted
+                    let projected = bar.isProjected
+                    let done = projected ? false : bar.isCompleted
                     let barWidth = max(0, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 3)
                     // Phone cells are too narrow for a time; the title alone fits ("[17:00…" did not).
                     let timePrefix = style == .phone ? "" : bar.leadingTimePrefix
@@ -623,9 +635,11 @@ struct WeekRow: View, Equatable {
                         .frame(width: barWidth, height: barHeight, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(bar.colorHex, completed: done)))
                         .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .opacity(projected ? Palette.projectedOccurrenceOpacity : 1)
                     }
                     .buttonStyle(.press(scale: 0.96, opacity: 0.88))
-                    .macTaskContextMenu(task(bar.taskId))
+                    .macTaskContextMenu(projected ? nil : task(bar.taskId))
+                    .accessibilityHint(projected ? "重複任務預覽，點按開啟原任務" : "")
                     .offset(x: colW * CGFloat(bar.startColumn) + 1.5, y: topInset + CGFloat(bar.lane) * laneH)
                 }
                 if fillsHeight {

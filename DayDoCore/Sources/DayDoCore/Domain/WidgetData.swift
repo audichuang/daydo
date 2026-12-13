@@ -439,14 +439,50 @@ public struct WidgetNextData: Equatable, Sendable {
         public var isOngoing: Bool
         public var startTimeText: String
         public var timeRangeText: String
-        public var id: String { task.id }
+        public var isProjected: Bool
+        public var id: String { task.occurrenceID }
+
+        public init(
+            task: TodoTask,
+            projectName: String?,
+            projectColorHex: String?,
+            startDate: Date,
+            endDate: Date,
+            isOngoing: Bool,
+            startTimeText: String,
+            timeRangeText: String,
+            isProjected: Bool = false
+        ) {
+            self.task = task
+            self.projectName = projectName
+            self.projectColorHex = projectColorHex
+            self.startDate = startDate
+            self.endDate = endDate
+            self.isOngoing = isOngoing
+            self.startTimeText = startTimeText
+            self.timeRangeText = timeRangeText
+            self.isProjected = isProjected
+        }
     }
 
     public struct AllDayItem: Hashable, Sendable, Identifiable {
         public var task: TodoTask
         public var projectColorHex: String?
         public var displayTitle: String
-        public var id: String { task.id }
+        public var isProjected: Bool
+        public var id: String { task.occurrenceID }
+
+        public init(
+            task: TodoTask,
+            projectColorHex: String?,
+            displayTitle: String,
+            isProjected: Bool = false
+        ) {
+            self.task = task
+            self.projectColorHex = projectColorHex
+            self.displayTitle = displayTitle
+            self.isProjected = isProjected
+        }
     }
 
     public struct TimelineBlock: Hashable, Sendable, Identifiable {
@@ -458,7 +494,30 @@ public struct WidgetNextData: Equatable, Sendable {
         public var lanes: Int
         public var isPrimary: Bool
         public var timeText: String
-        public var id: String { task.id }
+        public var isProjected: Bool
+        public var id: String { task.occurrenceID }
+
+        public init(
+            task: TodoTask,
+            projectColorHex: String?,
+            startMinute: Int,
+            endMinute: Int,
+            lane: Int,
+            lanes: Int,
+            isPrimary: Bool,
+            timeText: String,
+            isProjected: Bool = false
+        ) {
+            self.task = task
+            self.projectColorHex = projectColorHex
+            self.startMinute = startMinute
+            self.endMinute = endMinute
+            self.lane = lane
+            self.lanes = lanes
+            self.isPrimary = isPrimary
+            self.timeText = timeText
+            self.isProjected = isProjected
+        }
     }
 
     public var now: Date
@@ -540,11 +599,15 @@ public struct WidgetNextData: Equatable, Sendable {
         tasks: [TodoTask],
         projectsById: [String: Project],
         now: Date,
-        timeZone: TimeZone
+        timeZone: TimeZone,
+        projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     ) -> WidgetNextData {
         let today = LocalDay(date: now, in: timeZone)
         let horizon = today.adding(days: 7)
         let active = tasks.filter { !$0.isCompleted && $0.schedule != nil }
+        func isProjected(_ task: TodoTask) -> Bool {
+            CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
+        }
 
         var timedItems: [TimedItem] = []
         for task in active {
@@ -567,7 +630,8 @@ public struct WidgetNextData: Equatable, Sendable {
                 endDate: endDate,
                 isOngoing: startDate <= now && now < endDate,
                 startTimeText: DateText.hm(sm),
-                timeRangeText: DateText.range(sched)
+                timeRangeText: DateText.range(sched),
+                isProjected: isProjected(task)
             ))
         }
         timedItems.sort { a, b in
@@ -590,7 +654,8 @@ public struct WidgetNextData: Equatable, Sendable {
             return AllDayItem(
                 task: task,
                 projectColorHex: projectsById[task.projectId]?.color,
-                displayTitle: title
+                displayTitle: title,
+                isProjected: isProjected(task)
             )
         }.sorted { a, b in
             if a.task.priority != b.task.priority { return a.task.priority > b.task.priority }
@@ -630,8 +695,9 @@ public struct WidgetNextData: Equatable, Sendable {
                 endMinute: min(b.end, winEndMin),
                 lane: b.lane,
                 lanes: b.lanes,
-                isPrimary: b.task.id == currentOrNext?.task.id,
-                timeText: DateText.hm(origStart)
+                isPrimary: b.task.occurrenceID == currentOrNext?.id,
+                timeText: DateText.hm(origStart),
+                isProjected: isProjected(b.task)
             )
         }
 
@@ -695,16 +761,17 @@ public struct WidgetNextData: Equatable, Sendable {
         timeZone: TimeZone
     ) async throws -> [(date: Date, data: WidgetNextData)] {
         let today = LocalDay(date: now, in: timeZone)
+        let range = today.adding(days: -1)...today.adding(days: 8)
         let projects = try await api.listProjects(includeArchived: false)
         let projectsById = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
-        let tasks = try await api.listTasks(TaskQuery(
-            from: today.adding(days: -1),
-            to: today.adding(days: 8),
+        let loaded = try await CalendarProjection.loadTasks(
+            from: api,
+            in: range,
             includeCompleted: false
-        ))
-        let dates = timelineDates(tasks: tasks, from: now, timeZone: timeZone)
+        )
+        let dates = timelineDates(tasks: loaded.tasks, from: now, timeZone: timeZone)
         return dates.map { d in
-            (d, build(tasks: tasks, projectsById: projectsById, now: d, timeZone: timeZone))
+            (d, build(tasks: loaded.tasks, projectsById: projectsById, now: d, timeZone: timeZone, projectedKeys: loaded.projectedKeys))
         }
     }
 }
@@ -717,12 +784,14 @@ public struct WidgetCalendarData: Sendable {
             public var projectColorHex: String?
             /// Start time formatted as `HH:mm` on this day, or `nil` for all-day tasks.
             public var timeText: String?
-            public var id: String { task.id }
+            public var isProjected: Bool
+            public var id: String { task.occurrenceID }
 
-            public init(task: TodoTask, projectColorHex: String?, timeText: String?) {
+            public init(task: TodoTask, projectColorHex: String?, timeText: String?, isProjected: Bool = false) {
                 self.task = task
                 self.projectColorHex = projectColorHex
                 self.timeText = timeText
+                self.isProjected = isProjected
             }
         }
 
@@ -744,7 +813,12 @@ public struct WidgetCalendarData: Sendable {
     public var monthLayout: MonthLayout
     public var weekDays: [DayAgenda]
     public var projectColorsById: [String: String]
+    public var projectedKeys: Set<CalendarProjection.ProjectedKey>
     private let orderedTasks: [TodoTask]
+
+    public func isProjected(_ task: TodoTask) -> Bool {
+        CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
+    }
 
     /// Formatted current-week span for widget headers (e.g. "11/23 – 29" or "11/29 – 12/5").
     public var weekRangeText: String {
@@ -801,17 +875,20 @@ public struct WidgetCalendarData: Sendable {
     private static func buildDayAgenda(
         for day: LocalDay,
         tasks: [TodoTask],
-        projectColorsById: [String: String]
+        projectColorsById: [String: String],
+        projectedKeys: Set<CalendarProjection.ProjectedKey>
     ) -> DayAgenda {
         let dayTasks = TaskGrouping.calendarDayTasks(tasks, on: day)
         let events = dayTasks.map { task in
             let timeText = task.schedule
                 .flatMap { DayLayout.clippedRange(for: $0, on: day) }
                 .map { DateText.hm($0.start) }
+            let projected = CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
             return DayAgenda.Event(
                 task: task,
                 projectColorHex: projectColorsById[task.projectId],
-                timeText: timeText
+                timeText: timeText,
+                isProjected: projected
             )
         }
         return DayAgenda(day: day, events: events)
@@ -821,11 +898,18 @@ public struct WidgetCalendarData: Sendable {
         tasks: [TodoTask],
         projectsById: [String: Project],
         today: LocalDay,
-        includeCompleted: Bool = true
+        includeCompleted: Bool = true,
+        projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     ) -> WidgetCalendarData {
         let filtered = includeCompleted ? tasks : tasks.filter { !$0.isCompleted }
-        // Put active tasks ahead of completed ones so active items win lanes on ties.
-        let orderedTasks = filtered.filter { !$0.isCompleted } + filtered.filter(\.isCompleted)
+        func isProjected(_ task: TodoTask) -> Bool {
+            CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
+        }
+        // Put active real tasks ahead of projected occurrences and completed ones so real items win tie lanes.
+        let activeReal = filtered.filter { !$0.isCompleted && !isProjected($0) }
+        let activeProjected = filtered.filter { !$0.isCompleted && isProjected($0) }
+        let completed = filtered.filter(\.isCompleted)
+        let orderedTasks = activeReal + activeProjected + completed
         let month = today.firstOfMonth
         let miniDays = MonthLayout.gridDays(for: month)
         var daysWithEvents: Set<LocalDay> = []
@@ -849,7 +933,12 @@ public struct WidgetCalendarData: Sendable {
         }
 
         let weekDays = (0..<7).map { offset in
-            buildDayAgenda(for: twoWeekStart.adding(days: offset), tasks: orderedTasks, projectColorsById: colors)
+            buildDayAgenda(
+                for: twoWeekStart.adding(days: offset),
+                tasks: orderedTasks,
+                projectColorsById: colors,
+                projectedKeys: projectedKeys
+            )
         }
 
         return WidgetCalendarData(
@@ -861,6 +950,7 @@ public struct WidgetCalendarData: Sendable {
             monthLayout: monthLayout,
             weekDays: weekDays,
             projectColorsById: colors,
+            projectedKeys: projectedKeys,
             orderedTasks: orderedTasks
         )
     }
@@ -881,14 +971,26 @@ public struct WidgetCalendarData: Sendable {
 
         let projects = try await api.listProjects(includeArchived: false)
         let projectsById = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
-        let tasks = try await api.listTasks(TaskQuery(
-            from: range.lowerBound,
-            to: range.upperBound,
+        let loaded = try await CalendarProjection.loadTasks(
+            from: api,
+            in: range,
             includeCompleted: includeCompleted
-        ))
+        )
 
-        let todayData = build(tasks: tasks, projectsById: projectsById, today: today, includeCompleted: includeCompleted)
-        let tomorrowData = build(tasks: tasks, projectsById: projectsById, today: tomorrow, includeCompleted: includeCompleted)
+        let todayData = build(
+            tasks: loaded.tasks,
+            projectsById: projectsById,
+            today: today,
+            includeCompleted: includeCompleted,
+            projectedKeys: loaded.projectedKeys
+        )
+        let tomorrowData = build(
+            tasks: loaded.tasks,
+            projectsById: projectsById,
+            today: tomorrow,
+            includeCompleted: includeCompleted,
+            projectedKeys: loaded.projectedKeys
+        )
         return [(now, todayData), (nextMidnight, tomorrowData)]
     }
 }

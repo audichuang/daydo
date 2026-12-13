@@ -3086,4 +3086,120 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(detailDate.waitForExistence(timeout: 4), app.debugDescription)
         shot("\(prefix)-composer-nl-created")
     }
+
+    @MainActor
+    func testCalendarShowsFutureRepeatOccurrences() throws {
+        dismissNotificationPrompt()
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let prefix = isPad ? "u9-ipad" : "u9-iphone"
+
+        // 1. Create a daily repeating task starting today.
+        app.buttons["新增任務"].firstMatch.tap()
+        let composerTitle = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(composerTitle.waitForExistence(timeout: 3), app.debugDescription)
+        composerTitle.typeText("每日晨讀")
+
+        let composerDate = app.buttons["composerDate"]
+        XCTAssertTrue(composerDate.waitForExistence(timeout: 3), app.debugDescription)
+        composerDate.tap()
+
+        let repeatMenu = app.buttons.matching(NSPredicate(format: "label CONTAINS '重複'")).firstMatch
+        XCTAssertTrue(repeatMenu.waitForExistence(timeout: 3), app.debugDescription)
+        repeatMenu.tap()
+        let dailyOption = app.buttons["每天"]
+        XCTAssertTrue(dailyOption.waitForExistence(timeout: 3), app.debugDescription)
+        dailyOption.tap()
+
+        app.buttons["確定"].tap()
+        XCTAssertTrue(app.buttons["確定"].waitForNonExistence(timeout: 3), app.debugDescription)
+
+        let sendBtn = app.buttons["新增"]
+        XCTAssertTrue(sendBtn.waitForExistence(timeout: 3), app.debugDescription)
+        sendBtn.tap()
+        app.buttons["composerMore"].tap()
+        app.buttons["關閉"].tap()
+        XCTAssertTrue(composerTitle.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // 2. Open Calendar (清單 mode by default on iPhone & iPad).
+        let calTab = isPad ? app.buttons["rail.calendar"] : app.buttons["日曆"]
+        XCTAssertTrue(calTab.waitForExistence(timeout: 3), app.debugDescription)
+        calTab.tap()
+        XCTAssertTrue(app.buttons["calendarTitle"].waitForExistence(timeout: 4), app.debugDescription)
+
+        // Today's stored occurrence has a completion checkbox.
+        let todayCheckbox = app.buttons["完成：每日晨讀"]
+        XCTAssertTrue(todayCheckbox.waitForExistence(timeout: 4), app.debugDescription)
+
+        // 3. Select tomorrow in the date grid -> projected occurrence shows WITHOUT a checkbox.
+        let tomorrowDate = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let tomorrowComps = Calendar.current.dateComponents([.month, .day], from: tomorrowDate)
+        let tomorrowPrefix = "\(tomorrowComps.month!) 月 \(tomorrowComps.day!) 日"
+        let tomorrowCell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", tomorrowPrefix)).firstMatch
+        if !tomorrowCell.waitForExistence(timeout: 2) {
+            app.swipeLeft()
+        }
+        XCTAssertTrue(tomorrowCell.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(tomorrowCell.label.contains("有項目"), "Projected repeat day should show event dot: \(tomorrowCell.label)")
+        tomorrowCell.tap()
+
+        let projectedAgendaRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '每日晨讀'")).firstMatch
+        XCTAssertTrue(projectedAgendaRow.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertFalse(app.buttons["完成：每日晨讀"].exists, "Projected future occurrence must not show a completion checkbox")
+        shot("\(prefix)-calendar-list-projected")
+
+        // Tapping the projected occurrence opens the original task (scheduled on 今天).
+        projectedAgendaRow.tap()
+        let detailTitle = app.descendants(matching: .any)["taskTitleField"]
+        XCTAssertTrue(detailTitle.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertEqual(detailTitle.value as? String, "每日晨讀")
+        let origDateBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '設定日期與時間：今天'")).firstMatch
+        XCTAssertTrue(origDateBtn.waitForExistence(timeout: 3), app.debugDescription)
+        shot("\(prefix)-calendar-projected-opens-original")
+
+        // Dismiss detail.
+        if isPad {
+            app.buttons["taskDetailClose"].tap()
+        } else {
+            app.swipeDown()
+            if detailTitle.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            }
+        }
+        XCTAssertTrue(detailTitle.waitForNonExistence(timeout: 4), app.debugDescription)
+
+        // 4. Month view shows multiple occurrences (stored + projected) and tapping a projected bar opens the original task.
+        app.buttons["calendarMode"].tap()
+        let monthBtn = app.buttons["月"].firstMatch
+        XCTAssertTrue(monthBtn.waitForExistence(timeout: 3), app.debugDescription)
+        monthBtn.tap()
+
+        let monthBars = app.buttons.matching(NSPredicate(format: "label CONTAINS '每日晨讀'"))
+        XCTAssertTrue(monthBars.firstMatch.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(monthBars.count, 2, "Month grid should render stored + future projected bars for daily repeat")
+        shot("\(prefix)-calendar-month-projected")
+
+        let secondBar = monthBars.element(boundBy: 1)
+        secondBar.tap()
+        XCTAssertTrue(detailTitle.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertEqual(detailTitle.value as? String, "每日晨讀")
+        if isPad {
+            app.buttons["taskDetailClose"].tap()
+        } else {
+            app.swipeDown()
+            if detailTitle.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            }
+        }
+        XCTAssertTrue(detailTitle.waitForNonExistence(timeout: 4), app.debugDescription)
+
+        // 5. 3-day view shows projected occurrences across consecutive days.
+        app.buttons["calendarMode"].tap()
+        let threeDayBtn = app.buttons["3日"].firstMatch
+        XCTAssertTrue(threeDayBtn.waitForExistence(timeout: 3), app.debugDescription)
+        threeDayBtn.tap()
+        let threeDayChips = app.buttons.matching(NSPredicate(format: "label CONTAINS '每日晨讀'"))
+        XCTAssertTrue(threeDayChips.firstMatch.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(threeDayChips.count, 2, "3-day grid should render stored + future projected chips")
+        shot("\(prefix)-calendar-3day-projected")
+    }
 }

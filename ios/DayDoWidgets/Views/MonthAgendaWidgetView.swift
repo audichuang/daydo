@@ -264,7 +264,7 @@ struct MonthAgendaWidgetView: View {
     }
 
     private func agendaRow(_ event: WidgetCalendarData.DayAgenda.Event, metrics: Metrics) -> some View {
-        let done = event.task.isCompleted
+        let done = event.isProjected ? false : event.task.isCompleted
         let hex = event.projectColorHex
 
         return Link(destination: WidgetDeepLink.task(event.task.id).url) {
@@ -289,6 +289,7 @@ struct MonthAgendaWidgetView: View {
 
                 Spacer(minLength: 0)
             }
+            .opacity(event.isProjected ? CalendarProjection.projectedOccurrenceOpacity : 1)
             .contentShape(Rectangle())
         }
     }

@@ -819,4 +819,75 @@ final class WidgetSnapshotTests: XCTestCase {
         // `.system` leaves the surrounding dark environment untouched.
         XCTAssertEqual(try cornerPixelHex(appearance: .system), "#1A1B1D")
     }
+
+    func testProjectedRepeatOccurrencesRenderAcrossCalendarAndNextWidgets() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-repeat-shots-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let today = LocalDay(year: 2026, month: 11, day: 15) // Sunday
+        let now = today.date(minute: 12 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            let projects = try await store.api.listProjects(includeArchived: false)
+            let work = try XCTUnwrap(projects.first { $0.name == "工作" })
+            // Stored today at 09:00-09:30 (already ended at 12:00), daily -> projects Mon..Sun in Next & Calendar widgets.
+            _ = try await store.api.createTask(CreateTaskInput(
+                projectId: work.id,
+                title: "每日站會",
+                schedule: .timed(today, start: 9 * 60, end: 9 * 60 + 30, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=DAILY"
+            ))
+            // Stored earlier in the month, weekly on Sunday -> projects today (11/15), 11/22, 11/29.
+            _ = try await store.api.createTask(CreateTaskInput(
+                projectId: work.id,
+                title: "週日回顧",
+                schedule: .timed(LocalDay(year: 2026, month: 11, day: 1), start: 15 * 60, end: 16 * 60, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=WEEKLY"
+            ))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let nextTimeline = try await WidgetNextData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        let calTimeline = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        let nextData = try XCTUnwrap(nextTimeline.first?.data)
+        let calData = try XCTUnwrap(calTimeline.first?.data)
+
+        XCTAssertEqual(nextData.currentOrNext?.task.title, "週日回顧")
+        XCTAssertEqual(nextData.currentOrNext?.isProjected, true)
+        XCTAssertTrue(nextData.after.contains { $0.task.title == "每日站會" && $0.isProjected })
+        XCTAssertTrue(calData.todayEvents.contains { $0.task.title == "週日回顧" && $0.isProjected })
+        XCTAssertTrue(calData.todayEvents.contains { $0.task.title == "每日站會" && !$0.isProjected })
+        XCTAssertTrue(calData.monthLayout.weeks.flatMap(\.bars).contains { calData.isProjected($0.task) })
+
+        let accent = WidgetAccent(hex: "#FF8A1E")
+        let views: [(String, CGSize, AnyView)] = [
+            ("repeat-next-medium", CGSize(width: 346, height: 162), AnyView(NextWidgetView(data: nextData, family: .systemMedium, accent: accent))),
+            ("repeat-calendar-large", CGSize(width: 346, height: 364), AnyView(CalendarWidgetView(data: calData, family: .systemLarge, accent: accent))),
+            ("repeat-week-large", CGSize(width: 346, height: 364), AnyView(WeekWidgetView(data: calData, family: .systemLarge, accent: accent))),
+            ("repeat-month-agenda", CGSize(width: 346, height: 162), AnyView(MonthAgendaWidgetView(data: calData, accent: accent))),
+        ]
+        let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let outDir {
+            try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        }
+        for (name, size, content) in views {
+            for (schemeName, scheme) in [("dark", ColorScheme.dark), ("light", ColorScheme.light)] {
+                let framed = content
+                    .frame(width: size.width, height: size.height)
+                    .background(WidgetPalette.background)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: framed)
+                renderer.scale = 2.0
+                let image = try XCTUnwrap(renderer.uiImage, "Failed to render \(name)-\(schemeName)")
+                XCTAssertGreaterThan(image.size.width, 0)
+                if let outDir, let png = image.pngData() {
+                    try png.write(to: outDir.appendingPathComponent("\(name)-\(schemeName).png"))
+                }
+            }
+        }
+    }
 }
