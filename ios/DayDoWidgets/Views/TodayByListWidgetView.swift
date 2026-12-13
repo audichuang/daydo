@@ -35,19 +35,26 @@ struct TodayByListWidgetMetrics: Equatable {
 
     var maxCells: Int { columns * gridRows }
 
-    /// Computes how many tasks to show and whether "+N" goes in the footer or header.
-    func cellLayout(itemCount: Int) -> (visibleCount: Int, overflowCount: Int, overflowInFooter: Bool) {
-        if itemCount <= maxTaskRowsPerCell {
-            return (itemCount, 0, false)
+    /// Computes how many active and completed tasks to show and whether "+N" goes in the footer or header.
+    /// Completed rows only fill remaining slots after active rows, are cut first on overflow, and never
+    /// count toward the "+N" badge.
+    func cellLayout(
+        activeCount: Int,
+        completedCount: Int
+    ) -> (visibleActive: Int, visibleCompleted: Int, overflowCount: Int, overflowInFooter: Bool) {
+        if activeCount <= maxTaskRowsPerCell {
+            let remainingSlots = max(0, maxTaskRowsPerCell - activeCount)
+            let visibleCompleted = min(completedCount, remainingSlots)
+            return (activeCount, visibleCompleted, 0, false)
         }
         // Place "+N" in the footer whenever doing so still shows at least 2 task rows
         // (and does not drop below half the non-overflowing capacity).
         if maxTaskRowsWithFooterOverflow >= 2 {
             let visible = maxTaskRowsWithFooterOverflow
-            return (visible, itemCount - visible, true)
+            return (visible, 0, activeCount - visible, true)
         }
         let visible = maxTaskRowsPerCell
-        return (visible, itemCount - visible, false)
+        return (visible, 0, activeCount - visible, false)
     }
 
     static func resolve(
@@ -206,7 +213,7 @@ struct TodayByListWidgetView: View {
                     let metrics = TodayByListWidgetMetrics.resolve(
                         containerSize: proxy.size,
                         family: family,
-                        groupCount: data.groups.count
+                        groupCount: data.layoutGroupCount
                     )
                     content(data, metrics: metrics)
                 }
@@ -225,7 +232,7 @@ struct TodayByListWidgetView: View {
 
     private func content(_ data: WidgetTodayByListData, metrics m: TodayByListWidgetMetrics) -> some View {
         let visibleGroups = Array(data.groups.prefix(m.maxCells))
-        let hiddenGroupCount = max(0, data.groups.count - visibleGroups.count)
+        let hiddenGroupCount = data.groups.dropFirst(visibleGroups.count).filter { !$0.items.isEmpty }.count
 
         return VStack(alignment: .leading, spacing: m.headerGap) {
             HStack(alignment: .center, spacing: 6) {
@@ -233,6 +240,7 @@ struct TodayByListWidgetView: View {
                     Text("今天")
                         .font(.system(size: m.headerTitleSize, weight: .bold))
                         .foregroundStyle(accent.text)
+                        .widgetAccentable()
                     Text("\(data.today.month) 月 \(data.today.day) 日 週\(LocalDay.weekdaySymbols[data.today.weekday])・\(data.totalCount) 項")
                         .font(.system(size: m.headerMetaSize))
                         .monospacedDigit()
@@ -283,38 +291,44 @@ struct TodayByListWidgetView: View {
     }
 
     private func listCell(_ group: WidgetTodayByListData.ListGroup, metrics m: TodayByListWidgetMetrics) -> some View {
-        let layout = m.cellLayout(itemCount: group.items.count)
-        let visibleItems = Array(group.items.prefix(layout.visibleCount))
+        let layout = m.cellLayout(activeCount: group.items.count, completedCount: group.completedItems.count)
+        let visibleItems = Array(group.items.prefix(layout.visibleActive))
+            + Array(group.completedItems.prefix(layout.visibleCompleted))
 
         return VStack(alignment: .leading, spacing: m.listHeaderGap) {
-            HStack(spacing: 4) {
-                Text(group.projectName)
-                    .font(.system(size: m.listTitleSize, weight: .bold))
-                    .foregroundStyle(WidgetPalette.listHeaderText(group.projectColorHex))
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                if layout.overflowCount > 0 && !layout.overflowInFooter {
-                    Text("+\(layout.overflowCount)")
-                        .font(.system(size: m.overflowFontSize, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.textTertiary)
-                        .fixedSize()
+            Link(destination: WidgetDeepLink.project(group.projectId).url) {
+                HStack(spacing: 4) {
+                    Text(group.projectName)
+                        .font(.system(size: m.listTitleSize, weight: .bold))
+                        .foregroundStyle(WidgetPalette.listHeaderText(group.projectColorHex))
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    if layout.overflowCount > 0 && !layout.overflowInFooter {
+                        Text("+\(layout.overflowCount)")
+                            .font(.system(size: m.overflowFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(WidgetPalette.textTertiary)
+                            .fixedSize()
+                    }
                 }
+                .frame(height: m.listHeaderHeight)
+                .contentShape(Rectangle())
             }
-            .frame(height: m.listHeaderHeight)
 
             VStack(alignment: .leading, spacing: m.rowGap) {
                 ForEach(visibleItems) { item in
                     taskRow(item, metrics: m)
                 }
                 if layout.overflowCount > 0 && layout.overflowInFooter {
-                    Text("+\(layout.overflowCount)")
-                        .font(.system(size: m.overflowFontSize, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: m.overflowRowHeight, alignment: .center)
-                        .padding(.leading, m.checkboxHitWidth + 2)
+                    Link(destination: WidgetDeepLink.project(group.projectId).url) {
+                        Text("+\(layout.overflowCount)")
+                            .font(.system(size: m.overflowFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(WidgetPalette.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: m.overflowRowHeight, alignment: .center)
+                            .padding(.leading, m.checkboxHitWidth + 2)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -328,10 +342,12 @@ struct TodayByListWidgetView: View {
     }
 
     private func taskRow(_ item: WidgetTodayData.Item, metrics m: TodayByListWidgetMetrics) -> some View {
-        HStack(spacing: 2) {
+        let isDone = item.task.isCompleted
+        return HStack(spacing: 2) {
             WidgetTaskCheckboxButton(
                 task: item.task,
                 isViewer: item.isViewer,
+                accent: accent,
                 size: m.checkboxSize,
                 cornerRadius: 4,
                 lineWidth: 1.6,
@@ -342,14 +358,15 @@ struct TodayByListWidgetView: View {
                 HStack(spacing: 4) {
                     Text(item.task.title)
                         .font(.system(size: m.titleFontSize))
-                        .foregroundStyle(WidgetPalette.text)
+                        .foregroundStyle(isDone ? WidgetPalette.textTertiary : WidgetPalette.text)
+                        .strikethrough(isDone, color: WidgetPalette.textTertiary)
                         .lineLimit(1)
                     Spacer(minLength: 2)
                     if !item.timeLabel.isEmpty {
                         Text(item.timeLabel)
                             .font(.system(size: m.timeFontSize, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(item.isOverdue ? WidgetPalette.overdue : accent.text)
+                            .foregroundStyle(isDone ? WidgetPalette.textTertiary : (item.isOverdue ? WidgetPalette.overdue : accent.text))
                             .fixedSize()
                     }
                 }

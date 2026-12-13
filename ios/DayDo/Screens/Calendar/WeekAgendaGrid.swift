@@ -13,6 +13,7 @@ struct WeekAgendaGrid: View {
     var month: LocalDay
     var selected: LocalDay
     var tasks: [TodoTask]
+    var projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     var today: LocalDay
     var isRegular: Bool = false
     var showOwnerAvatars: Bool = false
@@ -250,7 +251,7 @@ struct WeekAgendaGrid: View {
 
                 if !visibleTasks.isEmpty || (hasOverflow && !inlineOverflowInHeader) {
                     VStack(alignment: .leading, spacing: itemSpacing) {
-                        ForEach(visibleTasks) { task in
+                        ForEach(visibleTasks, id: \.occurrenceID) { task in
                             taskRow(task, on: d, cellWidth: width - hPad * 2, rowHeight: itemH)
                         }
                         if hasOverflow && !inlineOverflowInHeader {
@@ -291,7 +292,8 @@ struct WeekAgendaGrid: View {
 
     private func taskRow(_ task: TodoTask, on day: LocalDay, cellWidth: CGFloat, rowHeight: CGFloat) -> some View {
         let colorHex = model.project(task.projectId)?.color
-        let isDone = model.displaysCompleted(task)
+        let projected = CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
+        let isDone = projected ? false : model.displaysCompleted(task)
         let owner = partnerOwner(for: task, show: showOwnerAvatars, members: model.members)
         let startMinute = task.schedule.flatMap { DayLayout.clippedRange(for: $0, on: day)?.start }
         let titleFontSize: CGFloat = (isRegular ? 13 : Self.compactItemTitleSize) * textScale
@@ -330,12 +332,14 @@ struct WeekAgendaGrid: View {
             .frame(height: rowHeight)
             .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: isDone)))
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .opacity(projected ? Palette.projectedOccurrenceOpacity : 1)
         }
         .buttonStyle(.press(scale: 0.97, opacity: 0.88))
-        .macTaskContextMenu(task)
+        .macTaskContextMenu(projected ? nil : task)
         .hoverEffect(.highlight)
         .accessibilityLabel(taskAccessibilityLabel(task, startMinute: startMinute, isDone: isDone))
         .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
+        .accessibilityHint(projected ? "重複任務預覽，點按開啟原任務" : "")
     }
 
     private func taskAccessibilityLabel(_ task: TodoTask, startMinute: Int?, isDone: Bool) -> String {

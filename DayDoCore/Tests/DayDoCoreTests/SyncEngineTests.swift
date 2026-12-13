@@ -2149,6 +2149,8 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
             title: "收件匣待辦",
             assigneeId: localMe.id
         ))
+        // Completed offline before sign-in: completedBy holds the local member id.
+        _ = try await api.completeTask(id: localTask.id)
         // Unacked edit to the inbox after creation.
         var inboxEdit = UpdateProjectInput(projectId: localInbox.id)
         inboxEdit.name = "我的收件匣"
@@ -2216,6 +2218,7 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         #expect(pmRow?.role == "owner")
         #expect(taskRow?.projectId == serverInboxId)
         #expect(taskRow?.assigneeId == serverMeId)
+        #expect(taskRow?.completedBy == serverMeId)
         #expect(commentRow?.authorId == serverMeId)
         #expect(inviteRow?.projectId == serverInboxId)
 
@@ -2255,6 +2258,8 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         let taskRowDict = taskOp["row"]?.objectValue
         #expect(taskRowDict?["projectId"]?.stringValue == serverInboxId)
         #expect(taskRowDict?["assigneeId"]?.stringValue == serverMeId)
+        let pushedCompletedBy = ops.filter { $0["entity"]?.stringValue == "task" }.compactMap { $0["row"]?.objectValue?["completedBy"]?.stringValue }
+        #expect(!pushedCompletedBy.isEmpty && pushedCompletedBy.allSatisfy { $0 == serverMeId })
 
         let commentOp = try #require(ops.first { $0["entity"]?.stringValue == "comment" })
         #expect(commentOp["row"]?.objectValue?["authorId"]?.stringValue == serverMeId)
@@ -5728,6 +5733,423 @@ private func rowDict<R: Encodable>(_ record: R) throws -> [String: Any] {
         let sentCursors = await pullBodies.bodies.first?["cursors"]?.objectValue ?? [:]
         #expect(sentCursors.isEmpty)
         #expect(try await api.getTask(id: taskId).countdown == true)
+    }
+
+    @Test func v10MigrationCreatesPartialIndexesAndBackfillsRejectedAttachments() async throws {
+        var config = Configuration()
+        config.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(configuration: config)
+        try AppDatabase.migrator.migrate(queue, upTo: "v9")
+
+        let nowMs = noon.epochMillis
+        let meId = ID.make()
+        let projectId = ID.make()
+        let taskId = ID.make()
+        let attRejectedCreate = ID.make()
+        let attRejectedUpdate = ID.make()
+        let attAppliedCreate = ID.make()
+        let attUnackedCreate = ID.make()
+
+        try await queue.write { db in
+            try db.execute(
+                sql: "INSERT INTO member (id, name, initial, color, isMe, createdAt, updatedAt) VALUES (?, '我', '我', '#6FA8FF', 1, ?, ?)",
+                arguments: [meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO project (id, name, viewMode, kind, isInbox, ownerId, sortKey, showInSmart, notifyMode, createdAt, updatedAt) VALUES (?, '收件匣', 'list', 'TASK', 1, ?, 'a0', 'all', 'all', ?, ?)",
+                arguments: [projectId, meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO task (id, projectId, title, content, priority, status, reminders, tags, sortKey, createdAt, updatedAt) VALUES (?, ?, '附件任務', '', 0, 0, '[]', '[]', 'a0', ?, ?)",
+                arguments: [taskId, projectId, nowMs, nowMs]
+            )
+
+            for (attId, name) in [
+                (attRejectedCreate, "rejected-create.bin"),
+                (attRejectedUpdate, "rejected-update.bin"),
+                (attAppliedCreate, "applied-create.bin"),
+                (attUnackedCreate, "unacked-create.bin"),
+            ] {
+                try db.execute(
+                    sql: """
+                    INSERT INTO attachment (id, taskId, fileName, size, mimeType, localPath, createdAt, updatedAt, fileUploadedAt, fileUploadFailed)
+                    VALUES (?, ?, ?, 10, 'application/octet-stream', ?, ?, ?, NULL, 0)
+                    """,
+                    arguments: [attId, taskId, name, "\(attId)/\(name)", nowMs, nowMs]
+                )
+            }
+
+            let createFields = #"["createdAt","fileName","id","mimeType","size","taskId","updatedAt"]"#
+            let updateFields = #"["updatedAt"]"#
+            let changes: [(String, String, EpochMillis?, String?, Int)] = [
+                (attRejectedCreate, createFields, nowMs, "rejected", 1),
+                (attRejectedUpdate, createFields, nowMs, "applied", 2),
+                (attRejectedUpdate, updateFields, nowMs + 1, "rejected", 3),
+                (attAppliedCreate, createFields, nowMs, "applied", 4),
+                (attUnackedCreate, createFields, nil, nil, 5),
+            ]
+            for (entityId, fields, ackedAt, result, idx) in changes {
+                try db.execute(
+                    sql: """
+                    INSERT INTO change (entity, entityId, op, fields, row, at, opId, hlc, ackedAt, result)
+                    VALUES ('attachment', ?, 'upsert', ?, '{}', ?, ?, ?, ?, ?)
+                    """,
+                    arguments: [
+                        entityId,
+                        fields,
+                        nowMs,
+                        ID.make(),
+                        HLC(ms: nowMs, counter: idx, deviceId: "dev-v9").description,
+                        ackedAt,
+                        result,
+                    ]
+                )
+            }
+        }
+
+        let appDB = try AppDatabase(queue)
+
+        let states = try await appDB.writer.read { db in
+            let records = try AttachmentRecord.fetchAll(db)
+            let byId = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.fileUploadFailed) })
+            let pendingIds = try String.fetchAll(db, sql: """
+                SELECT id FROM attachment
+                WHERE \(AttachmentRecord.pendingUploadWhereClause)
+                ORDER BY id
+                """)
+            let entityPlan = try Row.fetchAll(
+                db,
+                sql: "EXPLAIN QUERY PLAN SELECT * FROM change WHERE entity = 'task' AND entityId = ? AND ackedAt IS NULL ORDER BY seq",
+                arguments: [taskId]
+            ).compactMap { $0["detail"] as String? }
+            let seqPlan = try Row.fetchAll(
+                db,
+                sql: "EXPLAIN QUERY PLAN SELECT * FROM change WHERE ackedAt IS NULL ORDER BY seq LIMIT 50"
+            ).compactMap { $0["detail"] as String? }
+            return (byId, Set(pendingIds), entityPlan, seqPlan)
+        }
+
+        #expect(states.0[attRejectedCreate] == true)
+        #expect(states.0[attRejectedUpdate] == false)
+        #expect(states.0[attAppliedCreate] == false)
+        #expect(states.0[attUnackedCreate] == false)
+        #expect(states.1 == [attRejectedUpdate, attAppliedCreate])
+        #expect(states.2.contains { $0.contains("change_unacked_entity") })
+        #expect(states.3.contains { $0.contains("change_unacked_seq") })
+    }
+
+    @Test func pushAckPrunesAckedChangesOlderThanSevenDaysAndKeepsRecentAndUnacked() async throws {
+        let t0 = noon.epochMillis
+        let clock = MutableClock(startMs: t0)
+        let db = try AppDatabase.inMemory()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-prune-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let api = LocalDayDoAPI(database: db, clock: clock.clock, attachmentsDirectory: dir)
+        try await api.bootstrap()
+
+        let taskA = try await api.createTask(CreateTaskInput(title: "舊任務"))
+        let rejectedAtt = try await api.uploadAttachment(
+            taskId: taskA.id,
+            fileName: "denied.bin",
+            data: Data("denied".utf8),
+            mimeType: "application/octet-stream",
+            originalPath: nil
+        )
+
+        // Unacked projectInvite older than 7 days (skipped by performPush, stays ackedAt IS NULL).
+        let inviteOpId = ID.make()
+        try await db.writer.write { db in
+            try db.execute(
+                sql: """
+                INSERT INTO change (entity, entityId, op, fields, row, at, opId, hlc, ackedAt, result)
+                VALUES ('projectInvite', ?, 'upsert', '["id"]', '{}', ?, ?, ?, NULL, NULL)
+                """,
+                arguments: [ID.make(), t0, inviteOpId, HLC(ms: t0, counter: 99, deviceId: "dev").description]
+            )
+        }
+
+        let transport = FakeSyncTransport { req, _ in
+            if req.path == "/sync/push" {
+                let ops = try decodePushOps(req.body)
+                let serverHLC = HLC(ms: clock.clock.now().epochMillis + 100, counter: 0, deviceId: "srv").description
+                let results: [[String: Any]] = ops.map { op in
+                    let opId = op["opId"]?.stringValue ?? ""
+                    let status = (op["entity"]?.stringValue == "attachment") ? "rejected" : "applied"
+                    return ["opId": opId, "status": status]
+                }
+                return try jsonResponse(200, ["results": results, "serverTime": serverHLC])
+            }
+            if req.method == "PUT" {
+                return SyncHTTPResponse(status: 204, body: Data())
+            }
+            return try jsonResponse(200, ["scopes": [], "memberships": [], "members": []])
+        }
+        let tokens = InMemorySyncTokenStore(accessToken: "acc", refreshToken: "ref")
+        let engine = SyncEngine(
+            database: db,
+            transport: transport,
+            tokenStore: tokens,
+            clock: clock.clock,
+            attachmentsDirectory: dir
+        )
+
+        _ = try await engine.syncNow()
+
+        let initialAckedCount = try await db.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM change WHERE ackedAt IS NOT NULL") ?? 0
+        }
+        #expect(initialAckedCount > 0)
+
+        // Advance clock past 7 days and insert exact-boundary acked rows.
+        let t1 = clock.advance(by: SyncEngine.ackedChangeRetentionMs + 1_000)
+        let justExpiredOpId = ID.make()
+        let exactBoundaryOpId = ID.make()
+        try await db.writer.write { db in
+            try db.execute(
+                sql: """
+                INSERT INTO change (entity, entityId, op, fields, row, at, opId, hlc, ackedAt, result)
+                VALUES
+                    ('task', ?, 'upsert', '["title"]', '{}', ?, ?, ?, ?, 'applied'),
+                    ('task', ?, 'upsert', '["title"]', '{}', ?, ?, ?, ?, 'applied')
+                """,
+                arguments: [
+                    ID.make(), t0, justExpiredOpId, HLC(ms: t0 + 1, counter: 0, deviceId: "dev").description, t1 - SyncEngine.ackedChangeRetentionMs - 1,
+                    ID.make(), t0, exactBoundaryOpId, HLC(ms: t0 + 2, counter: 0, deviceId: "dev").description, t1 - SyncEngine.ackedChangeRetentionMs,
+                ]
+            )
+        }
+
+        let taskB = try await api.createTask(CreateTaskInput(title: "新任務"))
+        _ = try await engine.syncNow()
+        await engine.waitForAttachmentUploads()
+
+        let remaining = try await db.writer.read { db in
+            try ChangeRecord.order(Column("seq")).fetchAll(db)
+        }
+        let remainingOpIds = Set(remaining.compactMap(\.opId))
+
+        // Old t0 rows and (now - 7d - 1ms) row are pruned.
+        #expect(!remainingOpIds.contains(justExpiredOpId))
+        #expect(!remaining.contains { $0.ackedAt == t0 })
+        #expect(!remaining.contains { $0.entity == "attachment" && $0.entityId == rejectedAtt.id })
+
+        // Exact boundary (now - 7d), newly acked taskB, and old unacked projectInvite are kept.
+        #expect(remainingOpIds.contains(exactBoundaryOpId))
+        #expect(remainingOpIds.contains(inviteOpId))
+        #expect(remaining.contains { $0.entity == "task" && $0.entityId == taskB.id && $0.ackedAt == t1 })
+
+        // Rejected attachment stays permanently failed and is never uploaded even after its change row is pruned.
+        let putReqs = await transport.capturedRequests().filter { $0.method == "PUT" }
+        #expect(putReqs.isEmpty)
+        let attRec = try await db.writer.read { db in try AttachmentRecord.fetchOne(db, key: rejectedAtt.id) }
+        #expect(attRec?.fileUploadFailed == true)
+        #expect(try await api.unsyncedChangeCount() == 1)
+    }
+
+    @Test func prunedHistoryNeverDropsUsedDefaultList() async throws {
+        let t0 = noon.epochMillis
+        let clock = MutableClock(startMs: t0)
+        let db = try AppDatabase.inMemory()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-prune-defaults-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let api = LocalDayDoAPI(database: db, clock: clock.clock, attachmentsDirectory: dir)
+        try await api.bootstrap()
+
+        let workList = try #require(
+            try await api.listProjects(includeArchived: false).first { $0.name == "工作" }
+        )
+
+        // Use the default list "工作", then delete and purge its task so no task row references it anymore.
+        clock.advance(by: 1_000)
+        let usedTask = try await api.createTask(CreateTaskInput(projectId: workList.id, title: "在工作清單建立又清空"))
+        clock.advance(by: 1_000)
+        try await api.deleteTask(id: usedTask.id)
+        try await api.purgeTask(id: usedTask.id)
+
+        let serverMeId = ID.make()
+        let serverInboxId = ID.make()
+        let isSecondSignIn = CounterBox()
+
+        let transport = FakeSyncTransport { req, _ in
+            if req.path == "/auth/google" {
+                let hasData = await isSecondSignIn.get() > 0
+                let meValue: Any = hasData ? serverMeId : NSNull()
+                let inboxValue: Any = hasData ? serverInboxId : NSNull()
+                return try jsonResponse(200, [
+                    "accessToken": "acc-1",
+                    "refreshToken": "ref-1",
+                    "user": ["id": "user-1"],
+                    "isNewAccount": !hasData,
+                    "hasData": hasData,
+                    "meMemberId": meValue,
+                    "inboxProjectId": inboxValue,
+                ])
+            }
+            if req.path == "/sync/push" {
+                let ops = try decodePushOps(req.body)
+                let serverHLC = HLC(ms: clock.clock.now().epochMillis + 100, counter: 0, deviceId: "srv").description
+                return try jsonResponse(200, [
+                    "results": ops.map { ["opId": $0["opId"]?.stringValue ?? "", "status": "applied", "row": NSNull(), "clocks": [:]] },
+                    "serverTime": serverHLC,
+                ])
+            }
+            return try jsonResponse(200, ["scopes": [], "memberships": [], "members": []])
+        }
+
+        let engine = SyncEngine(
+            database: db,
+            transport: transport,
+            tokenStore: InMemorySyncTokenStore(),
+            clock: clock.clock
+        )
+
+        // First sign-in with empty server account pushes and acks all bootstrap + task history.
+        clock.advance(by: 1_000)
+        _ = try await engine.signIn(with: .google(idToken: "g-1"))
+
+        // Advance past 7 days and push a new change so old acked history is pruned.
+        clock.advance(by: SyncEngine.ackedChangeRetentionMs + 24 * 60 * 60 * 1_000)
+        _ = try await api.createTask(CreateTaskInput(title: "八天後的任務"))
+        _ = try await engine.syncNow()
+
+        let prunedBootstrapChanges = try await db.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM change WHERE entity IN ('member', 'project')") ?? -1
+        }
+        #expect(prunedBootstrapChanges == 0)
+
+        // Re-trigger first-login reconciliation with hasData: true after history is pruned.
+        try await db.writer.write { db in
+            try db.execute(
+                sql: "DELETE FROM meta WHERE key = ?",
+                arguments: [SyncEngine.signedInUserIdMetaKey]
+            )
+        }
+        await isSecondSignIn.set(1)
+        _ = try await engine.signIn(with: .google(idToken: "g-2"))
+
+        let remainingProjects = try await api.listProjects(includeArchived: false)
+        #expect(remainingProjects.contains { $0.id == workList.id && $0.name == "工作" })
+    }
+
+    @Test func v11MigrationAddsRepeatFromCompletedByChecklistCompletedAtAndResetsPullCursors() async throws {
+        var config = Configuration()
+        config.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(configuration: config)
+        try AppDatabase.migrator.migrate(queue, upTo: "v10")
+
+        let nowMs = noon.epochMillis
+        let meId = ID.make()
+        let otherMemberId = ID.make()
+        let projectId = ID.make()
+        let taskId = ID.make()
+        let itemId = ID.make()
+        let serverHLC = HLC(ms: nowMs + 1000, counter: 0, deviceId: "other-dev").description
+
+        try await queue.write { db in
+            try db.execute(
+                sql: "INSERT INTO member (id, name, initial, color, isMe, createdAt, updatedAt) VALUES (?, '我', '我', '#6FA8FF', 1, ?, ?)",
+                arguments: [meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO project (id, name, viewMode, kind, isInbox, ownerId, sortKey, showInSmart, notifyMode, createdAt, updatedAt) VALUES (?, '收件匣', 'list', 'TASK', 1, ?, 'a0', 'all', 'all', ?, ?)",
+                arguments: [projectId, meId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO task (id, projectId, title, content, priority, status, startDay, reminders, repeatRule, tags, countdown, sortKey, completedAt, createdAt, updatedAt) VALUES (?, ?, '舊任務', '', 0, 2, '2026-11-15', '[]', 'RRULE:FREQ=DAILY', '[]', 0, 'a0', ?, ?, ?)",
+                arguments: [taskId, projectId, nowMs, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO checklistItem (id, taskId, title, status, sortKey, createdAt, updatedAt) VALUES (?, ?, '步驟', 1, 'a0', ?, ?)",
+                arguments: [itemId, taskId, nowMs, nowMs]
+            )
+            try db.execute(
+                sql: "INSERT INTO meta (key, value) VALUES (?, ?), (?, 'user-v10')",
+                arguments: [SyncEngine.pullCursorsMetaKey, #"{"u:user-v10":25}"#, SyncEngine.signedInUserIdMetaKey]
+            )
+        }
+
+        let appDB = try AppDatabase(queue)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-v11-sync-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let api = LocalDayDoAPI(database: appDB, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+
+        let before = try await api.getTask(id: taskId)
+        #expect(before.repeatFrom == nil)
+        #expect(before.completedBy == nil)
+        #expect(before.items.first?.completedAt == nil)
+
+        let pullBodies = PullBodyRecorder()
+        let transport = FakeSyncTransport { req, _ in
+            if req.path == "/sync/push" {
+                return try jsonResponse(200, ["results": [], "serverTime": serverHLC])
+            }
+            await pullBodies.append(try decodeBodyObject(req.body))
+            return try jsonResponse(200, [
+                "scopes": [[
+                    "scope": "u:user-v10",
+                    "rows": [
+                        [
+                            "entity": "task",
+                            "row": [
+                                "id": taskId,
+                                "projectId": projectId,
+                                "title": "舊任務",
+                                "content": "",
+                                "priority": 0,
+                                "status": 2,
+                                "startDay": "2026-11-15",
+                                "reminders": [],
+                                "repeatRule": "RRULE:FREQ=DAILY",
+                                "repeatFrom": "completion",
+                                "tags": [],
+                                "countdown": false,
+                                "sortKey": "a0",
+                                "completedAt": nowMs,
+                                "completedBy": otherMemberId,
+                                "createdAt": nowMs,
+                                "updatedAt": nowMs,
+                            ],
+                            "clocks": [
+                                "title": serverHLC,
+                                "repeatFrom": serverHLC,
+                                "completedBy": serverHLC,
+                            ],
+                            "serverSeq": 10,
+                        ],
+                        [
+                            "entity": "checklistItem",
+                            "row": [
+                                "id": itemId,
+                                "taskId": taskId,
+                                "title": "步驟",
+                                "status": 1,
+                                "sortKey": "a0",
+                                "completedAt": nowMs + 500,
+                                "createdAt": nowMs,
+                                "updatedAt": nowMs,
+                            ],
+                            "clocks": ["completedAt": serverHLC],
+                            "serverSeq": 11,
+                        ],
+                    ],
+                    "cursor": 11,
+                    "hasMore": false,
+                ]],
+                "memberships": [],
+                "members": [],
+            ])
+        }
+        let tokens = InMemorySyncTokenStore(accessToken: "acc-v11", refreshToken: "ref-v11")
+        let engine = SyncEngine(database: appDB, transport: transport, tokenStore: tokens, clock: .fixed(noon, timeZone: taipei))
+
+        _ = try await engine.syncNow()
+
+        let sentCursors = await pullBodies.bodies.first?["cursors"]?.objectValue ?? [:]
+        #expect(sentCursors.isEmpty)
+        let after = try await api.getTask(id: taskId)
+        #expect(after.repeatFrom == "completion")
+        #expect(after.completedBy == otherMemberId)
+        #expect(after.items.first?.completedAt == nowMs + 500)
     }
 }
 

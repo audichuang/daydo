@@ -35,6 +35,7 @@ struct DatePanel: View {
     @State private var expanded: String?
     @State private var month = LocalDay(year: 2000, month: 1, day: 1)
     @State private var endMonth = LocalDay(year: 2000, month: 1, day: 1)
+    @State private var repeatUntilMonth = LocalDay(year: 2000, month: 1, day: 1)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,6 +64,8 @@ struct DatePanel: View {
                         draft.allDay = true
                         draft.reminders = []
                         draft.repeatRule = nil
+                        draft.repeatFrom = nil
+                        expanded = nil
                     }
                     .txt(15)
                     .foregroundStyle(Palette.danger)
@@ -79,6 +82,7 @@ struct DatePanel: View {
         .onAppear {
             month = (draft.day ?? today).firstOfMonth
             endMonth = (draft.endDay ?? draft.day ?? today).firstOfMonth
+            repeatUntilMonth = (draft.repeatRule.flatMap(Recurrence.init(rrule:))?.until ?? draft.day ?? today).firstOfMonth
         }
     }
 
@@ -123,6 +127,14 @@ struct DatePanel: View {
                 reminderMenu
                 divider
                 repeatMenu
+                if draft.repeatRule != nil {
+                    divider
+                    repeatFromRow
+                    if let currentRepeat = draft.repeatRule.flatMap(Recurrence.init(rrule:)) {
+                        divider
+                        repeatUntilSection(currentRepeat)
+                    }
+                }
                 if !draft.allDay {
                     divider
                     zoneMenu
@@ -205,20 +217,91 @@ struct DatePanel: View {
     var repeatMenu: some View {
         let anchor = draft.day ?? today
         let current = draft.repeatRule.flatMap(Recurrence.init(rrule:))
+        var currentBase = current
+        currentBase?.until = nil
+        let baseSummary = current?.label(anchor: anchor) ?? (draft.repeatRule ?? "無")
+        let summary = (draft.repeatRule != nil && draft.repeatFrom == "completion")
+            ? "\(baseSummary)（依完成日）"
+            : baseSummary
         return Menu {
-            Button("無") { draft.repeatRule = nil }
+            Button("無") {
+                draft.repeatRule = nil
+                draft.repeatFrom = nil
+                if expanded == "repeatUntil" { expanded = nil }
+            }
             ForEach(Recurrence.presets(anchor: anchor), id: \.self) { r in
                 Button {
                     if draft.day == nil { draft.day = today }
-                    draft.repeatRule = r.rrule
+                    var next = r
+                    next.until = current?.until
+                    draft.repeatRule = next.rrule
                 } label: {
-                    if current == r { Label(r.label(anchor: anchor), systemImage: "checkmark") } else { Text(r.label(anchor: anchor)) }
+                    if currentBase == r { Label(r.label(anchor: anchor), systemImage: "checkmark") } else { Text(r.label(anchor: anchor)) }
                 }
             }
         } label: {
-            rowLabel("repeat", "重複", current?.label(anchor: anchor) ?? (draft.repeatRule ?? "無"), highlight: draft.repeatRule != nil)
+            rowLabel("repeat", "重複", summary, highlight: draft.repeatRule != nil)
         }
         .plainMenuOnMac()
+    }
+
+    var repeatFromRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "checkmark.circle").font(.system(size: 17)).foregroundStyle(Palette.textBody).frame(width: 26)
+            Text("依完成日").txt(17).foregroundStyle(Palette.text)
+            Spacer()
+            Toggle("依完成日", isOn: Binding(
+                get: { draft.repeatFrom == "completion" },
+                set: { draft.repeatFrom = $0 ? "completion" : nil }
+            ))
+            .labelsHidden()
+            .tint(accent.color)
+            .accessibilityIdentifier("repeatFromCompletionToggle")
+        }
+        .frame(minHeight: 56)
+    }
+
+    @ViewBuilder
+    func repeatUntilSection(_ current: Recurrence) -> some View {
+        Button {
+            if expanded != "repeatUntil" {
+                repeatUntilMonth = (current.until ?? draft.day ?? today).firstOfMonth
+            }
+            withAnimation(Motion.toggle(reduceMotion)) {
+                expanded = expanded == "repeatUntil" ? nil : "repeatUntil"
+            }
+        } label: {
+            rowLabel("calendar.badge.clock", "結束日", current.until.map(DateText.full) ?? "無", highlight: current.until != nil)
+        }
+        .buttonStyle(.press(scale: 0.985, opacity: 0.92))
+        .accessibilityValue(current.until.map(DateText.full) ?? "無")
+        .accessibilityIdentifier("repeatUntilRow")
+        if expanded == "repeatUntil" {
+            VStack(spacing: 6) {
+                MonthPicker(month: $repeatUntilMonth, selected: current.until, today: today) { d in
+                    var updated = current
+                    updated.until = d
+                    draft.repeatRule = updated.rrule
+                    withAnimation(Motion.toggle(reduceMotion)) { expanded = nil }
+                }
+                if current.until != nil {
+                    Button("不設結束日") {
+                        var updated = current
+                        updated.until = nil
+                        draft.repeatRule = updated.rrule
+                        withAnimation(Motion.toggle(reduceMotion)) { expanded = nil }
+                    }
+                    .txt(14, .semibold)
+                    .foregroundStyle(accent.text)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("clearRepeatUntil")
+                }
+            }
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("repeatUntilPicker")
+        }
     }
 
     var zoneMenu: some View {

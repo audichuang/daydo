@@ -85,6 +85,105 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         #expect(next.items.allSatisfy { !$0.isDone })
     }
 
+    @Test func repeatValidationRejectsUnsupportedPartsAndAcceptsUntil() async throws {
+        let api = try await makeAPI()
+        for bad in [
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "RRULE:FREQ=WEEKLY;BYDAY=2TU",
+            "RRULE:FREQ=MONTHLY;BYDAY=-1FR",
+            "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO",
+            "RRULE:FREQ=YEARLY;BYMONTH=1",
+            "RRULE:FREQ=YEARLY;BYYEARDAY=1",
+            "RRULE:FREQ=WEEKLY;WKST=MO",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=0",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=32",
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15",
+            "RRULE:FREQ=DAILY;INTERVAL=1000",
+            "RRULE:FREQ=DAILY;UNTIL=20260230",
+        ] {
+            await #expect(throws: DayDoError.self) {
+                _ = try await api.createTask(CreateTaskInput(title: "x", start: "2026-11-15", repeat: bad))
+            }
+        }
+
+        let created = try await api.createTask(CreateTaskInput(title: "有限重複", start: "2026-11-15", repeat: "FREQ=DAILY;UNTIL=20261116T235959Z"))
+        #expect(created.repeat == "RRULE:FREQ=DAILY;UNTIL=20261116")
+
+        // updateTask also enforces strict writable validation.
+        var badUpdate = UpdateTaskInput(taskId: created.id)
+        badUpdate.repeat = .set("RRULE:FREQ=WEEKLY;COUNT=2")
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTask(badUpdate)
+        }
+    }
+
+    @Test func completingRepeatingTaskPastUntilCompletesOriginalWithoutClone() async throws {
+        let api = try await makeAPI()
+        let t = try await api.createTask(CreateTaskInput(
+            title: "吃藥",
+            start: "2026-11-15",
+            repeat: "RRULE:FREQ=DAILY;UNTIL=20261116",
+            subtasks: ["早", "晚"]
+        ))
+        _ = try await api.updateChecklistItem(id: t.items[0].id, title: nil, done: true)
+
+        // First completion: next occurrence 2026-11-16 is <= UNTIL, so it clones and advances.
+        let firstDone = try await api.completeTask(id: t.id)
+        #expect(firstDone.id != t.id && firstDone.isCompleted)
+        let advanced = try await api.getTask(id: t.id)
+        #expect(!advanced.isCompleted)
+        #expect(advanced.schedule?.startDay == LocalDay("2026-11-16"))
+        #expect(advanced.items.allSatisfy { !$0.isDone })
+
+        // Mark one checklist item done on the final occurrence, then complete: next (11-17) is past UNTIL.
+        _ = try await api.updateChecklistItem(id: advanced.items[0].id, title: nil, done: true)
+        let finalDone = try await api.completeTask(id: t.id)
+        #expect(finalDone.id == t.id)
+        #expect(finalDone.isCompleted)
+        #expect(finalDone.items[0].isDone)
+        #expect(!finalDone.items[1].isDone)
+
+        // No extra clone was created on the final completion (only the first clone + the original).
+        let completed = try await api.getCompletedTasks(projectId: nil, limit: 50)
+        #expect(Set(completed.map(\.id)) == Set([firstDone.id, t.id]))
+    }
+
+    @Test func completingLegacyOrdinalByDayRuleStillRepeats() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-tests-\(UUID().uuidString)")
+        let db = try AppDatabase.inMemory()
+        let api = LocalDayDoAPI(database: db, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+        try await api.bootstrap()
+        let t = try await api.createTask(CreateTaskInput(title: "舊規則", start: "2026-11-15", repeat: "RRULE:FREQ=WEEKLY"))
+        // Simulate a legacy rule already stored before strict write validation.
+        try await db.writer.write { conn in
+            try conn.execute(sql: "UPDATE task SET repeatRule = 'RRULE:FREQ=WEEKLY;BYDAY=2TU' WHERE id = ?", arguments: [t.id])
+        }
+        let done = try await api.completeTask(id: t.id)
+        #expect(done.id != t.id && done.isCompleted)
+        let next = try await api.getTask(id: t.id)
+        #expect(!next.isCompleted)
+        #expect(next.schedule?.startDay == LocalDay("2026-11-17")) // Tuesday
+    }
+
+    @Test func duplicatingTaskWithLegacyRuleSucceeds() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-tests-\(UUID().uuidString)")
+        let db = try AppDatabase.inMemory()
+        let api = LocalDayDoAPI(database: db, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: dir)
+        try await api.bootstrap()
+        let t = try await api.createTask(CreateTaskInput(title: "舊規則", start: "2026-11-15", repeat: "RRULE:FREQ=WEEKLY"))
+        // Legacy rules synced from older MCP writes, before strict write validation.
+        for (legacy, normalized) in [("RRULE:FREQ=WEEKLY;BYDAY=2TU", "RRULE:FREQ=WEEKLY;BYDAY=TU"),
+                                     ("RRULE:FREQ=WEEKLY;COUNT=3", "RRULE:FREQ=WEEKLY")] {
+            try await db.writer.write { conn in
+                try conn.execute(sql: "UPDATE task SET repeatRule = ? WHERE id = ?", arguments: [legacy, t.id])
+            }
+            let copy = try await api.createTask(CreateTaskInput(duplicating: try await api.getTask(id: t.id)))
+            #expect(copy.id != t.id)
+            #expect(copy.repeat == normalized)
+        }
+    }
+
     @Test func todaySectionsAndCounts() async throws {
         let api = try await makeAPI()
         _ = try await api.createTask(CreateTaskInput(title: "逾期", start: "2026-11-14T17:00"))
@@ -842,5 +941,531 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         #expect(pullCursor == nil)
         #expect(signedInUser == "user-v8")
         #expect(pendingOpIds == [opId])
+    }
+
+    @Test func repeatFromValidationPersistenceClearingAndDuplicating() async throws {
+        let api = try await makeAPI()
+
+        // Invalid repeatFrom is rejected on create.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.createTask(CreateTaskInput(
+                title: "無效",
+                start: "2026-11-15",
+                repeat: "RRULE:FREQ=DAILY",
+                repeatFrom: "due"
+            ))
+        }
+
+        // repeatFrom without repeat is cleared to nil.
+        let noRepeat = try await api.createTask(CreateTaskInput(
+            title: "未重複",
+            start: "2026-11-15",
+            repeatFrom: "completion"
+        ))
+        #expect(noRepeat.repeatFrom == nil)
+
+        // repeatFrom with repeat persists and copies when duplicating.
+        let created = try await api.createTask(CreateTaskInput(
+            title: "定期換濾芯",
+            start: "2026-11-15T09:00:00+09:00",
+            timeZone: "Asia/Tokyo",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        #expect(created.repeatFrom == "completion")
+
+        let dup = try await api.createTask(CreateTaskInput(duplicating: created))
+        #expect(dup.repeatFrom == "completion")
+
+        // Updating repeatFrom alone does not touch schedule/timezone.
+        let seqBefore = (try await api.pendingChanges(limit: 500).last?.seq) ?? 0
+        var clearFrom = UpdateTaskInput(taskId: created.id)
+        clearFrom.repeatFrom = .clear
+        let afterClearFrom = try await api.updateTask(clearFrom)
+        #expect(afterClearFrom.repeatFrom == nil)
+        #expect(afterClearFrom.repeat == "RRULE:FREQ=DAILY;INTERVAL=3")
+        #expect(afterClearFrom.timeZone == "Asia/Tokyo")
+        let clearFromChanges = try await api.pendingChanges(limit: 500).filter { ($0.seq ?? 0) > seqBefore }
+        #expect(clearFromChanges.count == 1)
+        #expect(clearFromChanges[0].fields == ["repeatFrom"])
+
+        var setFrom = UpdateTaskInput(taskId: created.id)
+        setFrom.repeatFrom = .set("completion")
+        let afterSetFrom = try await api.updateTask(setFrom)
+        #expect(afterSetFrom.repeatFrom == "completion")
+
+        // Invalid repeatFrom is rejected on update.
+        var badPatch = UpdateTaskInput(taskId: created.id)
+        badPatch.repeatFrom = .set("bogus")
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTask(badPatch)
+        }
+
+        // Clearing repeat clears repeatFrom.
+        var clearRepeat = UpdateTaskInput(taskId: created.id)
+        clearRepeat.repeat = .clear
+        let afterClearRepeat = try await api.updateTask(clearRepeat)
+        #expect(afterClearRepeat.repeat == nil)
+        #expect(afterClearRepeat.repeatFrom == nil)
+
+        // Clearing schedule clears both repeat and repeatFrom.
+        var clearSchedule = UpdateTaskInput(taskId: dup.id)
+        clearSchedule.schedule = .clear
+        let afterClearSchedule = try await api.updateTask(clearSchedule)
+        #expect(afterClearSchedule.schedule == nil)
+        #expect(afterClearSchedule.repeat == nil)
+        #expect(afterClearSchedule.repeatFrom == nil)
+    }
+
+    @Test func repeatFromCompletionUsesTodayAsBaseIncludingUntilAndEarlyCompletion() async throws {
+        // Clock is fixed at 2026-11-15 (noon).
+        let api = try await makeAPI()
+        let me = try #require(try await api.listMembers().first(where: \.isMe))
+
+        // Overdue: startDay 2026-11-10, INTERVAL=3, today=2026-11-15 -> base=today -> 2026-11-18
+        // (with due-date base it would be 11-10 -> 11-13 -> 11-16).
+        let overdue = try await api.createTask(CreateTaskInput(
+            title: "逾期依完成日",
+            start: "2026-11-10",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        let overdueClone = try await api.completeTask(id: overdue.id)
+        #expect(overdueClone.id != overdue.id)
+        #expect(overdueClone.status == 2)
+        #expect(overdueClone.completedBy == me.id)
+        #expect(overdueClone.repeat == nil)
+        #expect(overdueClone.repeatFrom == nil)
+        let overdueAdvanced = try await api.getTask(id: overdue.id)
+        #expect(overdueAdvanced.schedule?.startDay == LocalDay(year: 2026, month: 11, day: 18))
+        #expect(overdueAdvanced.repeatFrom == "completion")
+        #expect(overdueAdvanced.completedBy == nil)
+
+        // Early completion: startDay 2026-11-20, INTERVAL=3, today=2026-11-15 -> base=today -> 2026-11-18.
+        let early = try await api.createTask(CreateTaskInput(
+            title: "提早完成",
+            start: "2026-11-20",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3",
+            repeatFrom: "completion"
+        ))
+        _ = try await api.completeTask(id: early.id)
+        let earlyAdvanced = try await api.getTask(id: early.id)
+        #expect(earlyAdvanced.schedule?.startDay == LocalDay(year: 2026, month: 11, day: 18))
+
+        // Past UNTIL from completion date: 2026-11-15 + 3 = 2026-11-18 > 2026-11-17 -> plain complete, no clone.
+        let bounded = try await api.createTask(CreateTaskInput(
+            title: "有結束日依完成日",
+            start: "2026-11-10",
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3;UNTIL=20261117",
+            repeatFrom: "completion"
+        ))
+        let boundedDone = try await api.completeTask(id: bounded.id)
+        #expect(boundedDone.id == bounded.id)
+        #expect(boundedDone.status == 2)
+        #expect(boundedDone.completedBy == me.id)
+    }
+
+    @Test func completedByOnPlainExistingCloneAndUncompleteAndChecklistCompletedAt() async throws {
+        let api = try await makeAPI()
+        let me = try #require(try await api.listMembers().first(where: \.isMe))
+
+        // Plain task complete sets completedBy; uncomplete clears it.
+        let plain = try await api.createTask(CreateTaskInput(title: "單次任務", subtasks: ["項目一", "項目二"]))
+        let item1 = plain.items[0]
+        #expect(item1.completedAt == nil)
+
+        let checked = try await api.updateChecklistItem(id: item1.id, title: nil, done: true)
+        #expect(checked.status == 1)
+        #expect(checked.completedAt == noon.epochMillis)
+
+        // Editing title alone preserves completedAt.
+        let renamed = try await api.updateChecklistItem(id: item1.id, title: "項目一改名", done: nil)
+        #expect(renamed.status == 1)
+        #expect(renamed.completedAt == noon.epochMillis)
+
+        let unchecked = try await api.updateChecklistItem(id: item1.id, title: nil, done: false)
+        #expect(unchecked.status == 0)
+        #expect(unchecked.completedAt == nil)
+
+        let plainDone = try await api.completeTask(id: plain.id)
+        #expect(plainDone.completedBy == me.id)
+        let plainReopened = try await api.uncompleteTask(id: plain.id)
+        #expect(plainReopened.completedBy == nil)
+
+        // Repeating task: clone copy keeps checklist completedAt; reopened original clears it.
+        let rep = try await api.createTask(CreateTaskInput(
+            title: "重複子項目",
+            start: "2026-11-15",
+            repeat: "RRULE:FREQ=DAILY",
+            subtasks: ["完成項", "未完成項"]
+        ))
+        _ = try await api.updateChecklistItem(id: rep.items[0].id, title: nil, done: true)
+        let clone = try await api.completeTask(id: rep.id)
+        #expect(clone.completedBy == me.id)
+        #expect(clone.items.count == 2)
+        #expect(clone.items[0].status == 1)
+        #expect(clone.items[0].completedAt == noon.epochMillis)
+        #expect(clone.items[1].status == 0)
+        #expect(clone.items[1].completedAt == nil)
+
+        let reopenedRep = try await api.getTask(id: rep.id)
+        #expect(reopenedRep.items.allSatisfy { $0.status == 0 && $0.completedAt == nil })
+
+        // Re-completing an existing open clone also sets completedBy.
+        let reopenedClone = try await api.uncompleteTask(id: clone.id)
+        #expect(reopenedClone.completedBy == nil)
+        var moveBack = UpdateTaskInput(taskId: rep.id)
+        moveBack.schedule = .set(.allDay(LocalDay(year: 2026, month: 11, day: 15)))
+        _ = try await api.updateTask(moveBack)
+        let reCompletedClone = try await api.completeTask(id: rep.id)
+        #expect(reCompletedClone.id == clone.id)
+        #expect(reCompletedClone.status == 2)
+        #expect(reCompletedClone.completedBy == me.id)
+    }
+
+    @Test func dateDraftDiffsRepeatFromAndCodableKeysUseSnakeCase() async throws {
+        let api = try await makeAPI()
+        let task = try await api.createTask(CreateTaskInput(
+            title: "草稿測試",
+            start: "2026-11-15T09:00:00-0500",
+            due: "2026-11-15T10:00:00-0500",
+            timeZone: "America/New_York",
+            repeat: "RRULE:FREQ=DAILY",
+            repeatFrom: "completion",
+            subtasks: ["子項"]
+        ))
+        _ = try await api.updateChecklistItem(id: task.items[0].id, title: nil, done: true)
+        let loaded = try await api.getTask(id: task.id)
+
+        // Unchanged draft leaves repeatFrom unset.
+        var draft = DateDraft(task: loaded)
+        #expect(draft.repeatFrom == "completion")
+        let unchanged = draft.updateInput(for: loaded)
+        #expect(unchanged.schedule.isUnset)
+        #expect(unchanged.repeat.isUnset)
+        #expect(unchanged.repeatFrom.isUnset)
+
+        // Changing repeatFrom alone leaves schedule unset.
+        draft.repeatFrom = nil
+        let clearOnly = draft.updateInput(for: loaded)
+        #expect(clearOnly.schedule.isUnset)
+        #expect(clearOnly.repeat.isUnset)
+        if case .clear = clearOnly.repeatFrom {} else { Issue.record("Expected repeatFrom .clear") }
+
+        // Clearing repeatRule clears repeatFrom even if draft.repeatFrom was still set.
+        var draftClearRepeat = DateDraft(task: loaded)
+        draftClearRepeat.repeatRule = nil
+        let clearedRepeat = draftClearRepeat.updateInput(for: loaded)
+        if case .clear = clearedRepeat.repeat {} else { Issue.record("Expected repeat .clear") }
+        if case .clear = clearedRepeat.repeatFrom {} else { Issue.record("Expected repeatFrom .clear") }
+
+        // Snake-case Codable round-trip for TodoTask, ChecklistItem, CreateTaskInput, UpdateTaskInput.
+        let encodedTask = try DayDoJSON.encoder.encode(loaded)
+        let taskJSON = try #require(String(data: encodedTask, encoding: .utf8))
+        #expect(taskJSON.contains("\"repeat_from\""))
+        #expect(taskJSON.contains("\"completed_at\""))
+        let decodedTask = try DayDoJSON.decoder.decode(TodoTask.self, from: encodedTask)
+        #expect(decodedTask.repeatFrom == "completion")
+        #expect(decodedTask.items[0].completedAt == noon.epochMillis)
+
+        var patch = UpdateTaskInput(taskId: loaded.id)
+        patch.repeatFrom = .set("completion")
+        let encodedPatch = try DayDoJSON.encoder.encode(patch)
+        let patchJSON = try #require(String(data: encodedPatch, encoding: .utf8))
+        #expect(patchJSON.contains("\"repeat_from\""))
+        let decodedPatch = try DayDoJSON.decoder.decode(UpdateTaskInput.self, from: encodedPatch)
+        #expect(decodedPatch.repeatFrom == .set("completion"))
+    }
+
+    @Test func updateTagInPlaceForCaseOrColorAndRenameWithCreateReviveAndMerge() async throws {
+        let api = try await makeAPI()
+        let projects = try await api.listProjects(includeArchived: false)
+        let inbox = try #require(projects.first { $0.isInbox })
+        let work = try #require(projects.first { $0.name == "工作" })
+
+        let alpha = try await api.createTag(label: "alpha", color: "#B6C1FF")
+        #expect(alpha.name == "alpha")
+        #expect(alpha.label == "alpha")
+        #expect(alpha.color == "#B6C1FF")
+
+        let inboxTask = try await api.createTask(CreateTaskInput(projectId: inbox.id, title: "信箱任務", tags: ["alpha", "keep"]))
+        let workTask = try await api.createTask(CreateTaskInput(projectId: work.id, title: "工作任務", tags: ["alpha"]))
+
+        // 1. Case-only change updates in place without touching tasks.
+        let seqBeforeCase = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let cased = try await api.updateTag(name: "alpha", label: "Alpha", color: nil)
+        #expect(cased.name == "alpha")
+        #expect(cased.label == "Alpha")
+        #expect(cased.color == "#B6C1FF")
+        let caseChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeCase }
+        #expect(caseChanges.filter { $0.entity == "task" }.isEmpty)
+        #expect(caseChanges.map(\.entityId) == ["alpha"])
+
+        // 2. Color-only change updates in place without touching tasks.
+        let seqBeforeColor = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let colored = try await api.updateTag(name: "alpha", label: nil, color: "#9FE0C4")
+        #expect(colored.name == "alpha")
+        #expect(colored.label == "Alpha")
+        #expect(colored.color == "#9FE0C4")
+        let colorChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeColor }
+        #expect(colorChanges.filter { $0.entity == "task" }.isEmpty)
+        #expect(colorChanges.map(\.entityId) == ["alpha"])
+
+        // 3. Key-changing rename to a brand-new key creates new row, soft-deletes old, rewrites own non-shared tasks.
+        let seqBeforeRename = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let renamed = try await api.updateTag(name: "alpha", label: "#Beta", color: nil)
+        #expect(renamed.name == "beta")
+        #expect(renamed.label == "Beta")
+        #expect(renamed.color == "#9FE0C4")
+        let tagsAfterRename = try await api.listTags()
+        #expect(!tagsAfterRename.contains { $0.name == "alpha" })
+        #expect(tagsAfterRename.contains { $0.name == "beta" && $0.label == "Beta" && $0.color == "#9FE0C4" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["beta", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["beta"])
+        let renameChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeRename }
+        #expect(renameChanges.contains { $0.entity == "tag" && $0.entityId == "beta" })
+        #expect(renameChanges.contains { $0.entity == "tag" && $0.entityId == "alpha" })
+        #expect(Set(renameChanges.filter { $0.entity == "task" }.map(\.entityId)) == Set([inboxTask.id, workTask.id]))
+
+        // 4. Key-changing rename to a previously soft-deleted key revives it (inheriting old color, or using passed color).
+        _ = try await api.createTag(label: "gamma", color: "#FFB3A8")
+        try await api.deleteTag(name: "gamma")
+        #expect(!(try await api.listTags().contains { $0.name == "gamma" }))
+        let revivedGamma = try await api.updateTag(name: "beta", label: "Gamma", color: nil)
+        #expect(revivedGamma.name == "gamma")
+        #expect(revivedGamma.label == "Gamma")
+        #expect(revivedGamma.color == "#9FE0C4")
+        let tagsAfterRevive = try await api.listTags()
+        #expect(!tagsAfterRevive.contains { $0.name == "beta" })
+        #expect(tagsAfterRevive.contains { $0.name == "gamma" && $0.label == "Gamma" && $0.color == "#9FE0C4" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["gamma", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["gamma"])
+
+        // 5. Key-changing rename with an explicit color applies the new color to the created row.
+        let recolored = try await api.updateTag(name: "gamma", label: "Delta", color: "#8FD3FF")
+        #expect(recolored.name == "delta")
+        #expect(recolored.label == "Delta")
+        #expect(recolored.color == "#8FD3FF")
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["delta", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["delta"])
+
+        // 6. Key-changing rename to an existing live tag merges into it, keeps target color, and deduplicates task tags.
+        let targetLive = try await api.createTag(label: "Target", color: "#D6B3FF")
+        #expect(targetLive.color == "#D6B3FF")
+        var addBoth = UpdateTaskInput(taskId: inboxTask.id)
+        addBoth.tags = ["target", "delta", "keep"]
+        _ = try await api.updateTask(addBoth)
+
+        let seqBeforeMerge = (try await api.pendingChanges(limit: 1000).last?.seq) ?? 0
+        let merged = try await api.updateTag(name: "delta", label: "target", color: "#111111")
+        #expect(merged.name == "target")
+        #expect(merged.label == "Target")
+        #expect(merged.color == "#D6B3FF")
+        let tagsAfterMerge = try await api.listTags()
+        #expect(!tagsAfterMerge.contains { $0.name == "delta" })
+        #expect(tagsAfterMerge.contains { $0.name == "target" && $0.color == "#D6B3FF" })
+        #expect(try await api.getTask(id: inboxTask.id).tags == ["target", "keep"])
+        #expect(try await api.getTask(id: workTask.id).tags == ["target"])
+        let mergeChanges = try await api.pendingChanges(limit: 1000).filter { ($0.seq ?? 0) > seqBeforeMerge }
+        #expect(!mergeChanges.contains { $0.entity == "tag" && $0.entityId == "target" })
+        #expect(mergeChanges.contains { $0.entity == "tag" && $0.entityId == "delta" })
+
+        // 7. Invalid label and missing/deleted tag are rejected.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTag(name: "target", label: "  ###  ", color: nil)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.updateTag(name: "delta", label: "Nope", color: nil)
+        }
+    }
+
+    @Test func deleteAndRenameTagFollowLiveMemberCountAfterUnsharing() async throws {
+        let api = try await makeAPI()
+        let work = try #require(try await api.listProjects(includeArchived: false).first { $0.name == "工作" })
+        let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
+        try await api.database.writer.write { db in
+            try MemberRecord(
+                id: "partner-1", name: "夥伴", initial: "夥", color: "#4AA8E8",
+                isMe: false, createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+            try ProjectMemberRecord(
+                projectId: work.id, memberId: "partner-1", role: "editor",
+                createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+        }
+        #expect(try await api.getProject(id: work.id).isShared == true)
+
+        let task = try await api.createTask(CreateTaskInput(projectId: work.id, title: "清單任務", tags: ["solo", "shared"]))
+
+        // While shared (2 live members), deleteTag keeps the tag on the task.
+        try await api.deleteTag(name: "shared")
+        #expect(try await api.getTask(id: task.id).tags == ["solo", "shared"])
+
+        // After removing the other member (back to 1 live member), Project.isShared is false so rename/delete apply.
+        try await api.removeMember(projectId: work.id, memberId: "partner-1")
+        #expect(try await api.getProject(id: work.id).isShared == false)
+
+        _ = try await api.updateTag(name: "solo", label: "Renamed", color: nil)
+        #expect(try await api.getTask(id: task.id).tags == ["renamed", "shared"])
+
+        try await api.deleteTag(name: "renamed")
+        #expect(try await api.getTask(id: task.id).tags == ["shared"])
+    }
+
+    @Test func reorderTaskReordersRecordsOutboxAndValidatesBoundsAndPermissions() async throws {
+        let api = try await makeAPI()
+        let today = LocalDay("2026-11-15")!
+        let projects = try await api.listProjects(includeArchived: false)
+        let work = try #require(projects.first { $0.name == "工作" })
+        let personal = try #require(projects.first { $0.name == "個人" })
+
+        // Create 3 all-day today tasks in the same project; createTask inserts at the top via SortKey.before(min).
+        let t1 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "一", schedule: .allDay(today)))
+        let t2 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "二", schedule: .allDay(today)))
+        let t3 = try await api.createTask(CreateTaskInput(projectId: work.id, title: "三", schedule: .allDay(today)))
+        // Initial order: [t3, t2, t1]
+        let initialOrder = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(initialOrder == [t3.id, t2.id, t1.id])
+
+        // 1. Move t3 after t1 (to the end): [t2, t1, t3]
+        let changesBeforeMove = try await api.pendingChanges(limit: 1000).count
+        let movedEnd = try await api.reorderTask(id: t3.id, afterTaskId: t1.id, beforeTaskId: nil)
+        #expect(movedEnd.sortKey > t1.sortKey)
+        let afterEnd = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterEnd == [t2.id, t1.id, t3.id])
+        let changesAfterEnd = try await api.pendingChanges(limit: 1000)
+        #expect(changesAfterEnd.count == changesBeforeMove + 1)
+        #expect(changesAfterEnd.last?.entity == "task")
+        #expect(changesAfterEnd.last?.entityId == t3.id)
+        #expect(changesAfterEnd.last?.fields == ["sortKey"])
+
+        // 2. Move t3 between t2 and t1: [t2, t3, t1]
+        let movedMid = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id)
+        #expect(t2.sortKey < movedMid.sortKey && movedMid.sortKey < t1.sortKey)
+        let afterMid = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterMid == [t2.id, t3.id, t1.id])
+
+        // 3. No-op when already strictly between neighbors (and when both bounds are nil): no new outbox change.
+        let changesBeforeNoop = try await api.pendingChanges(limit: 1000).count
+        let noopBetween = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id)
+        #expect(noopBetween.sortKey == movedMid.sortKey)
+        let noopOpen = try await api.reorderTask(id: t3.id, afterTaskId: nil, beforeTaskId: nil)
+        #expect(noopOpen.sortKey == movedMid.sortKey)
+        let noopAlreadyFirst = try await api.reorderTask(id: t2.id, afterTaskId: nil, beforeTaskId: t3.id)
+        #expect(noopAlreadyFirst.sortKey == t2.sortKey)
+        let noopAlreadyLast = try await api.reorderTask(id: t1.id, afterTaskId: t3.id, beforeTaskId: nil)
+        #expect(noopAlreadyLast.sortKey == t1.sortKey)
+        #expect(try await api.pendingChanges(limit: 1000).count == changesBeforeNoop)
+
+        // 4. Move t1 before t2 (to the top): [t1, t2, t3]
+        let movedTop = try await api.reorderTask(id: t1.id, afterTaskId: nil, beforeTaskId: t2.id)
+        #expect(movedTop.sortKey < t2.sortKey)
+        let afterTop = try await api.listSections(.project(work.id)).first(where: { $0.kind == .today })?.tasks.map(\.id)
+        #expect(afterTop == [t1.id, t2.id, t3.id])
+
+        // 5. Invalid neighbor bounds: inverted (after > before), equal (after == before), self-relative, missing/deleted.
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t1.id) // t2 > t1 now
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t3.id, afterTaskId: t2.id, beforeTaskId: t2.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t2.id, beforeTaskId: t3.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t1.id, beforeTaskId: t2.id)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: "missing", beforeTaskId: nil)
+        }
+        try await api.deleteTask(id: t3.id)
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: t2.id, afterTaskId: t3.id, beforeTaskId: nil)
+        }
+
+        // 6. Cross-project equal sortKeys reject between-pair with invalid, and viewer list forbids reordering.
+        let pTask = try await api.createTask(CreateTaskInput(projectId: personal.id, title: "個人任務", schedule: .allDay(today)))
+        let otherEditable = try await api.createTask(CreateTaskInput(projectId: personal.id, title: "個人二", schedule: .allDay(today)))
+        let nowMs = EpochMillis(noon.timeIntervalSince1970 * 1000)
+        let me = try #require(try await api.listMembers().first { $0.isMe })
+        try await api.database.writer.write { db in
+            // Force a cross-project equal sortKey pair and a viewer-only list with a task.
+            try db.execute(sql: "UPDATE task SET sortKey = ? WHERE id = ?", arguments: [t2.sortKey, pTask.id])
+            try ProjectRecord(
+                id: "viewer-list", name: "唯讀", color: "#4AA8E8", icon: nil, folderId: nil,
+                viewMode: "list", kind: "task", isInbox: false, ownerId: "other-owner",
+                sortKey: "zz", showInSmart: "all", notifyMode: "all", archivedAt: nil,
+                createdAt: nowMs, updatedAt: nowMs, deletedAt: nil
+            ).insert(db)
+            try ProjectMemberRecord(
+                projectId: "viewer-list", memberId: me.id, role: "viewer",
+                createdAt: nowMs, updatedAt: nowMs
+            ).insert(db)
+            try TaskRecord(
+                id: "viewer-task", projectId: "viewer-list", title: "別人任務", content: "",
+                priority: 0, status: 0, startDay: today.description, startMinute: nil,
+                endDay: nil, endMinute: nil, timeZone: nil,
+                reminders: [], repeatRule: nil, tags: [], assigneeId: nil, sortKey: "m",
+                completedAt: nil, sourceRaw: nil, importNote: nil,
+                createdAt: nowMs, updatedAt: nowMs, deletedAt: nil
+            ).insert(db)
+        }
+        await #expect(throws: DayDoError.self) {
+            _ = try await api.reorderTask(id: otherEditable.id, afterTaskId: t2.id, beforeTaskId: pTask.id)
+        }
+        do {
+            _ = try await api.reorderTask(id: "viewer-task", afterTaskId: nil, beforeTaskId: t1.id)
+            Issue.record("Expected viewer reorder to fail with forbidden")
+        } catch DayDoError.forbidden {
+            // expected
+        }
+        // An editable task CAN be placed relative to a viewer-list task in a smart list (only the editable task is written).
+        let relativeToViewer = try await api.reorderTask(id: otherEditable.id, afterTaskId: "viewer-task", beforeTaskId: nil)
+        #expect(relativeToViewer.sortKey > "m")
+    }
+
+    @Test func listSectionsUsesExplicitTodayForGroupingAndCompletedToday() async throws {
+        let api = try await makeAPI() // fixed at 2026-11-15 12:00 Asia/Taipei
+        let yesterday = LocalDay("2026-11-14")!
+        let today = LocalDay("2026-11-15")!
+        let tomorrow = LocalDay("2026-11-16")!
+
+        let hiddenList = try await api.createProject(CreateProjectInput(name: "隱藏清單"))
+        var hideInput = UpdateProjectInput(projectId: hiddenList.id)
+        hideInput.showInSmart = "none"
+        _ = try await api.updateProject(hideInput)
+
+        _ = try await api.createTask(CreateTaskInput(title: "今天待辦", start: "2026-11-15T18:00"))
+        _ = try await api.createTask(CreateTaskInput(title: "明天待辦", start: "2026-11-16T09:00"))
+        _ = try await api.createTask(CreateTaskInput(projectId: hiddenList.id, title: "隱藏明天", start: "2026-11-16T10:00"))
+        let doneToday = try await api.createTask(CreateTaskInput(title: "今天完成", start: "2026-11-15"))
+        _ = try await api.completeTask(id: doneToday.id)
+        let doneHidden = try await api.createTask(CreateTaskInput(projectId: hiddenList.id, title: "隱藏已完成", start: "2026-11-15"))
+        _ = try await api.completeTask(id: doneHidden.id)
+        let doneYesterday = try await api.createTask(CreateTaskInput(title: "昨天完成", start: "2026-11-14"))
+        _ = try await api.completeTask(id: doneYesterday.id)
+        let yesterdayNoonMs = yesterday.date(minute: 12 * 60, in: taipei).epochMillis
+        try await api.database.writer.write { db in
+            try db.execute(sql: "UPDATE task SET completedAt = ? WHERE id = ?", arguments: [yesterdayNoonMs, doneYesterday.id])
+        }
+
+        // nil defaults to device today (2026-11-15): includes only tasks completed on 11-15 in smart lists.
+        let defaultToday = try await api.listSections(.smart(.today))
+        let explicitToday = try await api.listSections(.smart(.today), today: today)
+        #expect(defaultToday.map(\.kind) == explicitToday.map(\.kind))
+        #expect(explicitToday.first(where: { $0.kind == .today })?.tasks.map(\.title) == ["今天待辦"])
+        #expect(explicitToday.first(where: { $0.kind == .completed })?.tasks.map(\.title) == ["今天完成"])
+
+        // Tomorrow (2026-11-16): 11-15 active task becomes overdue, 11-16 task becomes today,
+        // hidden list stays excluded, and 11-15 completed task is NOT in 11-16 completedToday.
+        let asTomorrow = try await api.listSections(.smart(.today), today: tomorrow)
+        #expect(asTomorrow.first(where: { $0.kind == .overdue })?.tasks.map(\.title) == ["今天待辦"])
+        #expect(asTomorrow.first(where: { $0.kind == .today })?.tasks.map(\.title) == ["明天待辦"])
+        #expect(asTomorrow.first(where: { $0.kind == .completed }) == nil)
+
+        // Yesterday (2026-11-14): only tasks completed on 11-14 appear (upper bound excludes 11-15 completions).
+        let asYesterday = try await api.listSections(.smart(.today), today: yesterday)
+        #expect(asYesterday.first(where: { $0.kind == .completed })?.tasks.map(\.title) == ["昨天完成"])
     }
 }

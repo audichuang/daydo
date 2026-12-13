@@ -7,7 +7,7 @@ import { trashProjectWithTasks } from '../../serverops/taskWrites';
 import { formatProject, openTasksOf, summarizeTask } from '../format';
 import { bySortKey, compareKeys } from '../../serverops/values';
 import { openSession, openWriteSession, requireStr, ToolValidationError, type ToolDef } from '../toolkit';
-import { requireLiveProject } from './tasksRead';
+import { MAX_LIMIT, requireLiveProject } from './tasksRead';
 
 const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -55,14 +55,16 @@ export function projectTools(): ToolDef[] {
     {
       name: 'get_project_data',
       description:
-        'Fetch a project together with its open (not completed) tasks in one call. Returns { project, tasks } with task summaries (content cut to 100 characters, items and attachments as counts).',
+        `Fetch a project together with up to ${MAX_LIMIT} of its open (not completed) tasks in one call. Returns { project, tasks, has_more } with task summaries (content cut to 100 characters, items and attachments as counts). For completed tasks, use get_completed_tasks.`,
       inputSchema: { type: 'object', required: ['project_id'], properties: { project_id: PROJECT_ID } },
       run: async (args, ctx) => {
         const { snapshot } = await openSession(ctx);
         const project = requireLiveProject(snapshot, requireStr(args, 'project_id'));
+        const allOpen = openTasksOf(snapshot, String(project.row.id));
         return {
           project: formatProject(snapshot, project),
-          tasks: openTasksOf(snapshot, String(project.row.id)).map((t) => summarizeTask(snapshot, t)),
+          tasks: allOpen.slice(0, MAX_LIMIT).map((t) => summarizeTask(snapshot, t)),
+          has_more: allOpen.length > MAX_LIMIT,
         };
       },
     },

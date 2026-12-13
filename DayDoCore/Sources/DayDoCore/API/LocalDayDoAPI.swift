@@ -128,14 +128,15 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
                 priority: Priority(rawValue: r.priority) ?? .none, status: r.status,
                 schedule: sched, start: sched?.apiStart, due: sched?.apiDue, allDay: sched?.isAllDay ?? false,
                 timeZone: r.timeZone, reminders: r.reminders, repeat: r.repeatRule, tags: r.tags,
-                items: (itemsBy[r.id] ?? []).sorted { $0.sortKey < $1.sortKey }.map { ChecklistItem(id: $0.id, title: $0.title, status: $0.status, sortKey: $0.sortKey) },
+                items: (itemsBy[r.id] ?? []).sorted { $0.sortKey < $1.sortKey }.map { ChecklistItem(id: $0.id, title: $0.title, status: $0.status, sortKey: $0.sortKey, completedAt: $0.completedAt) },
                 assigneeId: r.assigneeId, sortKey: r.sortKey, completedAt: r.completedAt,
                 createdAt: r.createdAt, updatedAt: r.updatedAt, deletedAt: r.deletedAt,
                 attachments: (attsBy[r.id] ?? []).sorted { $0.createdAt < $1.createdAt }.map {
                     Attachment(id: $0.id, fileName: $0.fileName, size: $0.size, mimeType: $0.mimeType, localPath: $0.localPath, originalPath: $0.originalPath, createdAt: $0.createdAt)
                 },
                 commentCount: counts[r.id] ?? 0, sourceRaw: r.sourceRaw, importNote: r.importNote,
-                countdown: r.countdown, ownerId: resolvedOwnerIds[r.id] ?? "")
+                countdown: r.countdown, ownerId: resolvedOwnerIds[r.id] ?? "",
+                repeatFrom: r.repeatFrom, completedBy: r.completedBy)
         }
     }
 
@@ -235,14 +236,25 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
         return Set(try String.fetchAll(db, sql: sql))
     }
 
-    func normalizeTags(_ db: Database, _ labels: [String], now: EpochMillis) throws -> [String] {
+    /// The one tag-label cleanup rule: trim, strip '#', trim again; nil when nothing is left.
+    static func cleanTagLabel(_ raw: String) -> String? {
+        let label = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return label.isEmpty ? nil : label
+    }
+
+    /// Keys already on the task (`existing`) are passed through without creating or reviving a
+    /// personal tag row: they may be someone else's tags that must stay neutral.
+    func normalizeTags(_ db: Database, _ labels: [String], existing: Set<String> = [], now: EpochMillis) throws -> [String] {
         var out: [String] = []
         for raw in labels {
-            let label = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-            guard !label.isEmpty else { continue }
+            guard let label = Self.cleanTagLabel(raw) else { continue }
             let name = label.lowercased()
             if out.contains(name) { continue }
             out.append(name)
+            if existing.contains(name) { continue }
             if let existing = try TagRecord.fetchOne(db, key: name) {
                 if existing.deletedAt != nil {
                     var t = existing
@@ -270,8 +282,14 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
     }
 
     static func validateRepeat(_ s: String) throws -> String {
-        guard let r = Recurrence(rrule: s) else { throw DayDoError.invalid("Unsupported repeat rule: \(s)") }
+        guard let r = Recurrence(writableRRule: s) else { throw DayDoError.invalid("Unsupported repeat rule: \(s)") }
         return s.uppercased().hasPrefix("RRULE:") ? s : r.rrule
+    }
+
+    static func validateRepeatFrom(_ s: String) throws -> String? {
+        if s.isEmpty { return nil }
+        guard s == "completion" else { throw DayDoError.invalid("Unsupported repeat_from: \(s)") }
+        return s
     }
 }
 
@@ -608,7 +626,7 @@ extension LocalDayDoAPI {
                     .order(Column("sortKey"))
                     .fetchAll(db)
                 for item in items {
-                    let ic = ChecklistItemRecord(id: ID.make(), taskId: tc.id, title: item.title, status: item.status, sortKey: item.sortKey, createdAt: now, updatedAt: now)
+                    let ic = ChecklistItemRecord(id: ID.make(), taskId: tc.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt, createdAt: now, updatedAt: now)
                     try Outbox.save(ic, entity: "checklistItem", id: ic.id, in: db, now: now)
                 }
                 let atts = try AttachmentRecord
@@ -917,11 +935,17 @@ extension LocalDayDoAPI {
         return projectOwners[projectId] ?? meId
     }
 
-    func completedToday(_ db: Database) throws -> [TodoTask] {
+    func completedToday(_ db: Database, on day: LocalDay) throws -> [TodoTask] {
         let tz = clock.timeZone()
-        let start = today.date(minute: 0, in: tz).epochMillis
+        let start = day.date(minute: 0, in: tz).epochMillis
+        let end = day.adding(days: 1).date(minute: 0, in: tz).epochMillis
         let live = try liveProjectIds(db, smartOnly: true)
-        let recs = try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 2 && Column("completedAt") >= start)
+        let recs = try TaskRecord.filter(
+            Column("deletedAt") == nil
+                && Column("status") == 2
+                && Column("completedAt") >= start
+                && Column("completedAt") < end
+        )
             .order(Column("completedAt").desc).fetchAll(db).filter { live.contains($0.projectId) }
         return try tasks(db, recs)
     }
@@ -930,8 +954,8 @@ extension LocalDayDoAPI {
         try await writer.read { db in try self.fetchActive(db, query: query, smartOnly: false) }
     }
 
-    public func listSections(_ scope: TaskScope, limit: Int?, memberId: String?) async throws -> [TaskSection] {
-        let today = today
+    public func listSections(_ scope: TaskScope, limit: Int?, memberId: String?, today referenceDay: LocalDay?) async throws -> [TaskSection] {
+        let today = referenceDay ?? self.today
         return try await writer.read { db in
             let meId = try self.me(db).id
             switch scope {
@@ -939,8 +963,8 @@ extension LocalDayDoAPI {
                 switch v {
                 case .today, .tomorrow, .next7:
                     let active = try self.fetchActive(db, query: TaskQuery(), smartOnly: true).filter { $0.schedule != nil }
-                    let done = v == .next7 ? [] : try self.completedToday(db)
-                    return TaskGrouping.sections(for: scope, tasks: active, completed: v == .tomorrow ? [] : done, today: today)
+                    let done = v == .today ? try self.completedToday(db, on: today) : []
+                    return TaskGrouping.sections(for: scope, tasks: active, completed: done, today: today)
                 case .inbox:
                     let pid = try self.inbox(db).id
                     let active = try self.fetchActive(db, query: TaskQuery(projectId: pid), smartOnly: false)
@@ -1061,6 +1085,8 @@ extension LocalDayDoAPI {
             guard schedule != nil else { throw DayDoError.invalid("repeat needs a start/due date") }
             return try Self.validateRepeat(r)
         }()
+        let validatedRepeatFrom: String? = try input.repeatFrom.flatMap { try Self.validateRepeatFrom($0) }
+        let repeatFrom: String? = rrule != nil ? validatedRepeatFrom : nil
         let now = now()
         return try await writer.write { db in
             let pid = try input.projectId ?? self.inbox(db).id
@@ -1071,7 +1097,7 @@ extension LocalDayDoAPI {
             let tags = try self.normalizeTags(db, input.tags ?? [], now: now)
             var t = TaskRecord(id: ID.make(), projectId: pid, title: title, content: input.content ?? "",
                                priority: (input.priority ?? .none).rawValue, status: 0,
-                               reminders: reminders, repeatRule: rrule, tags: tags, assigneeId: input.assigneeId,
+                               reminders: reminders, repeatRule: rrule, repeatFrom: repeatFrom, tags: tags, assigneeId: input.assigneeId,
                                countdown: input.countdown ?? false,
                                sortKey: SortKey.before(first), completedAt: nil,
                                sourceRaw: input.sourceRaw, importNote: input.importNote,
@@ -1139,8 +1165,17 @@ extension LocalDayDoAPI {
             if let r = explicitReminders { t.reminders = r }
             switch input.repeat {
             case .unset: break
-            case .clear: t.repeatRule = nil
-            case let .set(s): t.repeatRule = s.isEmpty ? nil : try Self.validateRepeat(s)
+            case .clear:
+                t.repeatRule = nil
+                t.repeatFrom = nil
+            case let .set(s):
+                t.repeatRule = s.isEmpty ? nil : try Self.validateRepeat(s)
+                if t.repeatRule == nil { t.repeatFrom = nil }
+            }
+            switch input.repeatFrom {
+            case .unset: break
+            case .clear: t.repeatFrom = nil
+            case let .set(s): t.repeatFrom = try Self.validateRepeatFrom(s)
             }
             if t.schedule == nil {
                 if let r = explicitReminders, !r.isEmpty {
@@ -1148,8 +1183,12 @@ extension LocalDayDoAPI {
                 }
                 t.reminders = []
                 t.repeatRule = nil
+                t.repeatFrom = nil
             }
-            if let tags = input.tags { t.tags = try self.normalizeTags(db, tags, now: now) }
+            if t.repeatRule == nil {
+                t.repeatFrom = nil
+            }
+            if let tags = input.tags { t.tags = try self.normalizeTags(db, tags, existing: Set(t.tags), now: now) }
             switch input.assigneeId {
             case .unset: break
             case .clear: t.assigneeId = nil
@@ -1191,7 +1230,10 @@ extension LocalDayDoAPI {
             if let expected = ifUpdatedAt, t.updatedAt != expected {
                 return try self.task(db, t)
             }
-            if let rule = t.repeatRule.flatMap(Recurrence.init(rrule:)), let s = t.schedule {
+            let meId = try self.me(db).id
+            if let rule = t.repeatRule.flatMap(Recurrence.init(rrule:)),
+               let s = t.schedule,
+               let next = rule.nextOccurrence(after: t.repeatFrom == "completion" ? self.today : s.startDay, notBefore: self.today) {
                 let minutePart = s.startMinute.map(String.init) ?? ""
                 let deterministicId = ID.v5(name: "\(t.id)|\(s.startDay.description)|\(minutePart)")
                 let cloneId = try PurgedId.contains(entity: "task", id: deterministicId, in: db) ? ID.make() : deterministicId
@@ -1203,6 +1245,7 @@ extension LocalDayDoAPI {
                     } else {
                         existing.status = 2
                         existing.completedAt = now
+                        existing.completedBy = meId
                         existing.updatedAt = now
                         try self.saveTask(db, existing)
                         done = existing
@@ -1212,7 +1255,9 @@ extension LocalDayDoAPI {
                     copy.id = cloneId
                     copy.status = 2
                     copy.completedAt = now
+                    copy.completedBy = meId
                     copy.repeatRule = nil
+                    copy.repeatFrom = nil
                     copy.createdAt = existingClone?.createdAt ?? now
                     copy.updatedAt = now
                     try self.saveTask(db, copy)
@@ -1223,19 +1268,16 @@ extension LocalDayDoAPI {
                     let copyId = ID.v5(name: "\(cloneId)|\(item.id)")
                     let existingItem = try ChecklistItemRecord.fetchOne(db, key: copyId)
                     if existingItem == nil || existingItem?.deletedAt != nil {
-                        let copy = ChecklistItemRecord(id: copyId, taskId: cloneId, title: item.title, status: item.status, sortKey: item.sortKey, createdAt: existingItem?.createdAt ?? now, updatedAt: now)
+                        let copy = ChecklistItemRecord(id: copyId, taskId: cloneId, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt, createdAt: existingItem?.createdAt ?? now, updatedAt: now)
                         try Outbox.save(copy, entity: "checklistItem", id: copy.id, in: db, now: now)
                     }
-                    if item.status != 0 {
+                    if item.status != 0 || item.completedAt != nil {
                         item.status = 0
+                        item.completedAt = nil
                         item.updatedAt = now
                         try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
                     }
                 }
-                var next = rule.next(after: s.startDay)
-                // Skip occurrences already in the past when catching up.
-                var guardCount = 0
-                while next < self.today && guardCount < 1000 { next = rule.next(after: next); guardCount += 1 }
                 t.schedule = s.moved(to: next)
                 t.updatedAt = max(now, t.updatedAt + 1)
                 try self.saveTask(db, t)
@@ -1243,6 +1285,7 @@ extension LocalDayDoAPI {
             }
             t.status = 2
             t.completedAt = now
+            t.completedBy = meId
             t.updatedAt = now
             try self.saveTask(db, t)
             return try self.task(db, t)
@@ -1257,6 +1300,7 @@ extension LocalDayDoAPI {
             try self.requirePermission(.writeTasks, in: db, project: p)
             t.status = 0
             t.completedAt = nil
+            t.completedBy = nil
             t.updatedAt = now
             try self.saveTask(db, t)
             return try self.task(db, t)
@@ -1317,6 +1361,39 @@ extension LocalDayDoAPI {
         return try await updateTask(u)
     }
 
+    public func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) async throws -> TodoTask {
+        let now = now()
+        return try await writer.write { db in
+            var t = try self.taskRecord(db, id)
+            let p = try self.projectRecord(db, t.projectId)
+            try self.requirePermission(.writeTasks, in: db, project: p)
+            if afterTaskId == id || beforeTaskId == id {
+                throw DayDoError.invalid("Cannot reorder a task relative to itself")
+            }
+            let after = try afterTaskId.map { try self.taskRecord(db, $0) }
+            let before = try beforeTaskId.map { try self.taskRecord(db, $0) }
+            let afterKey = after?.sortKey
+            let beforeKey = before?.sortKey
+            if let beforeKey, !((afterKey ?? "") < beforeKey) {
+                throw DayDoError.invalid("afterTaskId must sort before beforeTaskId")
+            }
+            if (afterKey.map { $0 < t.sortKey } ?? true) && (beforeKey.map { t.sortKey < $0 } ?? true) {
+                return try self.task(db, t)
+            }
+            let newKey = SortKey.between(afterKey, beforeKey)
+            if let afterKey, !(afterKey < newKey) {
+                throw DayDoError.invalid("Cannot allocate a sort key after afterTaskId")
+            }
+            if let beforeKey, !(newKey < beforeKey) {
+                throw DayDoError.invalid("Cannot allocate a sort key before beforeTaskId")
+            }
+            t.sortKey = newKey
+            t.updatedAt = now
+            try self.saveTask(db, t)
+            return try self.task(db, t)
+        }
+    }
+
     public func postponeOverdue(taskIds: [String]) async throws -> Int {
         guard !taskIds.isEmpty else { return 0 }
         let idSet = Set(taskIds)
@@ -1353,7 +1430,7 @@ extension LocalDayDoAPI {
             let last = try String.fetchOne(db, sql: "SELECT MAX(sortKey) FROM checklistItem WHERE taskId = ?", arguments: [taskId])
             let item = ChecklistItemRecord(id: ID.make(), taskId: taskId, title: title, status: 0, sortKey: SortKey.after(last), createdAt: now, updatedAt: now)
             try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
-            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey)
+            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt)
         }
     }
 
@@ -1365,10 +1442,13 @@ extension LocalDayDoAPI {
             let p = try self.projectRecord(db, t.projectId)
             try self.requirePermission(.writeTasks, in: db, project: p)
             if let title { item.title = title }
-            if let done { item.status = done ? 1 : 0 }
+            if let done {
+                item.status = done ? 1 : 0
+                item.completedAt = done ? now : nil
+            }
             item.updatedAt = now
             try Outbox.save(item, entity: "checklistItem", id: item.id, in: db, now: now)
-            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey)
+            return ChecklistItem(id: item.id, title: item.title, status: item.status, sortKey: item.sortKey, completedAt: item.completedAt)
         }
     }
 
@@ -1410,11 +1490,96 @@ extension LocalDayDoAPI {
         }
     }
 
+    private func canRewriteTaskTags(
+        projectId: String,
+        in db: Database,
+        permissionCache: inout [String: Bool],
+        nonSharedCache: inout [String: Bool]
+    ) throws -> Bool {
+        guard try canWriteTasks(projectId: projectId, in: db, cache: &permissionCache) else {
+            return false
+        }
+        if let cached = nonSharedCache[projectId] { return cached }
+        let isNonShared: Bool
+        if let p = try ProjectRecord.fetchOne(db, key: projectId), p.deletedAt == nil {
+            isNonShared = p.isInbox ? true : !(try project(db, p)).isShared
+        } else {
+            isNonShared = false
+        }
+        nonSharedCache[projectId] = isNonShared
+        return isNonShared
+    }
+
+    private static func normalizedTagLabel(_ raw: String) throws -> String {
+        guard let label = cleanTagLabel(raw) else { throw DayDoError.invalid("Tag label is required") }
+        return label
+    }
+
     public func updateTag(name: String, label: String?, color: String?) async throws -> Tag {
+        let normalizedLabel = try label.map(Self.normalizedTagLabel)
         let now = now()
+        let oldKey = name.lowercased()
         return try await writer.write { db in
-            guard var rec = try TagRecord.fetchOne(db, key: name.lowercased()), rec.deletedAt == nil else { throw DayDoError.notFound("tag", name) }
-            if let label { rec.label = label }
+            guard var rec = try TagRecord.fetchOne(db, key: oldKey), rec.deletedAt == nil else {
+                throw DayDoError.notFound("tag", name)
+            }
+            if let normalizedLabel {
+                let newKey = normalizedLabel.lowercased()
+                if newKey != rec.name {
+                    let target: TagRecord
+                    if var existing = try TagRecord.fetchOne(db, key: newKey) {
+                        if existing.deletedAt == nil {
+                            target = existing
+                        } else {
+                            existing.label = normalizedLabel
+                            existing.color = color ?? rec.color
+                            existing.deletedAt = nil
+                            existing.updatedAt = now
+                            try Outbox.save(existing, entity: "tag", id: newKey, key: ["name": newKey], in: db, now: now)
+                            target = existing
+                        }
+                    } else {
+                        let created = TagRecord(
+                            name: newKey,
+                            label: normalizedLabel,
+                            color: color ?? rec.color,
+                            sortKey: rec.sortKey,
+                            createdAt: now,
+                            updatedAt: now
+                        )
+                        try Outbox.save(created, entity: "tag", id: newKey, key: ["name": newKey], in: db, now: now)
+                        target = created
+                    }
+                    rec.deletedAt = now
+                    rec.updatedAt = now
+                    try Outbox.save(rec, entity: "tag", id: oldKey, key: ["name": oldKey], in: db, now: now)
+
+                    var permissionCache: [String: Bool] = [:]
+                    var nonSharedCache: [String: Bool] = [:]
+                    for var t in try TaskRecord.fetchAll(db) where t.tags.contains(oldKey) {
+                        guard try self.canRewriteTaskTags(
+                            projectId: t.projectId,
+                            in: db,
+                            permissionCache: &permissionCache,
+                            nonSharedCache: &nonSharedCache
+                        ) else { continue }
+                        var rewritten: [String] = []
+                        for tag in t.tags {
+                            let mapped = tag == oldKey ? newKey : tag
+                            if !rewritten.contains(mapped) {
+                                rewritten.append(mapped)
+                            }
+                        }
+                        if rewritten != t.tags {
+                            t.tags = rewritten
+                            t.updatedAt = now
+                            try self.saveTask(db, t)
+                        }
+                    }
+                    return Tag(name: target.name, label: target.label, color: target.color, activeCount: 0)
+                }
+                rec.label = normalizedLabel
+            }
             if let color { rec.color = color }
             rec.updatedAt = now
             try Outbox.save(rec, entity: "tag", id: rec.name, key: ["name": rec.name], in: db, now: now)
@@ -1426,10 +1591,18 @@ extension LocalDayDoAPI {
         let now = now()
         let key = name.lowercased()
         try await writer.write { db in
-            guard var rec = try TagRecord.fetchOne(db, key: key), rec.deletedAt == nil else { throw DayDoError.notFound("tag", name) }
+            guard var rec = try TagRecord.fetchOne(db, key: key), rec.deletedAt == nil else {
+                throw DayDoError.notFound("tag", name)
+            }
             var permissionCache: [String: Bool] = [:]
+            var nonSharedCache: [String: Bool] = [:]
             for var t in try TaskRecord.fetchAll(db) where t.tags.contains(key) {
-                guard try self.canWriteTasks(projectId: t.projectId, in: db, cache: &permissionCache) else { continue }
+                guard try self.canRewriteTaskTags(
+                    projectId: t.projectId,
+                    in: db,
+                    permissionCache: &permissionCache,
+                    nonSharedCache: &nonSharedCache
+                ) else { continue }
                 t.tags.removeAll { $0 == key }
                 t.updatedAt = now
                 try self.saveTask(db, t)

@@ -117,10 +117,14 @@ struct DayDoApp: App {
         from oldPhase: ScenePhase,
         to phase: ScenePhase,
         model: AppModel,
-        coordinator: DatabaseSuspensionCoordinator
+        coordinator: DatabaseSuspensionCoordinator,
+        scheduleBackgroundRefresh: @MainActor () -> Void = AppLifecycleCoordinator.defaultScheduleBackgroundRefresh
     ) {
         if phase == .background {
             coordinator.enterBackground()
+            if model.syncEnabled && model.isSignedIn {
+                scheduleBackgroundRefresh()
+            }
             return
         }
         if oldPhase == .background {
@@ -195,6 +199,9 @@ struct DayDoApp: App {
                 }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        .dayDoBackgroundRefresh(identifier: AppLifecycleCoordinator.backgroundRefreshTaskIdentifier) { [lifecycleCoordinator] in
+            await lifecycleCoordinator.performBackgroundRefresh()
+        }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("新增任務") {
@@ -256,6 +263,56 @@ struct DayDoApp: App {
                     .disabled(!model.isSignedIn || model.hasActiveRootSheet || model.tab != .calendar)
                 }
             }
+            if Platform.isMac {
+                CommandMenu("任務") {
+                    let selectedTask = model.selectedTaskForMenu
+                    let canAct = selectedTask != nil
+                    let isDone = selectedTask.map { model.displaysCompleted($0) } ?? false
+                    // Space/Return/Delete remain owned by SelectionShortcutBridge (respecting text input and Zhuyin IME).
+                    Button(isDone ? "取消完成" : "完成") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.toggleSelectedTaskCompletion(id: id)
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Button("今天") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.today)
+                    }
+                    .disabled(!canAct)
+                    Button("明天") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.tomorrow)
+                    }
+                    .disabled(!canAct)
+                    Button("下週一") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.nextMonday)
+                    }
+                    .disabled(!canAct)
+                    Button("清除日期") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.clearTaskDate(id: id)
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Menu("優先級") {
+                        ForEach(AppModel.priorityMenuOrder, id: \.self) { priority in
+                            Button(priority.label) {
+                                guard let id = model.selectedTaskForMenu?.id else { return }
+                                model.setTaskPriority(id: id, priority)
+                            }
+                        }
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Button("刪除", role: .destructive) {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.deleteSelectedTask(id: id)
+                    }
+                    .disabled(!canAct)
+                }
+            }
         }
 
 #if targetEnvironment(macCatalyst)
@@ -276,6 +333,19 @@ struct DayDoApp: App {
             height: StickyNoteMetrics.defaultSize.height
         )
         .handlesExternalEvents(matching: [])
+#endif
+    }
+}
+
+private extension Scene {
+    func dayDoBackgroundRefresh(
+        identifier: String,
+        action: @escaping @Sendable () async -> Void
+    ) -> some Scene {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        backgroundTask(.appRefresh(identifier), action: action)
+#else
+        self
 #endif
     }
 }

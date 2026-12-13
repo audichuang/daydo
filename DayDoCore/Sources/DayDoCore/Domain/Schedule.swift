@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// When a task happens, stored as wall-clock values.
 ///
@@ -235,9 +236,18 @@ extension Schedule {
 
     static func iso(_ day: LocalDay, _ minute: Int, _ tz: TimeZone) -> String {
         let date = day.date(minute: minute, in: tz)
-        let f = ISO8601DateFormatter()
-        f.timeZone = tz
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: date)
+        // Creating a formatter per call dominated calendar projection (a year of daily repeats).
+        return isoFormatters.withLock { cache in
+            let f = cache[tz.identifier] ?? {
+                let f = ISO8601DateFormatter()
+                f.timeZone = tz
+                f.formatOptions = [.withInternetDateTime]
+                cache[tz.identifier] = f
+                return f
+            }()
+            return f.string(from: date)
+        }
     }
+
+    private static let isoFormatters = Mutex<[String: ISO8601DateFormatter]>([:])
 }

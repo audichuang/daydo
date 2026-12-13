@@ -33,8 +33,13 @@ info:
       All-day tasks use plain dates and `due` is the inclusive last day.
     - Reminders are TickTick trigger strings: `TRIGGER:-PT15M`, `TRIGGER:PT0S`,
       `TRIGGER:-P1D`, all-day `TRIGGER:P0DT9H0M0S`. They require a date.
-    - repeat is an RRULE (`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`). Completing a
-      repeating task stores a completed copy and moves the task to its next date.
+    - repeat is an RRULE (`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`). Writes accept only
+      `FREQ` (DAILY/WEEKLY/MONTHLY/YEARLY), `INTERVAL` (1–999), non-ordinal `BYDAY`
+      (two-letter codes), single `BYMONTHDAY` (1–31), and `UNTIL` (`YYYYMMDD`, or
+      `YYYYMMDDTHHMMSSZ` truncated to its date); unsupported parts (`COUNT`, ordinal `BYDAY`,
+      `BYSETPOS`, `BYMONTH`, `BYYEARDAY`, `WKST`) are rejected. Reads stay lenient for
+      existing rules. Completing a repeating task stores a completed copy and moves the
+      task to its next date, or completes the task itself when the next date is past `UNTIL`.
     - Partial updates: an absent key leaves a field alone, `null` clears it.
 servers:
   - url: https://api.daydo.example/v1
@@ -429,6 +434,25 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /tasks/{task_id}/reorder:
+    parameters: [{ $ref: "#/components/parameters/TaskId" }]
+    post:
+      operationId: reorder_task
+      description: Reorders the task's manual sort_key strictly between after_task_id and before_task_id (either may be null for an open end). No-op if the task already sits between them; returns 400 unless after_task_id sorts before before_task_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                after_task_id: { type: [string, "null"], description: Neighbor task ID to place after; null places before before_task_id at the start. }
+                before_task_id: { type: [string, "null"], description: Neighbor task ID to place before; null places after after_task_id at the end. }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /tasks/{task_id}/items:
     parameters: [{ $ref: "#/components/parameters/TaskId" }]
     post:
@@ -522,12 +546,13 @@ paths:
     parameters: [{ name: name, in: path, required: true, description: Lowercased tag key, schema: { type: string } }]
     patch:
       operationId: update_tag
+      description: Updates a tag's label and/or color. Case-only or color-only changes update in place. When the lowercased label changes, creates or revives the tag under the new key (or merges into an existing live tag, keeping its color), soft-deletes the old tag row, and rewrites the key only on writable tasks in non-shared projects (inbox or member count <= 1); shared tasks keep the old key.
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { label: { type: string }, color: { type: string } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Tag" } } } }
     delete:
       operationId: delete_tag
-      description: Removes the tag from every task.
+      description: Soft-deletes the tag and removes it only from writable tasks in non-shared projects (inbox or member count <= 1); tasks in shared projects keep the tag key.
       responses: { "204": { description: Deleted } }
 components:
   securitySchemes:
@@ -658,7 +683,12 @@ components:
         timezone: { type: [string, "null"], description: IANA zone; null = floating }
     ChecklistItem:
       type: object
-      properties: { id: { type: string }, title: { type: string }, status: { type: integer, enum: [0, 1] }, sort_key: { type: string } }
+      properties:
+        id: { type: string }
+        title: { type: string }
+        status: { type: integer, enum: [0, 1] }
+        sort_key: { type: string }
+        completed_at: { type: [integer, "null"] }
     Attachment:
       type: object
       properties:
@@ -687,7 +717,8 @@ components:
         all_day: { type: boolean }
         timezone: { type: [string, "null"] }
         reminders: { type: array, items: { type: string } }
-        repeat: { type: [string, "null"] }
+        repeat: { type: [string, "null"], description: "RRULE using FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD)." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null = scheduled due date, 'completion' = completion date." }
         tags: { type: array, items: { type: string } }
         items: { type: array, items: { $ref: "#/components/schemas/ChecklistItem" } }
         assignee_id: { type: [string, "null"] }
@@ -695,6 +726,7 @@ components:
         owner_id: { type: string, readOnly: true, description: Effective task owner member id (assignee if set, otherwise list owner or current user for inbox) }
         sort_key: { type: string }
         completed_at: { type: [integer, "null"] }
+        completed_by: { type: [string, "null"], readOnly: true, description: "Member id who completed the task (cleared on uncomplete)." }
         created_at: { type: integer }
         updated_at: { type: integer }
         deleted_at: { type: [integer, "null"] }
@@ -735,7 +767,8 @@ components:
         schedule: { $ref: "#/components/schemas/Schedule" }
         reminders: { type: array, items: { type: string }, example: ["TRIGGER:-PT15M"] }
         reminder: { type: string, description: Comma-separated triggers (ticktick-mcp form) }
-        repeat: { type: string, example: "RRULE:FREQ=DAILY" }
+        repeat: { type: string, example: "RRULE:FREQ=DAILY", description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); rejects COUNT, ordinal BYDAY, BYSETPOS, BYMONTH, BYYEARDAY, WKST." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null = scheduled due date, 'completion' = completion date (cleared when repeat is absent)." }
         subtasks: { type: array, items: { type: string } }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: string }
@@ -756,7 +789,8 @@ components:
         schedule: { oneOf: [{ $ref: "#/components/schemas/Schedule" }, { type: "null" }] }
         reminders: { type: array, items: { type: string } }
         reminder: { type: string }
-        repeat: { type: [string, "null"] }
+        repeat: { type: [string, "null"], description: "RRULE supporting FREQ, INTERVAL (1–999), non-ordinal BYDAY, single BYMONTHDAY (1–31), and optional UNTIL (YYYYMMDD or YYYYMMDDTHHMMSSZ truncated to date); null or \"\" clears repeat." }
+        repeat_from: { type: [string, "null"], enum: [completion, null], description: "Base date for the next repeating occurrence: null or \"\" resets to scheduled due date, 'completion' repeats from completion date (cleared whenever repeat or schedule is cleared)." }
         subtasks: { type: array, items: { type: string }, description: Replaces the whole checklist }
         tags: { type: array, items: { type: string } }
         assignee_id: { type: [string, "null"] }

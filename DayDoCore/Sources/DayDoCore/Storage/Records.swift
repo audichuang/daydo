@@ -93,11 +93,15 @@ struct TaskRecord: Codable, Hashable, Sendable, FetchableRecord, PersistableReco
     var timeZone: String?
     var reminders: [String]
     var repeatRule: String?
+    /// nil = repeat from scheduled due date; "completion" = repeat from completion date.
+    var repeatFrom: String? = nil
     var tags: [String]
     var assigneeId: String?
     var countdown: Bool = false
     var sortKey: String
     var completedAt: EpochMillis?
+    /// Member id who completed the task (cleared on uncomplete).
+    var completedBy: String? = nil
     /// Original text when the task was imported (mail, share sheet).
     var sourceRaw: String?
     /// Human note describing what the import cleaned up.
@@ -129,6 +133,7 @@ struct ChecklistItemRecord: Codable, Hashable, Sendable, FetchableRecord, Persis
     /// 0 open, 1 done (TickTick uses 0/1 for items).
     var status: Int
     var sortKey: String
+    var completedAt: EpochMillis? = nil
     var createdAt: EpochMillis
     var updatedAt: EpochMillis
     var deletedAt: EpochMillis?
@@ -169,14 +174,6 @@ struct AttachmentRecord: Codable, Hashable, Sendable, FetchableRecord, Persistab
     static let pendingUploadWhereClause = """
         \(localOnlyFileWhereClause)
         AND fileUploadFailed = 0
-        AND NOT EXISTS (
-            SELECT 1 FROM "change"
-            WHERE entity = 'attachment'
-              AND entityId = attachment.id
-              AND op = 'upsert'
-              AND result = 'rejected'
-              AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')
-        )
         """
 
     var id: String
@@ -193,7 +190,8 @@ struct AttachmentRecord: Codable, Hashable, Sendable, FetchableRecord, Persistab
     var deletedAt: EpochMillis?
     /// Local-only: epoch ms when file content was confirmed stored on the server.
     var fileUploadedAt: EpochMillis? = nil
-    /// Local-only: true when file upload hit a permanent error (400/403/410/413).
+    /// Local-only: true when file upload hit a permanent error (400/403/410/413)
+    /// or the attachment create op was rejected by the server.
     var fileUploadFailed: Bool = false
 
     enum CodingKeys: String, CodingKey {

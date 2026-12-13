@@ -116,6 +116,8 @@ final class AppModel {
     }
     /// Unsent quick-add titles per scope; kept here so switching list/kanban (which rebuilds TaskListScreen) does not drop them.
     var quickAddDrafts: [TaskScope: String] = [:]
+    /// Dismissed date hint per scope, kept alongside the draft text across list switches.
+    var quickAddHints: [TaskScope: QuickAddHintState] = [:]
     var scope: TaskScope = .smart(.today) {
         didSet {
             if oldValue != scope {
@@ -143,7 +145,10 @@ final class AppModel {
 
     private(set) var detailTaskId: String?
     private(set) var selectedTaskId: String?
+    private(set) var selectedTask: TodoTask?
     private(set) var selectedTaskRow: TaskRowSelection?
+    private var selectedTaskGeneration: UInt64 = 0
+    private var selectedTaskLoadTask: Task<Void, Never>?
     private(set) var calendarInspectorTaskId: String?
     private(set) var searchInspectorTaskId: String?
 
@@ -179,11 +184,21 @@ final class AppModel {
         switch pane {
         case .tasks:
             selectedTaskId = id
+            selectedTaskGeneration &+= 1
+            selectedTaskLoadTask?.cancel()
+            selectedTaskLoadTask = nil
             if let id {
+                if selectedTask?.id != id {
+                    selectedTask = nil
+                }
                 if selectedTaskRow?.taskId != id {
                     selectedTaskRow = visibleTaskRows.first { $0.taskId == id }
                 }
+                selectedTaskLoadTask = Task { [weak self] in
+                    await self?.refreshSelectedTask()
+                }
             } else {
+                selectedTask = nil
                 selectedTaskRow = nil
             }
         case .calendar:
@@ -268,6 +283,8 @@ final class AppModel {
     /// Compose request from a widget "+" tap while a root sheet was open;
     /// consumed by `flushPendingPresentations()` once the sheet dismisses.
     private(set) var pendingWidgetCompose = false
+    /// List a queued widget compose targets (`daydo://compose/<projectId>`); nil = default list.
+    private(set) var pendingWidgetComposeProjectId: String?
     var pendingWidgetDeepLink: WidgetDeepLink?
     var calendarNavigationDay: LocalDay?
     /// Set with every `calendarNavigationDay`: the "+N" deep link opens that day in the day view.
@@ -499,7 +516,7 @@ final class AppModel {
     }
 
     @discardableResult
-    func createQuickTask(title: String, in scope: TaskScope) async -> TodoTask? {
+    func createQuickTask(title: String, in scope: TaskScope, schedule: Schedule? = nil) async -> TodoTask? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, canCompose(in: scope) else { return nil }
         var req = composeRequest(for: scope)
@@ -512,7 +529,7 @@ final class AppModel {
         let input = CreateTaskInput(
             projectId: resolvedProjectId(for: req),
             title: trimmed,
-            schedule: req.day.map { .allDay($0) },
+            schedule: schedule ?? req.day.map { .allDay($0) },
             tags: resolvedTags(for: req),
             assigneeId: req.assigneeId
         )
@@ -543,12 +560,55 @@ final class AppModel {
         selectionScrollTrigger += 1
     }
 
+    func refreshSelectedTask() async {
+        guard let id = selectedTaskId else {
+            if selectedTask != nil { selectedTask = nil }
+            return
+        }
+        // Keep the cached task while locked or when the read fails so the menu does not stay disabled.
+        guard !isSignOutLocked else { return }
+        let generation = selectedTaskGeneration
+        let fetched = try? await api.getTask(id: id)
+        guard !Task.isCancelled,
+              !isSignOutLocked,
+              selectedTaskGeneration == generation,
+              selectedTaskId == id,
+              let fetched else { return }
+        if selectedTask != fetched {
+            selectedTask = fetched
+        }
+    }
+
+    /// Selected Tasks-tab task eligible for the Mac 「任務」 menu bar actions.
+    /// Nil when signed out, locked for sign-out, a root sheet is active, the inline date/subpage is open, outside the
+    /// Tasks tab, in Trash, nothing is selected, the task is soft-deleted, or the list
+    /// is view-only.
+    var selectedTaskForMenu: TodoTask? {
+        guard isSignedIn,
+              !isSignOutLocked,
+              !hasActiveRootSheet,
+              tab == .tasks,
+              scope != .smart(.trash),
+              let id = selectedTaskId,
+              inlineDetailSubpageTaskId != id else {
+            return nil
+        }
+        if case .project(let projectId) = scope, isViewer(projectId: projectId) {
+            return nil
+        }
+        guard let task = selectedTask,
+              task.id == id,
+              task.deletedAt == nil,
+              !isViewer(projectId: task.projectId) else {
+            return nil
+        }
+        return task
+    }
+
     func toggleSelectedTaskCompletion(id: String) {
         guard scope != .smart(.trash) else { return }
         Task {
-            guard let task = try? await api.getTask(id: id),
-                  task.deletedAt == nil,
-                  !isViewer(projectId: task.projectId) else { return }
+            guard let task = await editableTask(id: id) else { return }
             toggleComplete(task)
         }
     }
@@ -631,7 +691,7 @@ final class AppModel {
             return
         }
         if pendingWidgetCompose {
-            openComposeFromWidget()
+            openComposeFromWidget(projectId: pendingWidgetComposeProjectId)
         }
     }
     var composing: ComposeRequest?
@@ -916,6 +976,9 @@ final class AppModel {
     var now: Date { store.now }
     var timeZone: TimeZone { store.timeZone }
     var today: LocalDay { store.today }
+    var tomorrow: LocalDay { today.adding(days: 1) }
+    var nextMonday: LocalDay { today.nextMonday }
+    static let priorityMenuOrder: [Priority] = [.high, .medium, .low, .none]
     var editableProjects: [Project] { projects.filter { !$0.isViewer } }
 
     func project(_ id: String?) -> Project? { projects.first { $0.id == id } }
@@ -1017,6 +1080,7 @@ final class AppModel {
             if tags != newTags { tags = newTags }
             if members != newMembers { members = newMembers }
             if counts != newCounts { counts = newCounts }
+            await refreshSelectedTask()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1096,6 +1160,7 @@ final class AppModel {
 
     func cancelSignOutConfirmation() {
         isConfirmingSignOut = false
+        Task { await refreshSelectedTask() }
     }
 
     func cancelAndWaitPendingOptimisticWrites() async {
@@ -1155,6 +1220,59 @@ final class AppModel {
         let request = input
         if await perform({ try await $0.updateTask(request) }) != nil, postponed {
             postponeHapticTrigger += 1
+        }
+    }
+
+    /// Fresh task for quick actions; nil when locked for sign-out, missing, soft-deleted or view-only.
+    private func editableTask(id: String) async -> TodoTask? {
+        guard !isSignOutLocked,
+              let task = try? await api.getTask(id: id),
+              !isSignOutLocked,
+              task.deletedAt == nil,
+              !isViewer(projectId: task.projectId) else { return nil }
+        return task
+    }
+
+    /// Moves a task to `day`, preserving any existing time/duration (or creating an all-day schedule).
+    /// Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func setTaskDay(id: String, _ day: LocalDay) -> Task<Void, Never> {
+        Task {
+            guard let task = await editableTask(id: id) else { return }
+            let schedule = Schedule.moved(task.schedule, to: day)
+            await moveTask(task, to: schedule)
+        }
+    }
+
+    /// Clears a task's schedule (and any repeat rule via `DayDoAPI.updateTask`).
+    /// Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func clearTaskDate(id: String) -> Task<Void, Never> {
+        Task {
+            guard await editableTask(id: id) != nil else { return }
+            var input = UpdateTaskInput(taskId: id)
+            input.schedule = .clear
+            let request = input
+            _ = await perform { try await $0.updateTask(request) }
+        }
+    }
+
+    /// Updates a task's priority. Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func setTaskPriority(id: String, _ priority: Priority) -> Task<Void, Never> {
+        Task {
+            guard await editableTask(id: id) != nil else { return }
+            var input = UpdateTaskInput(taskId: id)
+            input.priority = priority
+            let request = input
+            _ = await perform { try await $0.updateTask(request) }
+        }
+    }
+
+    /// Manually reorders a task between two optional neighbor tasks in the same section.
+    func reorderTask(id: String, afterTaskId: String?, beforeTaskId: String?) {
+        Task {
+            await perform { try await $0.reorderTask(id: id, afterTaskId: afterTaskId, beforeTaskId: beforeTaskId) }
         }
     }
 
@@ -1510,6 +1628,7 @@ final class AppModel {
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetCompose = false
+        pendingWidgetComposeProjectId = nil
         pendingWidgetDeepLink = nil
         pendingQuickAddFocus = false
         calendarNavigationDay = nil
@@ -1572,6 +1691,12 @@ final class AppModel {
             scope = .smart(.today)
         case .compose:
             openComposeFromWidget()
+        case .composeInList(let projectId):
+            openComposeFromWidget(projectId: projectId)
+        case .project(let id):
+            drawerOpen = false
+            tab = .tasks
+            scope = project(id) != nil ? .project(id) : .smart(.today)
         case .task(let id):
             openDetailFromNotification(id)
         case .calendar(let day):
@@ -1581,19 +1706,24 @@ final class AppModel {
         }
     }
 
-    private func openComposeFromWidget() {
+    /// `projectId` nil = default list. A newer request replaces a queued one, list included.
+    private func openComposeFromWidget(projectId: String? = nil) {
         drawerOpen = false
         if hasActiveRootSheet {
             if composing == nil {
                 pendingWidgetCompose = true
+                pendingWidgetComposeProjectId = projectId
             }
             return
         }
         pendingWidgetCompose = false
+        pendingWidgetComposeProjectId = nil
         if isMac {
             tab = .tasks
-            scope = .smart(.today)
+            scope = projectId.flatMap { project($0) }.map { .project($0.id) } ?? .smart(.today)
             requestQuickAddFocus()
+        } else if let projectId {
+            openComposer(ComposeRequest(projectId: projectId))
         } else {
             openComposer(ComposeRequest(day: today))
         }
@@ -1650,6 +1780,35 @@ final class AppModel {
         } catch {
             // Unexpected error; keep local state intact.
         }
+    }
+
+    /// Runs a single background sync (pull + push) and reloads all widget timelines.
+    /// The caller (`AppLifecycleCoordinator`) owns DB resume/re-suspend around this call.
+    func backgroundRefresh(
+        reloadWidgets: @MainActor () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) async {
+        guard syncEnabled else { return }
+        // On cold background launch, `launch()` has not run yet so `isSignedIn` is still false;
+        // verify persisted session state while DB access is resumed.
+        if !ready && !isSignedIn {
+            let signedIn = (try? await syncEngine.isSignedIn) ?? false
+            guard signedIn else { return }
+            isSignedIn = true
+        }
+        guard isSignedIn else { return }
+        guard !Task.isCancelled else { return }
+
+        await runSyncNow()
+        guard !Task.isCancelled else { return }
+
+        reloadWidgets()
+    }
+
+    func cancelPendingBackgroundSyncTasks() {
+        retrySyncTask?.cancel()
+        retrySyncTask = nil
+        widgetReloadTask?.cancel()
+        widgetReloadTask = nil
     }
 
     func handleErrorIfSignedOut(_ error: Error) async -> Bool {

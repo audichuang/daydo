@@ -100,6 +100,14 @@ const ALL = ['src', 'routes', 'crons', 'durable-objects'];
 
 const GUARDS: Guard[] = [
   {
+    // complete_task and complete_tasks must agree on which tasks advance to the next occurrence.
+    name: 'MCP tools decide "repeating" only via isRepeatingOpen in src/mcp/tools/tasks.ts',
+    dirs: ['src/mcp'],
+    pattern: /\bparseRecurrence\(/,
+    allow: ['src/mcp/tools/tasks.ts'],
+    bad: ["const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;"],
+  },
+  {
     name: 'updatedAt bump stays in serverops/writer.ts',
     dirs: ['src'],
     pattern: /Math\.max\((now|nowMs|Date\.now\(\)|systemNow\(\)|nowOf\(ctx\)), *Number\(/,
@@ -123,6 +131,15 @@ const GUARDS: Guard[] = [
       'const sameValue = Object.is;',
       "const SCHEDULE_KEYS = ['dueAt'];",
     ],
+  },
+  {
+    // Reopening must also clear completedBy; ICS once wrote status/completedAt by hand and left it stale.
+    name: 'task status 0/2 literal writes only in src/serverops/taskWrites.ts (completedFields/reopenedFields)',
+    dirs: ALL,
+    pattern: /\bstatus\s*(?::|=)\s*[02]\s*[,;}]/,
+    allow: ['src/serverops/taskWrites.ts'],
+    bad: ['delta.status = 0;', 'delta.status = 2;', 'set: { status: 0, completedAt: null }', '{ status: 2 }'],
+    good: ['Each task carries status: 0 active or 2 completed.', 'if (row.status === 2) return;', 'Object.assign(delta, reopenedFields());'],
   },
   {
     name: "'u:' scope prefix literal only in src/sync/scopeName.ts",
@@ -571,5 +588,11 @@ describe('architecture guards', () => {
       );
       expect(src, `${rel} must call newRowPreconditionDenial`).toMatch(/\bnewRowPreconditionDenial\(/);
     }
+  });
+});
+
+describe('MCP result cap', () => {
+  it('has a single cap constant (MAX_LIMIT), no second copy of the 200 rule', () => {
+    expect(matchingFiles(['src/mcp'], /\bSEARCH_LIMIT\b/)).toEqual([]);
   });
 });

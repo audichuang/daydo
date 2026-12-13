@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   describe,
   expect,
@@ -24,6 +21,16 @@ import {
   taskRow,
   pulled,
 } from './helpers/serverHarness';
+import {
+  FIX_COPY_ID,
+  FIX_ITEM_COPY_ID,
+  FIX_ITEM_ID,
+  FIX_MEMBER_ID,
+  FIX_NOW,
+  FIX_PROJECT_ID,
+  FIX_TASK_ID,
+  fixtureOp,
+} from './helpers/appFixture';
 
 type Harness = ReturnType<typeof createServerHarness>;
 
@@ -41,23 +48,6 @@ const mcpOps = (h: Harness) => h.calls.filter((c) => c.deviceId === 'mcp').flatM
 
 const mcpCalls = (h: Harness) => h.calls.filter((c) => c.deviceId === 'mcp');
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fixturePath = path.resolve(__dirname, '../../spec/fixtures/sync-ops.json');
-const FIXTURE = JSON.parse(readFileSync(fixturePath, 'utf8')) as { ops: Array<Record<string, any>> };
-const FIX_NOW = 1794715200000; // 2026-11-15 12:00 Asia/Taipei, the App's clock when it wrote the fixture
-const FIX_PROJECT_ID = '01a1ef06-b334-77f8-87b9-bde8242af560';
-const FIX_TASK_ID = '01a1ef06-b34a-7d85-86a8-d4f2b004f094';
-const FIX_COPY_ID = '90507cf8-1026-5591-aa81-b3335371de82';
-const FIX_ITEM_ID = '01a1ef06-b34a-79dc-be0e-4f3db4f50359';
-const FIX_ITEM_COPY_ID = '43c56c93-c1b9-59ae-aa1c-2d7e93f0f211';
-const FIX_MEMBER_ID = '01a1ef06-b325-7b4b-a977-cd79561b2f45';
-
-/** The fixture op that writes `entityId`, the n-th one when it is written several times. */
-function fixtureOp(entityId: string, nth = 0): Record<string, any> {
-  const op = FIXTURE.ops.filter((o) => o.entityId === entityId)[nth];
-  if (!op) throw new Error(`fixture has no op #${nth} for ${entityId}`);
-  return op;
-}
 
 /** p1 with a weekly 09:00 task `rep` from 2026-11-15 (Asia/Taipei). */
 async function seedRepeating(h: Harness, extra: Record<string, unknown> = {}) {
@@ -86,10 +76,10 @@ function createHarness(getNow: GetNow = () => FIX_NOW) {
 }
 
 describe('M12 registry', () => {
-  it('registers complete_task as idempotent-write without TickTick or habit wording', () => {
+  it('registers complete_task as write without TickTick or habit wording', () => {
     const def = TOOL_DEFS.find((t) => t.name === 'complete_task');
     expect(def).toBeDefined();
-    expect(HINTS.complete_task).toBe('idempotent-write');
+    expect(HINTS.complete_task).toBe('write');
     expect(def!.description).not.toMatch(/ticktick|habit/i);
     expect(def!.inputSchema.required).toEqual(['project_id', 'task_id']);
   });
@@ -102,11 +92,16 @@ describe('M12 complete_task, one-off tasks', () => {
     h.calls.length = 0;
     const r = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 't1' });
     expect(r.isError, r.text).toBe(false);
-    expect(r.json).toMatchObject({ id: 't1', status: 2, completed_at: FIX_NOW });
+    expect(r.json).toMatchObject({ id: 't1', status: 2, completed_at: FIX_NOW, completed_by: 'm-a', repeat_from: null });
     const ops = mcpOps(h);
     expect(ops).toHaveLength(1);
-    expect(ops[0]!.row).toMatchObject({ id: 't1', status: 2, completedAt: FIX_NOW });
-    expect(pulled(await h.pull('u-a'), 'task', 't1')).toMatchObject({ status: 2, completedAt: FIX_NOW });
+    expect(ops[0]!.row).toMatchObject({ id: 't1', status: 2, completedAt: FIX_NOW, completedBy: 'm-a' });
+    expect(pulled(await h.pull('u-a'), 'task', 't1')).toMatchObject({ status: 2, completedAt: FIX_NOW, completedBy: 'm-a' });
+
+    const reopened = await call(h, 'u-a', 'uncomplete_task', { project_id: 'p1', task_id: 't1' });
+    expect(reopened.isError, reopened.text).toBe(false);
+    expect(reopened.json).toMatchObject({ id: 't1', status: 0, completed_at: null, completed_by: null });
+    expect(pulled(await h.pull('u-a'), 'task', 't1')?.completedBy).toBeUndefined();
   });
 
   it('returns an already completed task unchanged without pushing', async () => {
@@ -152,8 +147,8 @@ describe('M12 complete_task, repeating tasks', () => {
 
     const r = await call(h, 'u-a', 'complete_task', { project_id: project.id, task_id: FIX_TASK_ID });
     expect(r.isError, r.text).toBe(false);
-    expect(r.json).toMatchObject({ id: FIX_COPY_ID, status: 2, completed_at: FIX_NOW, repeat: null, title: '每週讀書會' });
-    expect(r.json.items.map((i: any) => i.id)).toEqual([FIX_ITEM_COPY_ID]);
+    expect(r.json).toMatchObject({ id: FIX_COPY_ID, status: 2, completed_at: FIX_NOW, completed_by: FIX_MEMBER_ID, repeat: null, repeat_from: null, title: '每週讀書會' });
+    expect(r.json.items.map((i: any) => [i.id, i.completed_at])).toEqual([[FIX_ITEM_COPY_ID, null]]);
   });
 
   it('takes today from the task zone, or DEFAULT_TIMEZONE for floating tasks', async () => {
@@ -175,6 +170,77 @@ describe('M12 complete_task, repeating tasks', () => {
     expect(r.isError).toBe(true);
     expect(mcpCalls(h)).toEqual([]);
     expect(pulled(await h.pull('u-a'), 'task', await repCopyId())).toBeUndefined();
+  });
+
+  it('completes the original task directly when the next occurrence is past UNTIL', async () => {
+    const h = createHarness();
+    await seedRepeating(h, { startDay: '2026-11-15', endDay: '2026-11-15', repeatRule: 'RRULE:FREQ=DAILY;UNTIL=20261115' });
+    await h.devicePush('u-a', [
+      deviceOp(h, 'checklistItem', { id: 'c1', taskId: 'rep', title: 'step', status: 1, sortKey: 'i', createdAt: FIX_NOW, updatedAt: FIX_NOW }),
+    ]);
+    h.calls.length = 0;
+
+    const r = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 'rep' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json).toMatchObject({ id: 'rep', status: 2, completed_at: FIX_NOW, completed_by: 'm-a' });
+    expect(r.json.items.map((i: any) => [i.id, i.status, i.completed_at])).toEqual([['c1', 1, null]]);
+
+    const ops = mcpOps(h);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]!.entityId).toBe('rep');
+    const res = await h.pull('u-a');
+    expect(pulled(res, 'task', 'rep')).toMatchObject({ status: 2, completedAt: FIX_NOW, completedBy: 'm-a' });
+    expect(pulled(res, 'task', await repCopyId())).toBeUndefined();
+    expect(pulled(res, 'checklistItem', 'c1')).toMatchObject({ status: 1 });
+  });
+
+  it('outputs repeat_from, completed_by, and items[].completed_at and uses completion base for repeatFrom=completion', async () => {
+    const h = createHarness();
+    const itemDoneAt = FIX_NOW - 10_000;
+    await seedRepeating(h, {
+      startDay: '2026-11-10',
+      endDay: '2026-11-10',
+      repeatRule: 'RRULE:FREQ=DAILY;INTERVAL=3',
+      repeatFrom: 'completion',
+    });
+    await h.devicePush('u-a', [
+      deviceOp(h, 'checklistItem', {
+        id: 'c1',
+        taskId: 'rep',
+        title: 'done step',
+        status: 1,
+        completedAt: itemDoneAt,
+        sortKey: 'i',
+        createdAt: FIX_NOW,
+        updatedAt: FIX_NOW,
+      }),
+    ]);
+
+    const before = await call(h, 'u-a', 'get_task', { project_id: 'p1', task_id: 'rep' });
+    expect(before.json).toMatchObject({ repeat_from: 'completion', completed_by: null });
+    expect(before.json.items).toEqual([
+      { id: 'c1', title: 'done step', status: 1, sort_key: 'i', completed_at: itemDoneAt },
+    ]);
+
+    const done = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 'rep' });
+    expect(done.isError, done.text).toBe(false);
+    expect(done.json).toMatchObject({ status: 2, completed_at: FIX_NOW, completed_by: 'm-a', repeat_from: null });
+    expect(done.json.items[0]).toMatchObject({ title: 'done step', status: 1, completed_at: itemDoneAt });
+
+    const after = await call(h, 'u-a', 'get_task', { project_id: 'p1', task_id: 'rep' });
+    expect(after.json).toMatchObject({ start: '2026-11-18T09:00:00+08:00', repeat_from: 'completion', completed_by: null });
+    expect(after.json.items).toEqual([
+      { id: 'c1', title: 'done step', status: 0, sort_key: 'i', completed_at: null },
+    ]);
+  });
+
+  it('keeps repeating a legacy rule with ordinal BYDAY stored earlier', async () => {
+    const h = createHarness();
+    await seedRepeating(h, { startDay: '2026-11-15', endDay: '2026-11-15', repeatRule: 'RRULE:FREQ=WEEKLY;BYDAY=2TU' });
+    const r = await call(h, 'u-a', 'complete_task', { project_id: 'p1', task_id: 'rep' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json).toMatchObject({ id: await repCopyId(), status: 2 });
+    expect(pulled(await h.pull('u-a'), 'task', 'rep')).toMatchObject({ startDay: '2026-11-17', status: 0 });
   });
 });
 

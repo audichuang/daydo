@@ -923,6 +923,80 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(macModel.consumePendingQuickAddFocus())
     }
 
+    func testWidgetProjectAndComposeInListDeepLinks() async throws {
+        let (model, _) = try await makeModel()
+        await model.launch()
+        let list = try XCTUnwrap(model.projects.first { !$0.isInbox })
+
+        // daydo://project/<id>: drawer closed, Tasks tab on that list; a gone list falls back to Today.
+        model.drawerOpen = true
+        model.tab = .calendar
+        model.handleWidgetDeepLink(.project(list.id))
+        XCTAssertFalse(model.drawerOpen)
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.scope, .project(list.id))
+        model.handleWidgetDeepLink(.project("missing-list"))
+        XCTAssertEqual(model.scope, .smart(.today))
+
+        // daydo://compose/<projectId>: composer preselects that list.
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        XCTAssertEqual(model.composing?.projectId, list.id)
+        XCTAssertNil(model.composing?.day)
+
+        // While a root sheet is open the target list is queued with the compose and survives the flush.
+        model.composing = nil
+        model.setInlineTaskDetailSupported(false)
+        model.openTask("blocking-detail-task")
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        XCTAssertNil(model.composing)
+        XCTAssertTrue(model.pendingWidgetCompose)
+        XCTAssertEqual(model.pendingWidgetComposeProjectId, list.id)
+        model.dismissDetailSheet()
+        model.flushPendingPresentations()
+        XCTAssertFalse(model.pendingWidgetCompose)
+        XCTAssertNil(model.pendingWidgetComposeProjectId)
+        XCTAssertEqual(model.composing?.projectId, list.id)
+
+        // A default compose queued after a list compose replaces it instead of inheriting the queued list.
+        model.composing = nil
+        model.openTask("blocking-detail-task")
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        model.handleWidgetDeepLink(.compose)
+        XCTAssertNil(model.pendingWidgetComposeProjectId)
+        model.dismissDetailSheet()
+        model.flushPendingPresentations()
+        XCTAssertNotEqual(model.composing?.projectId, list.id)
+        XCTAssertEqual(model.composing?.day, model.today)
+
+        // Mac: switches to that list and focuses the inline quick-add field, also after a queued flush.
+        let (macModel, _) = try await makeModel(isMac: true)
+        await macModel.launch()
+        let macList = try XCTUnwrap(macModel.projects.first { !$0.isInbox })
+        macModel.tab = .calendar
+        let trigger = macModel.quickAddFocusTrigger
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        XCTAssertEqual(macModel.tab, .tasks)
+        XCTAssertEqual(macModel.scope, .project(macList.id))
+        XCTAssertNil(macModel.composing)
+        XCTAssertEqual(macModel.quickAddFocusTrigger, trigger + 1)
+
+        macModel.scope = .smart(.inbox)
+        macModel.openEditProject("blocking-project")
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        XCTAssertEqual(macModel.pendingWidgetComposeProjectId, macList.id)
+        macModel.editingProjectId = nil
+        macModel.flushPendingPresentations()
+        XCTAssertEqual(macModel.scope, .project(macList.id))
+        XCTAssertEqual(macModel.quickAddFocusTrigger, trigger + 2)
+
+        macModel.openEditProject("blocking-project")
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        macModel.handleWidgetDeepLink(.compose)
+        macModel.editingProjectId = nil
+        macModel.flushPendingPresentations()
+        XCTAssertEqual(macModel.scope, .smart(.today))
+    }
+
     func testWidgetMutationNotificationReloadsOnlyWhenNotBackgrounded() async throws {
         let (model, store) = try await makeModel()
         await model.launch()
@@ -2409,6 +2483,17 @@ final class AppModelTests: XCTestCase {
         let createdAssigned = await model.createQuickTask(title: "指派給我任務", in: .smart(.assigned))
         let quickAssigned = try XCTUnwrap(createdAssigned)
         XCTAssertEqual(quickAssigned.assigneeId, me.id)
+
+        // Passing an explicit schedule (e.g. from QuickAddParser) overrides the scope default day.
+        let parsed = QuickAddParser.parse("明天下午3點 買菜", today: model.today)
+        let parsedSchedule = try XCTUnwrap(parsed.draft?.schedule)
+        let createdParsed = await model.createQuickTask(title: parsed.title, in: .smart(.today), schedule: parsedSchedule)
+        let quickParsed = try XCTUnwrap(createdParsed)
+        XCTAssertEqual(quickParsed.title, "買菜")
+        XCTAssertEqual(quickParsed.schedule?.startDay, model.today.adding(days: 1))
+        XCTAssertEqual(quickParsed.schedule?.startMinute, 15 * 60)
+        XCTAssertFalse(quickParsed.schedule?.isAllDay ?? true)
+        XCTAssertEqual(quickParsed.schedule?.timeZone, TimeZone.current.identifier)
     }
 
     func testStaleLoadLinkedIdentitiesDoesNotOverwriteCompletedLink() async throws {
@@ -2540,6 +2625,348 @@ final class AppModelTests: XCTestCase {
         }
         XCTAssertEqual(model.linkedIdentities.map(\.provider), [.apple, .google])
         XCTAssertTrue(model.identitiesLoaded)
+    }
+
+    func testTaskQuickActionsSetDayClearDateAndPriority() async throws {
+        let (model, store) = try await makeModel()
+        model.isSignedIn = true
+        let api = store.api
+        let project = try await api.createProject(CreateProjectInput(name: "工作"))
+
+        let tz = TimeZone(identifier: "Asia/Taipei")!
+        let timedSchedule = Schedule.timed(model.today, start: 14 * 60, end: 15 * 60 + 30, timeZone: tz.identifier)
+        let timed = try await api.createTask(CreateTaskInput(
+            projectId: project.id,
+            title: "開會",
+            priority: .none,
+            schedule: timedSchedule
+        ))
+        let undated = try await api.createTask(CreateTaskInput(
+            projectId: project.id,
+            title: "整理筆記",
+            priority: .low
+        ))
+        let trashed = try await api.createTask(CreateTaskInput(
+            projectId: project.id,
+            title: "已刪除",
+            priority: .low,
+            schedule: .allDay(model.today)
+        ))
+        try await api.deleteTask(id: trashed.id)
+        await model.reloadData()
+
+        // Moving a timed task to tomorrow preserves time/duration and triggers postpone haptic.
+        let beforePostpone = model.postponeHapticTrigger
+        await model.setTaskDay(id: timed.id, model.tomorrow).value
+        let movedTomorrow = try await api.getTask(id: timed.id)
+        XCTAssertEqual(movedTomorrow.schedule?.startDay, model.tomorrow)
+        XCTAssertEqual(movedTomorrow.schedule?.isAllDay, false)
+        XCTAssertEqual(movedTomorrow.schedule?.startMinute, 14 * 60)
+        XCTAssertEqual(movedTomorrow.schedule?.endMinute, 15 * 60 + 30)
+        XCTAssertEqual(model.postponeHapticTrigger, beforePostpone + 1)
+
+        // Moving to next Monday preserves time/duration as well.
+        await model.setTaskDay(id: timed.id, model.nextMonday).value
+        let movedNextMonday = try await api.getTask(id: timed.id)
+        XCTAssertEqual(movedNextMonday.schedule?.startDay, model.today.nextMonday)
+        XCTAssertEqual(movedNextMonday.schedule?.isAllDay, false)
+        XCTAssertEqual(movedNextMonday.schedule?.startMinute, 14 * 60)
+        XCTAssertEqual(movedNextMonday.schedule?.endMinute, 15 * 60 + 30)
+
+        // Setting a day on an undated task creates an all-day schedule on that day.
+        await model.setTaskDay(id: undated.id, model.today).value
+        let datedToday = try await api.getTask(id: undated.id)
+        XCTAssertEqual(datedToday.schedule, .allDay(model.today))
+
+        // Clearing the date removes the schedule.
+        await model.clearTaskDate(id: timed.id).value
+        let cleared = try await api.getTask(id: timed.id)
+        XCTAssertNil(cleared.schedule)
+
+        // Setting each priority level (5/3/1/0) persists through DayDoAPI.
+        for priority in AppModel.priorityMenuOrder {
+            await model.setTaskPriority(id: undated.id, priority).value
+            let updated = try await api.getTask(id: undated.id)
+            XCTAssertEqual(updated.priority, priority)
+        }
+
+        // Soft-deleted (trashed) tasks are ignored by quick actions.
+        await model.setTaskDay(id: trashed.id, model.tomorrow).value
+        await model.clearTaskDate(id: trashed.id).value
+        await model.setTaskPriority(id: trashed.id, .high).value
+        let trashedAfter = try await api.getTask(id: trashed.id)
+        XCTAssertEqual(trashedAfter.schedule, .allDay(model.today))
+        XCTAssertEqual(trashedAfter.priority, .low)
+    }
+
+    func testSelectedTaskMenuAvailabilityAndViewerGuards() async throws {
+        actor ViewerListTransport: SyncTransport {
+            let viewerProjectId: String
+            let viewerTaskId: String
+            let todayISO: String
+            private var pendingViewerForMemberId: String?
+
+            init(viewerProjectId: String, viewerTaskId: String, todayISO: String) {
+                self.viewerProjectId = viewerProjectId
+                self.viewerTaskId = viewerTaskId
+                self.todayISO = todayISO
+            }
+
+            func scheduleViewerList(forMemberId memberId: String) {
+                pendingViewerForMemberId = memberId
+            }
+
+            func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {
+                let nowMs = EpochMillis(Date().timeIntervalSince1970 * 1000)
+                let hlc = HLC(ms: nowMs, counter: 0, deviceId: "srv").description
+                if method == "POST" && path == "/auth/apple" {
+                    return try json(200, [
+                        "accessToken": "acc",
+                        "refreshToken": "ref",
+                        "user": ["id": "u-me"],
+                        "isNewAccount": true,
+                        "hasData": false,
+                        "meMemberId": NSNull(),
+                        "inboxProjectId": NSNull(),
+                    ])
+                }
+                if method == "POST" && path == "/sync/push" {
+                    var results: [[String: Any]] = []
+                    if let body,
+                       let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                       let ops = payload["ops"] as? [[String: Any]] {
+                        for op in ops {
+                            if let opId = op["opId"] as? String {
+                                results.append(["opId": opId, "status": "applied"])
+                            }
+                        }
+                    }
+                    return try json(200, ["results": results, "serverTime": hlc])
+                }
+                if method == "POST" && path == "/sync/pull" {
+                    guard let meMemberId = pendingViewerForMemberId else {
+                        return try json(200, ["scopes": [], "members": []])
+                    }
+                    pendingViewerForMemberId = nil
+                    let ownerMemberId = "m-owner"
+                    return try json(200, [
+                        "scopes": [[
+                            "scope": "p:\(viewerProjectId)",
+                            "rows": [
+                                [
+                                    "entity": "project",
+                                    "row": [
+                                        "id": viewerProjectId,
+                                        "name": "家人唯讀清單",
+                                        "color": "#3B82F6",
+                                        "kind": "task",
+                                        "isInbox": false,
+                                        "sortKey": "a1",
+                                        "viewMode": "list",
+                                        "showInSmart": "all",
+                                        "ownerId": ownerMemberId,
+                                        "createdAt": nowMs,
+                                        "updatedAt": nowMs,
+                                    ],
+                                    "clocks": ["name": hlc],
+                                    "serverSeq": 1,
+                                ],
+                                [
+                                    "entity": "projectMember",
+                                    "row": [
+                                        "projectId": viewerProjectId,
+                                        "memberId": ownerMemberId,
+                                        "role": "owner",
+                                        "createdAt": nowMs,
+                                        "updatedAt": nowMs,
+                                    ],
+                                    "clocks": ["role": hlc],
+                                    "serverSeq": 2,
+                                ],
+                                [
+                                    "entity": "projectMember",
+                                    "row": [
+                                        "projectId": viewerProjectId,
+                                        "memberId": meMemberId,
+                                        "role": "viewer",
+                                        "createdAt": nowMs,
+                                        "updatedAt": nowMs,
+                                    ],
+                                    "clocks": ["role": hlc],
+                                    "serverSeq": 3,
+                                ],
+                                [
+                                    "entity": "task",
+                                    "row": [
+                                        "id": viewerTaskId,
+                                        "projectId": viewerProjectId,
+                                        "title": "唯讀任務",
+                                        "content": "",
+                                        "priority": 1,
+                                        "status": 0,
+                                        "startDay": todayISO,
+                                        "reminders": [],
+                                        "tags": [],
+                                        "sortKey": "a0",
+                                        "createdAt": nowMs,
+                                        "updatedAt": nowMs,
+                                    ],
+                                    "clocks": ["title": hlc, "startDay": hlc],
+                                    "serverSeq": 4,
+                                ],
+                            ],
+                            "cursor": 4,
+                            "hasMore": false,
+                        ]],
+                        "members": [
+                            [
+                                "id": ownerMemberId,
+                                "name": "媽媽",
+                                "color": "#F59E0B",
+                                "isMe": false,
+                                "createdAt": nowMs,
+                                "updatedAt": nowMs,
+                            ],
+                        ],
+                    ])
+                }
+                return try json(404, ["error": "not found"])
+            }
+
+            private func json(_ status: Int, _ obj: Any) throws -> SyncHTTPResponse {
+                SyncHTTPResponse(status: status, body: try JSONSerialization.data(withJSONObject: obj))
+            }
+        }
+
+        let viewerProjectId = "p-viewer-\(UUID().uuidString)"
+        let viewerTaskId = "t-viewer-\(UUID().uuidString)"
+        let todayISO = LocalDay(date: Date(), in: .current).description
+        let transport = ViewerListTransport(
+            viewerProjectId: viewerProjectId,
+            viewerTaskId: viewerTaskId,
+            todayISO: todayISO
+        )
+        let testClock = TestClock()
+        let (model, store) = try await makeModel(
+            syncEnabled: true,
+            transport: transport,
+            clock: testClock,
+            isMac: true
+        )
+        let api = store.api
+        _ = try await api.updateMe(name: "測試者", color: nil)
+        let meId = try XCTUnwrap(model.me?.id)
+        await transport.scheduleViewerList(forMemberId: meId)
+
+        let editableProject = try await api.createProject(CreateProjectInput(name: "我的清單"))
+        let editableTask = try await api.createTask(CreateTaskInput(
+            projectId: editableProject.id,
+            title: "可編輯任務",
+            priority: .low,
+            schedule: .allDay(model.today)
+        ))
+        let trashedTask = try await api.createTask(CreateTaskInput(
+            projectId: editableProject.id,
+            title: "垃圾桶任務",
+            schedule: .allDay(model.today)
+        ))
+        try await api.deleteTask(id: trashedTask.id)
+        try await model.syncEngine.syncNow()
+        await model.reloadData()
+
+        XCTAssertTrue(model.isViewer(projectId: viewerProjectId))
+
+        model.setInlineTaskDetailSupported(true)
+        model.tab = .tasks
+        model.scope = .smart(.today)
+
+        // 1. Nothing selected -> disabled.
+        XCTAssertNil(model.selectedTaskForMenu)
+        XCTAssertNil(model.selectedTaskForMenu)
+
+        // 2. Select editable task -> enabled.
+        model.openTask(editableTask.id)
+        await model.refreshSelectedTask()
+        XCTAssertNotNil(model.selectedTaskForMenu)
+        XCTAssertEqual(model.selectedTaskForMenu?.id, editableTask.id)
+
+        // 2b. Date subpage open: menu actions would be overwritten by the stale date draft -> disabled.
+        model.setInlineDetailSubpage(true, taskId: editableTask.id)
+        XCTAssertNil(model.selectedTaskForMenu)
+        model.setInlineDetailSubpage(false, taskId: editableTask.id)
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 2c. Reload during the sign-out lock must not drop the selected task, even after cancel.
+        _ = await model.prepareSignOutConfirmation()
+        await model.reloadData()
+        model.cancelSignOutConfirmation()
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 3. Signed out -> disabled.
+        model.isSignedIn = false
+        XCTAssertNil(model.selectedTaskForMenu)
+        model.isSignedIn = true
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 4. Active root sheet -> disabled.
+        model.openComposer(ComposeRequest())
+        XCTAssertTrue(model.hasActiveRootSheet)
+        XCTAssertNil(model.selectedTaskForMenu)
+        model.composing = nil
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 5. Other tabs (Calendar / Search / Settings) -> disabled so menu never mutates hidden selection.
+        for otherTab in [MainTab.calendar, .search, .settings] {
+            model.tab = otherTab
+            XCTAssertNil(model.selectedTaskForMenu, "Menu must be disabled on tab \(otherTab)")
+        }
+        model.tab = .tasks
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 6. Viewer task selected inside Today smart list -> disabled, and quick actions no-op.
+        model.openTask(viewerTaskId)
+        await model.refreshSelectedTask()
+        XCTAssertNil(model.selectedTaskForMenu)
+        await model.setTaskDay(id: viewerTaskId, model.tomorrow).value
+        await model.clearTaskDate(id: viewerTaskId).value
+        await model.setTaskPriority(id: viewerTaskId, .high).value
+        let viewerAfter = try await api.getTask(id: viewerTaskId)
+        XCTAssertEqual(viewerAfter.schedule?.startDay, model.today)
+        XCTAssertEqual(viewerAfter.priority, .low)
+
+        // 7. Viewer project scope -> disabled.
+        model.scope = .project(viewerProjectId)
+        model.openTask(viewerTaskId)
+        await model.refreshSelectedTask()
+        XCTAssertNil(model.selectedTaskForMenu)
+
+        // 8. Trash scope -> disabled even when a trashed task is selected.
+        model.scope = .smart(.trash)
+        model.openTask(trashedTask.id)
+        await model.refreshSelectedTask()
+        XCTAssertNil(model.selectedTaskForMenu)
+
+        // 9. Back to Today with editable task -> toggle completion and delete both work and update selection state.
+        model.scope = .smart(.today)
+        model.openTask(editableTask.id)
+        await model.refreshSelectedTask()
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        model.toggleSelectedTaskCompletion(id: editableTask.id)
+        await testClock.waitForSleeper()
+        await testClock.advance(by: .seconds(1))
+        await testClock.waitForSleeper()
+        await testClock.advance(by: .seconds(1))
+        await model.waitForCompletions()
+        XCTAssertEqual(model.selectedTaskForMenu?.isCompleted, true)
+
+        model.deleteSelectedTask(id: editableTask.id)
+        for _ in 0..<40 where model.selectedTaskId != nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertNil(model.selectedTaskId)
+        XCTAssertNil(model.selectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
     }
 }
 

@@ -136,7 +136,7 @@ async function onlyMapping(h: Harness, sourceId: number, userId = 'u-a'): Promis
 }
 
 describe('M15b cancellation', () => {
-  it('cancels in place, writing only the title prefix, status, completedAt and reminders, and never imports a cancelled event', async () => {
+  it('cancels in place, writing only the title prefix, status, completedAt, completedBy and reminders, and never imports a cancelled event', async () => {
     const h = createHarness(calendar(event(['DESCRIPTION:Agenda'])));
     const source = await seedSource(h);
     await sync(h, 'u-a', source.id);
@@ -156,12 +156,13 @@ describe('M15b cancellation', () => {
     expect(stats.changes?.[0]).toMatchObject({ action: 'cancel', taskId });
     const ops = h.icsOps().slice(opsBefore);
     expect(ops).toHaveLength(1);
-    expect(new Set(ops[0]!.fields as string[])).toEqual(new Set(['title', 'status', 'completedAt', 'reminders', 'updatedAt']));
+    expect(new Set(ops[0]!.fields as string[])).toEqual(new Set(['title', 'status', 'completedAt', 'completedBy', 'reminders', 'updatedAt']));
     const t = (await taskOf(h, taskId))!;
     expect(t).toMatchObject({
       title: `${PREFIX}My meeting`, status: 2, completedAt: NOW, reminders: [], priority: 3,
       content: 'Agenda', startDay: before.startDay, startMinute: before.startMinute,
     });
+    expect(t.completedBy ?? null).toBeNull();
     expect(await onlyMapping(h, source.id)).toMatchObject({ state: 'cancelled', lastError: null });
 
     const pushes = h.icsPushes();

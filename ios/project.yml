@@ -67,6 +67,10 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.productivity
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.audichuang.daydo.refresh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.audichuang.daydo

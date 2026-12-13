@@ -32,10 +32,11 @@ struct AgendaRow: View {
     var flatPadStyle = false
     var showOwnerAvatar = false
     var showProject = true
+    var isProjected = false
     var onOpen: (String) -> Void
 
     private var isDone: Bool {
-        model.displaysCompleted(task)
+        isProjected ? false : model.displaysCompleted(task)
     }
 
     var body: some View {
@@ -52,17 +53,26 @@ struct AgendaRow: View {
         let project = model.project(task.projectId)
         let owner = partnerOwner(for: task, show: showOwnerAvatar, members: model.members)
         return HStack(alignment: .top, spacing: 0) {
-            Button { toggle() } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: 18)
-                    .padding(.top, 11)
+            if isProjected {
+                Image(systemName: "repeat")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.flatRowTertiary)
+                    .padding(.top, 13)
                     .frame(width: 44, alignment: .top)
-                    .frame(minHeight: 44, alignment: .top)
-                    .contentShape(Rectangle())
+                    .accessibilityHidden(true)
+            } else {
+                Button { toggle() } label: {
+                    TaskCheckbox(done: isDone, priority: task.priority, size: 18)
+                        .padding(.top, 11)
+                        .frame(width: 44, alignment: .top)
+                        .frame(minHeight: 44, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+                .hoverEffect(.highlight)
+                .disabled(model.isViewer(projectId: task.projectId))
+                .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             }
-            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
-            .hoverEffect(.highlight)
-            .disabled(model.isViewer(projectId: task.projectId))
-            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
                 onOpen(task.id)
@@ -71,7 +81,7 @@ struct AgendaRow: View {
                     HStack(alignment: .top, spacing: 6) {
                         Text(task.title)
                             .txt(17, .regular)
-                            .foregroundStyle(isDone ? Palette.flatRowDone : Palette.text)
+                            .foregroundStyle(isProjected ? Palette.flatRowSecondary : (isDone ? Palette.flatRowDone : Palette.text))
                             .strikethrough(isDone, color: Palette.flatRowDone)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -84,14 +94,14 @@ struct AgendaRow: View {
                     if !task.content.isEmpty {
                         Text(task.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
                             .txt(13)
-                            .foregroundStyle(isDone ? Palette.flatRowDone : Palette.flatRowSecondary)
+                            .foregroundStyle(isProjected ? Palette.flatRowTertiary : (isDone ? Palette.flatRowDone : Palette.flatRowSecondary))
                             .lineLimit(1)
                     }
                     HStack(spacing: 8) {
                         Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false))
                             .txt(13)
                             .monospacedDigit()
-                            .foregroundStyle(AgendaText.color(task, on: day, today: model.today, accent: accent, flat: true, isDone: isDone))
+                            .foregroundStyle(isProjected ? Palette.flatRowTertiary : AgendaText.color(task, on: day, today: model.today, accent: accent, flat: true, isDone: isDone))
                         Spacer(minLength: 4)
                         if showProject, let project {
                             HStack(spacing: 5) {
@@ -118,10 +128,11 @@ struct AgendaRow: View {
             .buttonStyle(.press(scale: 0.99, opacity: 0.95, highlight: Palette.pressHighlightStrong))
             .hoverEffect(.highlight)
             .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
+            .accessibilityHint(isProjected ? "重複任務預覽，點按開啟原任務" : "")
         }
         .padding(.leading, 6)
         .overlay(alignment: .leading) {
-            Rectangle().fill(Palette.listColor(project?.color)).frame(width: 3)
+            Rectangle().fill(isProjected ? Palette.flatRowTertiary : Palette.listColor(project?.color)).frame(width: 3)
         }
         .padding(.horizontal, 20)
     }
@@ -130,19 +141,27 @@ struct AgendaRow: View {
         let project = model.project(task.projectId)
         let owner = partnerOwner(for: task, show: showOwnerAvatar, members: model.members)
         return HStack(alignment: .top, spacing: 12) {
-            Button { toggle() } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: 22).frame(width: 32, height: 34)
+            if isProjected {
+                Image(systemName: "repeat")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.textTertiary)
+                    .frame(width: 32, height: 34)
+                    .accessibilityHidden(true)
+            } else {
+                Button { toggle() } label: {
+                    TaskCheckbox(done: isDone, priority: task.priority, size: 22).frame(width: 32, height: 34)
+                }
+                .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+                .hoverEffect(.highlight)
+                .disabled(model.isViewer(projectId: task.projectId))
+                .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             }
-            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
-            .hoverEffect(.highlight)
-            .disabled(model.isViewer(projectId: task.projectId))
-            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             Button {
                 onOpen(task.id)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 6) {
-                        Text(task.title).txt(17).foregroundStyle(isDone ? Palette.done : Palette.text)
+                        Text(task.title).txt(17).foregroundStyle(isProjected ? Palette.textSecondary : (isDone ? Palette.done : Palette.text))
                             .strikethrough(isDone, color: Palette.done).lineLimit(2).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if let owner {
@@ -154,7 +173,7 @@ struct AgendaRow: View {
                         Text(task.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? "").txt(14).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false)).txt(14).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
+                        Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false)).txt(14).foregroundStyle(isProjected ? Palette.textTertiary : AgendaText.color(task, today: model.today, accent: accent))
                         Spacer(minLength: 4)
                         if showProject {
                             Text(project?.name ?? "").txt(14).foregroundStyle(Palette.textTertiary).lineLimit(1)
@@ -169,9 +188,11 @@ struct AgendaRow: View {
             .buttonStyle(.press(scale: 0.985, opacity: 0.95, highlight: Palette.pressHighlightStrong))
             .hoverEffect(.highlight)
             .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
+            .accessibilityHint(isProjected ? "重複任務預覽，點按開啟原任務" : "")
         }
         .padding(.leading, 14).padding(.trailing, 16).padding(.vertical, 12)
         .overlay(alignment: .leading) { Rectangle().fill(Palette.listColor(project?.color)).frame(width: 4) }
+        .opacity(isProjected ? Palette.projectedOccurrenceOpacity : 1)
     }
 
     func toggle() {
@@ -188,9 +209,11 @@ struct TimelineAgendaRow: View {
     var day: LocalDay
     var last: Bool
     var showOwnerAvatar = false
+    var isProjected = false
     var onOpen: (String) -> Void
 
     var body: some View {
+        let done = isProjected ? false : task.isCompleted
         let owner = partnerOwner(for: task, show: showOwnerAvatar, members: model.members)
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .trailing, spacing: 0) {
@@ -201,7 +224,7 @@ struct TimelineAgendaRow: View {
             .frame(width: 48 * textScale, alignment: .trailing)
             .padding(.top, 12)
             VStack(spacing: 0) {
-                Circle().strokeBorder(Palette.textSecondary, lineWidth: 1.5).frame(width: 14, height: 14).padding(.top, 16)
+                Circle().strokeBorder(isProjected ? Palette.textTertiary : Palette.textSecondary, lineWidth: 1.5).frame(width: 14, height: 14).padding(.top, 16)
                 if !last { Rectangle().fill(Palette.separator).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             .frame(width: 14)
@@ -211,15 +234,15 @@ struct TimelineAgendaRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .top, spacing: 6) {
                         Text(DateText.agendaLine(task, includeDay: task.schedule?.isMultiDay ?? false))
-                            .txt(15).foregroundStyle(AgendaText.color(task, today: model.today, accent: accent))
+                            .txt(15).foregroundStyle(isProjected ? Palette.textTertiary : AgendaText.color(task, today: model.today, accent: accent))
                         Spacer(minLength: 0)
                         if let owner {
                             OwnerAvatarBadge(member: owner)
-                                .opacity(task.isCompleted ? 0.75 : 1)
+                                .opacity(done ? 0.75 : 1)
                         }
                     }
-                    Text(task.title).txt(17).foregroundStyle(task.isCompleted ? Palette.done : Palette.text)
-                        .strikethrough(task.isCompleted, color: Palette.done).multilineTextAlignment(.leading)
+                    Text(task.title).txt(17).foregroundStyle(isProjected ? Palette.textSecondary : (done ? Palette.done : Palette.text))
+                        .strikethrough(done, color: Palette.done).multilineTextAlignment(.leading)
                     if !task.content.isEmpty {
                         Text(task.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? "").txt(14).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     }
@@ -230,8 +253,10 @@ struct TimelineAgendaRow: View {
             }
             .buttonStyle(.press(scale: 0.98, opacity: 0.92))
             .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
+            .accessibilityHint(isProjected ? "重複任務預覽，點按開啟原任務" : "")
             .padding(.bottom, 12)
         }
+        .opacity(isProjected ? Palette.projectedOccurrenceOpacity : 1)
     }
 }
 

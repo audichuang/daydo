@@ -2,9 +2,13 @@
 
 import { isScopeRelocatingError } from '../scope/relocation';
 import { attachmentTools } from './tools/attachments';
+import { checklistTools } from './tools/checklist';
 import { icsTools } from './tools/ics';
+import { memberTools } from './tools/members';
+import { profileTools } from './tools/profile';
 import { projectTools } from './tools/projects';
 import { tagTools } from './tools/tags';
+import { taskBatchTools } from './tools/taskBatch';
 import { taskReadTools, taskWriteTools } from './tools/tasks';
 import {
   isEmpty,
@@ -26,9 +30,11 @@ export const HINTS: Record<string, Hint> = {
   list_projects: 'read',
   get_project: 'read',
   get_project_data: 'read',
+  list_project_members: 'read',
   create_project: 'write',
   update_project: 'idempotent-overwrite',
   delete_project: 'destructive',
+  get_user_profile: 'read',
   list_tags: 'read',
   create_tag: 'write',
   list_recent_tasks: 'read',
@@ -37,13 +43,18 @@ export const HINTS: Record<string, Hint> = {
   get_task: 'read',
   get_completed_tasks: 'read',
   create_task: 'write',
+  batch_add_tasks: 'write',
   update_task: 'idempotent-overwrite',
-  complete_task: 'idempotent-write',
+  complete_task: 'write',
+  complete_tasks: 'write',
   uncomplete_task: 'idempotent-write',
   restore_task: 'idempotent-write',
   delete_task: 'destructive',
   move_task: 'idempotent-write',
   move_all: 'idempotent-write',
+  add_checklist_item: 'write',
+  update_checklist_item: 'idempotent-overwrite',
+  delete_checklist_item: 'destructive',
   upload_attachment: 'write',
   get_attachment: 'read',
   add_ics_source: 'write',
@@ -58,9 +69,13 @@ export const OPEN_WORLD = new Set<string>(['add_ics_source', 'sync_ics_now']);
 
 export const TOOLS: readonly ToolDef[] = [
   ...projectTools(),
+  ...memberTools(),
+  ...profileTools(),
   ...tagTools(),
   ...taskReadTools(),
   ...taskWriteTools(),
+  ...taskBatchTools(),
+  ...checklistTools(),
   ...attachmentTools(),
   ...icsTools(),
 ];

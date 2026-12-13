@@ -34,6 +34,26 @@ final class WidgetSnapshotTests: XCTestCase {
         let calData = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: taipei).first?.data
 
         XCTAssertEqual(todayData.totalCount, 6)
+        XCTAssertEqual(todayData.completedItems.count, 2)
+
+        // 清單 widget (U2): one list's active rows across dates through the same builder and view.
+        let listProject = try XCTUnwrap(projectsById[try XCTUnwrap(todayData.allItems.first?.task.projectId)])
+        let listData = try await WidgetTodayData.load(from: readAPI, today: today, projects: projects, scope: .project(listProject.id))
+        XCTAssertFalse(listData.allItems.isEmpty)
+        XCTAssertTrue(listData.allItems.allSatisfy { $0.task.projectId == listProject.id })
+        XCTAssertTrue(listData.completedItems.isEmpty)
+        func listView(_ family: WidgetFamily, canCompose: Bool = true) -> AnyView {
+            AnyView(TodayWidgetView(
+                data: listData,
+                family: family,
+                accent: WidgetAccent(hex: "#FF8A1E"),
+                title: listProject.name,
+                link: .project(listProject.id),
+                composeProjectId: listProject.id,
+                canCompose: canCompose
+            ))
+        }
+        let next7Data = try await WidgetTodayData.load(from: readAPI, today: today, projects: projects, scope: .smart(.next7))
         XCTAssertEqual(nextData?.currentOrNext?.task.title, "準備週一產品會議簡報")
         XCTAssertNotNil(calData)
 
@@ -266,9 +286,10 @@ final class WidgetSnapshotTests: XCTestCase {
             Project(id: "finance", name: "財務", color: "#C77DDB", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "e", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
             Project(id: "study", name: "學習", color: "#5EC2E6", viewMode: "list", kind: "TASK", isInbox: false, ownerId: "me", sortKey: "f", showInSmart: "all", notifyMode: "all", archived: false, memberIds: ["me"], activeCount: 0, createdAt: 0, updatedAt: 0),
         ]
-        func byListItem(_ id: String, _ title: String, _ projectId: String, priority: Priority = .none, overdue: Bool = false, time: String = "") -> WidgetTodayData.Item {
+        func byListItem(_ id: String, _ title: String, _ projectId: String, priority: Priority = .none, overdue: Bool = false, time: String = "", completed: Bool = false) -> WidgetTodayData.Item {
             var t = denseTask(id, title, projectId, overdue ? byListToday.adding(days: -1) : byListToday)
             t.priority = priority
+            t.status = completed ? 2 : 0
             return WidgetTodayData.Item(task: t, isOverdue: overdue, timeLabel: overdue ? "逾期" : time)
         }
         let fourListTodayData = WidgetTodayData(
@@ -290,12 +311,44 @@ final class WidgetSnapshotTests: XCTestCase {
                 byListItem("bl-he2", "補充維他命 D", "health"),
                 byListItem("bl-h1", "買鮮奶與雞蛋", "home"),
                 byListItem("bl-h2", "更換濾水器濾芯", "home"),
+            ],
+            completedItems: [
+                byListItem("bl-w-done", "晨間站會同步", "work", time: "09:30", completed: true),
+                byListItem("bl-p-done", "取包裹", "personal", completed: true),
+                byListItem("bl-he-done", "晨間伸展 15 分鐘", "health", time: "07:30", completed: true),
+                byListItem("bl-h-done", "整理回收垃圾", "home", completed: true),
             ]
         )
         let fourListData = WidgetTodayByListData.build(todayData: fourListTodayData, projects: Array(byListProjects.prefix(4)))
         XCTAssertEqual(fourListData.groups.map(\.projectId), ["work", "personal", "health", "home"])
+        XCTAssertEqual(fourListData.totalCount, 14)
         XCTAssertEqual(fourListData.groups[0].items.count, 6)
+        XCTAssertEqual(fourListData.groups[0].completedItems.count, 1)
         XCTAssertTrue(fourListData.groups[0].items[0].isOverdue)
+
+        // Compact Today fixture with active + completed-today rows so Small, Medium, and Large all show strikethrough rows.
+        let todayWithCompletedData = WidgetTodayData(
+            today: byListToday,
+            overdueItems: [],
+            todayItems: [
+                byListItem("tc-1", "準備週一產品會議簡報", "work", priority: .high, time: "18:00"),
+                byListItem("tc-2", "去全聯買菜", "home", priority: .medium),
+            ],
+            completedItems: [
+                byListItem("tc-d1", "預約牙醫洗牙", "personal", time: "10:00", completed: true),
+                byListItem("tc-d2", "晨間伸展 15 分鐘", "health", completed: true),
+            ]
+        )
+        XCTAssertEqual(todayWithCompletedData.totalCount, 2)
+        XCTAssertEqual(todayWithCompletedData.accessorySummary.remainingCount, 2)
+        let todayCompletedOnlyData = WidgetTodayData(
+            today: byListToday,
+            overdueItems: [],
+            todayItems: [],
+            completedItems: todayWithCompletedData.completedItems
+        )
+        XCTAssertEqual(todayCompletedOnlyData.totalCount, 0)
+        XCTAssertEqual(todayCompletedOnlyData.accessorySummary.remainingCount, 0)
 
         let sixListTodayData = WidgetTodayData(
             today: byListToday,
@@ -335,19 +388,56 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(blLargeMetrics.columns, 2)
         XCTAssertEqual(blLargeMetrics.gridRows, 2)
         XCTAssertGreaterThanOrEqual(blLargeMetrics.maxTaskRowsPerCell, 5)
-        let large6Layout = blLargeMetrics.cellLayout(itemCount: 6)
-        XCTAssertEqual(large6Layout.visibleCount, 5)
+        let large6Layout = blLargeMetrics.cellLayout(activeCount: 6, completedCount: 0)
+        XCTAssertEqual(large6Layout.visibleActive, 5)
         XCTAssertEqual(large6Layout.overflowCount, 1)
         XCTAssertTrue(large6Layout.overflowInFooter)
-        let usedLargeOverflowHeight = CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowHeight
-            + CGFloat(large6Layout.visibleCount) * blLargeMetrics.rowGap
+        // Completed rows are cut first on overflow and never count toward the "+N" badge.
+        let large6Plus2Done = blLargeMetrics.cellLayout(activeCount: 6, completedCount: 2)
+        XCTAssertEqual(large6Plus2Done.visibleActive, 5)
+        XCTAssertEqual(large6Plus2Done.visibleCompleted, 0)
+        XCTAssertEqual(large6Plus2Done.overflowCount, 1)
+        XCTAssertTrue(large6Plus2Done.overflowInFooter)
+        let large3Plus4Done = blLargeMetrics.cellLayout(activeCount: 3, completedCount: 4)
+        XCTAssertEqual(large3Plus4Done.visibleActive, 3)
+        XCTAssertEqual(large3Plus4Done.visibleCompleted, blLargeMetrics.maxTaskRowsPerCell - 3)
+        XCTAssertEqual(large3Plus4Done.overflowCount, 0)
+        XCTAssertFalse(large3Plus4Done.overflowInFooter)
+        let large0Plus2Done = blLargeMetrics.cellLayout(activeCount: 0, completedCount: 2)
+        XCTAssertEqual(large0Plus2Done.visibleActive, 0)
+        XCTAssertEqual(large0Plus2Done.visibleCompleted, 2)
+        XCTAssertEqual(large0Plus2Done.overflowCount, 0)
+        let usedLargeOverflowHeight = CGFloat(large6Layout.visibleActive) * blLargeMetrics.rowHeight
+            + CGFloat(large6Layout.visibleActive) * blLargeMetrics.rowGap
             + blLargeMetrics.overflowRowHeight
         XCTAssertLessThanOrEqual(usedLargeOverflowHeight, blLargeMetrics.rowsAreaHeight + 0.01)
 
         let blXL6Metrics = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 715, height: 364), family: .systemExtraLarge, groupCount: 6)
         XCTAssertEqual(blXL6Metrics.columns, 3)
         XCTAssertEqual(blXL6Metrics.gridRows, 2)
-        XCTAssertEqual(blXL6Metrics.cellLayout(itemCount: 6).visibleCount, 5)
+        XCTAssertEqual(blXL6Metrics.cellLayout(activeCount: 6, completedCount: 0).visibleActive, 5)
+
+        // Completed-only lists do not count toward grid size (WidgetTodayByListData.layoutGroupCount):
+        // one cell keeps all 8 active rows on a 346x364 large widget, two cells would cut them to 5.
+        let largeOne = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 1)
+        XCTAssertEqual(largeOne.cellLayout(activeCount: 8, completedCount: 0).visibleActive, 8)
+        let largeTwo = TodayByListWidgetMetrics.resolve(containerSize: CGSize(width: 346, height: 364), family: .systemLarge, groupCount: 2)
+        XCTAssertEqual(largeTwo.cellLayout(activeCount: 8, completedCount: 0).visibleActive, 5)
+
+        // Large Today widget fits its rows to the real height (253x253 iPad mini: 3 active + 4 completed).
+        for (height, overdue, today, completed) in [
+            (CGFloat(227), 0, 3, 4), (227, 1, 5, 2), (227, 0, 9, 3), (338, 0, 3, 4), (338, 2, 6, 5),
+        ] {
+            let fit = TodayLargeWidgetMetrics.layout(availableHeight: height, overdue: overdue, today: today, completed: completed)
+            let footer = fit.overdue + fit.today < overdue + today
+            XCTAssertLessThanOrEqual(
+                TodayLargeWidgetMetrics.contentHeight(overdue: fit.overdue, today: fit.today, completed: fit.completed, footer: footer),
+                height, "Large overflow at height \(height) for \(overdue)/\(today)/\(completed)"
+            )
+        }
+        let miniFit = TodayLargeWidgetMetrics.layout(availableHeight: 227, overdue: 0, today: 3, completed: 4)
+        XCTAssertEqual(miniFit.today, 3, "Active rows stay visible on iPad mini")
+        XCTAssertLessThan(miniFit.completed, 4, "Completed rows are trimmed to the remaining height")
 
         let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"]
         if let outDir {
@@ -358,10 +448,19 @@ final class WidgetSnapshotTests: XCTestCase {
         // small 117x117, medium 253x117, large 253x253, extra large 527x253.
         let specs: [(String, WidgetFamily, CGSize, AnyView)] = [
             ("today-small", .systemSmall, CGSize(width: 162, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemSmall, accent: accent))),
+            ("list-small", .systemSmall, CGSize(width: 162, height: 162), listView(.systemSmall)),
+            ("list-medium", .systemMedium, CGSize(width: 346, height: 162), listView(.systemMedium)),
+            ("list-large", .systemLarge, CGSize(width: 346, height: 364), listView(.systemLarge)),
+            ("list-medium-viewer", .systemMedium, CGSize(width: 346, height: 162), listView(.systemMedium, canCompose: false)),
+            ("list-large-next7", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: next7Data, family: .systemLarge, accent: accent, title: "最近7天"))),
             ("today-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-medium-iphone-148", .systemMedium, CGSize(width: 321, height: 148), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: todayData, family: .systemLarge, accent: accent))),
+            ("today-small-completed", .systemSmall, CGSize(width: 162, height: 162), AnyView(TodayWidgetView(data: todayWithCompletedData, family: .systemSmall, accent: accent))),
+            ("today-medium-completed", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayWithCompletedData, family: .systemMedium, accent: accent))),
+            ("today-large-completed", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: todayWithCompletedData, family: .systemLarge, accent: accent))),
+            ("today-medium-completed-only", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayCompletedOnlyData, family: .systemMedium, accent: accent))),
             ("today-by-list-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),
             ("today-by-list-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayByListWidgetView(data: fourListData, family: .systemMedium, accent: accent))),
             ("today-by-list-large", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayByListWidgetView(data: fourListData, family: .systemLarge, accent: accent))),
@@ -657,6 +756,23 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(hex(WidgetPalette.eventBarSecondaryText("#4FC3A1", completed: true), traits: lightTraits), "#5F6764")
     }
 
+    func testAccentedModeUsesStableOpacityStepsAndRenders() async throws {
+        let steps = Palette.listColors.map { WidgetPalette.accentedStep($0.1) }
+        XCTAssertEqual(steps, Palette.listColors.map { WidgetPalette.accentedStep($0.1) })
+        XCTAssertGreaterThan(Set(steps).count, 1, "list colors must not collapse to one step")
+        XCTAssertTrue(steps.allSatisfy(WidgetPalette.widgetAccentedSteps.contains))
+
+        // widgetRenderingMode can be injected, so the accented branch is rendered here;
+        // the real system tint is only visible on a device home screen.
+        let bar = VStack {
+            Rectangle().widgetBarFill(.stripe, "#4FC3A1").frame(width: 20, height: 20)
+            RoundedRectangle(cornerRadius: 4).widgetBarFill(.chip, "#F2555A").frame(width: 20, height: 20)
+        }
+        .environment(\.widgetRenderingMode, .accented)
+        let renderer = ImageRenderer(content: bar)
+        XCTAssertNotNil(renderer.cgImage)
+    }
+
     func testWidgetAppearanceModifierForcesLightInsideDarkWindow() async throws {
         let store = try DeviceStore.inMemory()
         try await store.bootstrap()
@@ -702,5 +818,76 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(try cornerPixelHex(appearance: .dark), "#1A1B1D")
         // `.system` leaves the surrounding dark environment untouched.
         XCTAssertEqual(try cornerPixelHex(appearance: .system), "#1A1B1D")
+    }
+
+    func testProjectedRepeatOccurrencesRenderAcrossCalendarAndNextWidgets() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daydo-widget-repeat-shots-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let today = LocalDay(year: 2026, month: 11, day: 15) // Sunday
+        let now = today.date(minute: 12 * 60, in: taipei)
+        let clock = Clock.fixed(now, timeZone: taipei)
+
+        do {
+            let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+            try await store.bootstrap()
+            let projects = try await store.api.listProjects(includeArchived: false)
+            let work = try XCTUnwrap(projects.first { $0.name == "工作" })
+            // Stored today at 09:00-09:30 (already ended at 12:00), daily -> projects Mon..Sun in Next & Calendar widgets.
+            _ = try await store.api.createTask(CreateTaskInput(
+                projectId: work.id,
+                title: "每日站會",
+                schedule: .timed(today, start: 9 * 60, end: 9 * 60 + 30, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=DAILY"
+            ))
+            // Stored earlier in the month, weekly on Sunday -> projects today (11/15), 11/22, 11/29.
+            _ = try await store.api.createTask(CreateTaskInput(
+                projectId: work.id,
+                title: "週日回顧",
+                schedule: .timed(LocalDay(year: 2026, month: 11, day: 1), start: 15 * 60, end: 16 * 60, timeZone: "Asia/Taipei"),
+                repeat: "RRULE:FREQ=WEEKLY"
+            ))
+        }
+
+        let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
+        let nextTimeline = try await WidgetNextData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        let calTimeline = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: taipei)
+        let nextData = try XCTUnwrap(nextTimeline.first?.data)
+        let calData = try XCTUnwrap(calTimeline.first?.data)
+
+        XCTAssertEqual(nextData.currentOrNext?.task.title, "週日回顧")
+        XCTAssertEqual(nextData.currentOrNext?.isProjected, true)
+        XCTAssertTrue(nextData.after.contains { $0.task.title == "每日站會" && $0.isProjected })
+        XCTAssertTrue(calData.todayEvents.contains { $0.task.title == "週日回顧" && $0.isProjected })
+        XCTAssertTrue(calData.todayEvents.contains { $0.task.title == "每日站會" && !$0.isProjected })
+        XCTAssertTrue(calData.monthLayout.weeks.flatMap(\.bars).contains { calData.isProjected($0.task) })
+
+        let accent = WidgetAccent(hex: "#FF8A1E")
+        let views: [(String, CGSize, AnyView)] = [
+            ("repeat-next-medium", CGSize(width: 346, height: 162), AnyView(NextWidgetView(data: nextData, family: .systemMedium, accent: accent))),
+            ("repeat-calendar-large", CGSize(width: 346, height: 364), AnyView(CalendarWidgetView(data: calData, family: .systemLarge, accent: accent))),
+            ("repeat-week-large", CGSize(width: 346, height: 364), AnyView(WeekWidgetView(data: calData, family: .systemLarge, accent: accent))),
+            ("repeat-month-agenda", CGSize(width: 346, height: 162), AnyView(MonthAgendaWidgetView(data: calData, accent: accent))),
+        ]
+        let outDir = ProcessInfo.processInfo.environment["DAYDO_WIDGET_SHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let outDir {
+            try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        }
+        for (name, size, content) in views {
+            for (schemeName, scheme) in [("dark", ColorScheme.dark), ("light", ColorScheme.light)] {
+                let framed = content
+                    .frame(width: size.width, height: size.height)
+                    .background(WidgetPalette.background)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: framed)
+                renderer.scale = 2.0
+                let image = try XCTUnwrap(renderer.uiImage, "Failed to render \(name)-\(schemeName)")
+                XCTAssertGreaterThan(image.size.width, 0)
+                if let outDir, let png = image.pngData() {
+                    try png.write(to: outDir.appendingPathComponent("\(name)-\(schemeName).png"))
+                }
+            }
+        }
     }
 }

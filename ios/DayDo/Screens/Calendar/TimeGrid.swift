@@ -82,6 +82,7 @@ struct TimeGrid: View {
     var tasks: [TodoTask]
     var allDayItems: [CalendarProjection.TimeGridAllDayItem]
     var blocksByDay: [[DayLayout.Block]]
+    var projectedKeys: Set<CalendarProjection.ProjectedKey> = []
     var today: LocalDay
     var selected: LocalDay
     var isRegular: Bool = false
@@ -109,9 +110,13 @@ struct TimeGrid: View {
         case create(day: LocalDay, columnIndex: Int, anchorY: CGFloat, range: TimeGridDrag.RangeResult)
     }
 
-    private var draggedTaskId: String? {
-        if case .move(let task, _, _, _, _) = dragMode { return task.id }
+    private var draggedOccurrenceId: String? {
+        if case .move(let task, _, _, _, _) = dragMode { return task.occurrenceID }
         return nil
+    }
+
+    private func isProjected(_ task: TodoTask) -> Bool {
+        CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
     }
 
     private var isTapSuppressed: Bool {
@@ -350,7 +355,7 @@ struct TimeGrid: View {
                                 let dayBlocks = i < blocksByDay.count ? blocksByDay[i] : []
                                 ForEach(dayBlocks, id: \.self) { b in
                                     block(b, colW: colW)
-                                        .opacity(draggedTaskId == b.task.id ? 0.35 : 1)
+                                        .opacity(draggedOccurrenceId == b.task.occurrenceID ? 0.35 : 1)
                                         .allowsHitTesting(dragMode == nil)
                                         .offset(x: gutter + colW * CGFloat(i) + colW / CGFloat(b.lanes) * CGFloat(b.lane) + 1, y: CGFloat(b.start) / 60 * hourH)
                                 }
@@ -430,7 +435,8 @@ struct TimeGrid: View {
 
     func allDayChip(_ t: TodoTask, width: CGFloat) -> some View {
         let colorHex = model.project(t.projectId)?.color
-        let done = t.isCompleted
+        let projected = isProjected(t)
+        let done = projected ? false : t.isCompleted
         let owner = partnerOwner(for: t, show: showOwnerAvatars, members: model.members)
         // Same title-first rule as timed blocks: color bar 2 + leading 4 + title
         // + trailing 2 + avatar 14 + stroke 1 + trailing 3.
@@ -455,11 +461,13 @@ struct TimeGrid: View {
             .frame(width: width, height: 19)
             .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: done)))
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .opacity(projected ? Palette.projectedOccurrenceOpacity : 1)
         }
         .buttonStyle(.press(scale: 0.96, opacity: 0.88))
-        .macTaskContextMenu(t)
+        .macTaskContextMenu(projected ? nil : t)
         .hoverEffect(.highlight)
         .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
+        .accessibilityHint(projected ? "重複任務預覽，點按開啟原任務" : "")
     }
 
     func nowLine(colW: CGFloat) -> some View {
@@ -474,11 +482,13 @@ struct TimeGrid: View {
         let colorHex = model.project(b.task.projectId)?.color
         let w = colW / CGFloat(b.lanes) - 2
         let h = CGFloat(TimeGridDrag.blockHeight(durationMinutes: b.end - b.start, hourHeight: Double(hourH)))
-        let done = b.task.isCompleted
+        let projected = isProjected(b.task)
+        let done = projected ? false : b.task.isCompleted
         let owner = partnerOwner(for: b.task, show: showOwnerAvatars, members: model.members)
         return blockContent(task: b.task, schedule: b.task.schedule, colorHex: colorHex, owner: owner, width: w, height: h)
             .background(RoundedRectangle(cornerRadius: 4).fill(Palette.eventBarFill(colorHex, completed: done)))
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .opacity(projected ? Palette.projectedOccurrenceOpacity : 1)
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
             .onTapGesture {
@@ -489,7 +499,8 @@ struct TimeGrid: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(b.task.title + "，" + (b.task.schedule.map { DateText.range($0) } ?? ""))
         .accessibilityValue(owner.map { "\($0.name)的" } ?? "")
-        .macTaskContextMenu(b.task)
+        .accessibilityHint(projected ? "重複任務預覽，點按開啟原任務" : "")
+        .macTaskContextMenu(projected ? nil : b.task)
     }
 
     private func blockContent(task: TodoTask, schedule: Schedule?, colorHex: String?, owner: Member?, width w: CGFloat, height h: CGFloat) -> some View {
@@ -561,6 +572,7 @@ struct TimeGrid: View {
         guard point.x >= gutter, point.x < gutter + colW * CGFloat(days.count),
               point.y >= 0, point.y <= hourH * 24 else { return false }
         if let hit = hitBlock(at: point, colW: colW) {
+            guard !isProjected(hit.block.task) else { return false }
             return !model.isViewer(projectId: hit.block.task.projectId)
         }
         return !isViewerFilter
@@ -571,9 +583,13 @@ struct TimeGrid: View {
             dragLock.isActive = false
             return
         }
-        if let hit = hitBlock(at: point, colW: colW),
-           let schedule = hit.block.task.schedule,
-           let moveResult = TimeGridDrag.moveSchedule(schedule, sourceColumnDay: hit.day, targetColumnDay: hit.day, minuteDelta: 0) {
+        if let hit = hitBlock(at: point, colW: colW) {
+            guard !isProjected(hit.block.task),
+                  let schedule = hit.block.task.schedule,
+                  let moveResult = TimeGridDrag.moveSchedule(schedule, sourceColumnDay: hit.day, targetColumnDay: hit.day, minuteDelta: 0) else {
+                dragLock.isActive = false
+                return
+            }
             dragMode = .move(
                 task: hit.block.task,
                 sourceColumnDay: hit.day,

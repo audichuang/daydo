@@ -79,6 +79,8 @@ enum Palette {
     static let gridColumnLine = dynamic(dark: "#1E2022", light: "#ECEEF0")
     static let blockMuted = dynamic(dark: "#26292B", light: "#ECEDEF")
     static let blockMutedBorder = dynamic(dark: "#33373A", light: "#D5D8DC")
+    /// Dimmed opacity for projected future occurrences of repeating tasks in calendar views.
+    static let projectedOccurrenceOpacity: Double = CalendarProjection.projectedOccurrenceOpacity
     static let overnightTint = dynamic(dark: "#F5A623", light: "#F5A623", darkAlpha: 0.05, lightAlpha: 0.08)
     static let checkboxMuted = dynamic(dark: "#5B6461", light: "#9AA19E")
     static let codeWell = dynamic(dark: "#121314", light: "#FFFFFF")
@@ -98,9 +100,13 @@ enum Palette {
     static let fabForeground = Color.white
 
     // Swipe action pills and attachment badges keep one color in both appearances.
+    static let swipeForeground = Color.white
     static let swipePin = Color(hex: "#F7B500")
     static let swipePinText = Color(hex: "#1A1206")
     static let swipeEdit = Color(hex: "#FF8A1E")
+    static let swipeComplete = Color(hex: "#2BB673")
+    static let swipeDate = Color(hex: "#4772FA")
+    static let swipeMove = Color(hex: "#8B6CE8")
     static let swipeDelete = Color(hex: "#F2555A")
     static let fileBadgePDF = Color(hex: "#E98A5B")
     static let fileBadgeSlides = Color(hex: "#4AA8E8")
@@ -205,8 +211,15 @@ enum Palette {
         Color(hex: hex ?? fallback)
     }
 
-    /// Pastel chip colors for a tag (stable per name when no color is set).
-    static func tagStyle(_ name: String, color: String?) -> (Color, Color) {
+    /// Neutral chip colors for tags absent from the user's own tag list (e.g. another member's tag on a shared task).
+    static let neutralTagStyle: (Color, Color) = (chip, textSecondary)
+
+    /// Pastel chip colors for a tag (stable per name when no color is set),
+    /// or `neutralTagStyle` when `neutral` is true.
+    static func tagStyle(_ name: String, color: String?, neutral: Bool = false) -> (Color, Color) {
+        if neutral {
+            return neutralTagStyle
+        }
         let hex = color ?? tagColors[name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % tagColors.count]
         let (r, g, b, _) = Color.parseRGBA(hex)
         let darkFg = UIColor(red: r, green: g, blue: b, alpha: 1)

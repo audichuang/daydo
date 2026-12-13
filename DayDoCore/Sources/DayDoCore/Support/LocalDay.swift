@@ -118,6 +118,9 @@ public struct LocalDay: Hashable, Comparable, Codable, Sendable, CustomStringCon
         return LocalDay.calendar.component(.weekday, from: utcDate) - 1
     }
 
+    /// The Monday of the next Monday-first week (always 1...7 days ahead).
+    public var nextMonday: LocalDay { adding(days: (8 - weekday) % 7 == 0 ? 7 : (8 - weekday) % 7) }
+
     /// Sunday starting this day's week.
     public var startOfWeek: LocalDay { adding(days: -self.weekday) }
 

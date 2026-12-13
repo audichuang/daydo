@@ -508,13 +508,14 @@ import Testing
         // 4. Add a tag explicitly.
         _ = try await api.createTag(label: "重要", color: "#E98A5B")
 
-        // 5. Create another task, then update fields to nil (clear repeatRule and schedule).
+        // 5. Create another task, then update fields to nil (clear repeatRule/repeatFrom and schedule).
         let toClear = try await api.createTask(CreateTaskInput(
             projectId: project.id,
             title: "待定行程",
             start: "2026-11-16T10:00:00+0800",
             timeZone: "Asia/Taipei",
-            repeat: "RRULE:FREQ=DAILY"
+            repeat: "RRULE:FREQ=DAILY",
+            repeatFrom: "completion"
         ))
         var clearRepeat = UpdateTaskInput(taskId: toClear.id)
         clearRepeat.repeat = .clear
@@ -558,8 +559,10 @@ import Testing
 
         // Verify cleared-to-nil semantics: field present in `fields`, absent from `row`.
         let clearedRepeatOp = try #require(ops.first { $0.entity == "task" && $0.entityId == toClear.id && $0.fields.contains("repeatRule") && $0.op == "upsert" && !$0.fields.contains("id") })
+        #expect(clearedRepeatOp.fields.contains("repeatFrom"))
         if case let .object(rowObj) = clearedRepeatOp.row {
             #expect(rowObj["repeatRule"] == nil)
+            #expect(rowObj["repeatFrom"] == nil)
         } else {
             Issue.record("Expected row to be a JSON object")
         }

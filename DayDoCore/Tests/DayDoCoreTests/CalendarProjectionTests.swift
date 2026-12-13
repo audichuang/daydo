@@ -7,7 +7,11 @@ import Testing
         _ id: String,
         projectId: String = "p1",
         schedule: Schedule?,
-        completed: Bool = false
+        completed: Bool = false,
+        repeatRule: String? = nil,
+        repeatFrom: String? = nil,
+        deletedAt: EpochMillis? = nil,
+        includeAPIStrings: Bool = false
     ) -> TodoTask {
         TodoTask(
             id: id,
@@ -17,12 +21,12 @@ import Testing
             priority: .none,
             status: completed ? 2 : 0,
             schedule: schedule,
-            start: nil,
-            due: nil,
+            start: includeAPIStrings ? schedule?.apiStart : nil,
+            due: includeAPIStrings ? schedule?.apiDue : nil,
             allDay: schedule?.isAllDay ?? false,
-            timeZone: nil,
+            timeZone: schedule?.timeZone,
             reminders: [],
-            repeat: nil,
+            repeat: repeatRule,
             tags: [],
             items: [],
             assigneeId: nil,
@@ -30,11 +34,12 @@ import Testing
             completedAt: completed ? 1000 : nil,
             createdAt: 0,
             updatedAt: 0,
-            deletedAt: nil,
+            deletedAt: deletedAt,
             attachments: [],
             commentCount: 0,
             sourceRaw: nil,
-            importNote: nil
+            importNote: nil,
+            repeatFrom: repeatFrom
         )
     }
 
@@ -539,5 +544,252 @@ import Testing
         #expect(CalendarProjection.pinchDirection(forScale: 1.25) == .spread)
         #expect(CalendarProjection.pinchDirection(forScale: 0.81) == nil)
         #expect(CalendarProjection.pinchDirection(forScale: 0.80) == .pinchIn)
+    }
+
+    // MARK: - projectedOccurrences & loadTasks
+
+    @Test func projectedOccurrencesExpandsFrequenciesAndExcludesStoredOccurrence() {
+        let daily = makeTask("d", schedule: .allDay(day("2026-11-15")), repeatRule: "RRULE:FREQ=DAILY")
+        let weeklyByDay = makeTask("w", schedule: .allDay(day("2026-11-16")), repeatRule: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE")
+        let monthly = makeTask("m", schedule: .allDay(day("2026-10-15")), repeatRule: "RRULE:FREQ=MONTHLY;BYMONTHDAY=15")
+        let yearly = makeTask("y", schedule: .allDay(day("2025-11-20")), repeatRule: "RRULE:FREQ=YEARLY")
+
+        let range = day("2026-11-15")...day("2026-11-22")
+        let projected = CalendarProjection.projectedOccurrences(of: [daily, weeklyByDay, monthly, yearly], in: range)
+
+        let byId = Dictionary(grouping: projected, by: \.id)
+        // Stored occurrence 2026-11-15 is excluded; future occurrences 11/16..11/22 are returned with kept task id.
+        #expect(byId["d"]?.compactMap { $0.schedule?.startDay } == [
+            day("2026-11-16"), day("2026-11-17"), day("2026-11-18"),
+            day("2026-11-19"), day("2026-11-20"), day("2026-11-21"), day("2026-11-22"),
+        ])
+        // Weekly Mon+Wed from Mon 11/16 -> Wed 11/18 (stored Mon 11/16 excluded; next Mon 11/23 outside range).
+        #expect(byId["w"]?.compactMap { $0.schedule?.startDay } == [day("2026-11-18")])
+        // Monthly stored on 10/15 projects into 11/15.
+        #expect(byId["m"]?.compactMap { $0.schedule?.startDay } == [day("2026-11-15")])
+        // Yearly stored on 2025-11-20 projects into 2026-11-20.
+        #expect(byId["y"]?.compactMap { $0.schedule?.startDay } == [day("2026-11-20")])
+
+        let keys = CalendarProjection.projectedKeys(for: projected)
+        #expect(!keys.contains(CalendarProjection.ProjectedKey(taskId: "d", startDay: day("2026-11-15"))))
+        #expect(keys.contains(CalendarProjection.ProjectedKey(taskId: "d", startDay: day("2026-11-16"))))
+        #expect(Set(projected.map(\.occurrenceID)).count == projected.count)
+    }
+
+    @Test func projectedOccurrencesPreservesMultiDayOvernightAndDSTWallClock() {
+        // America/Los_Angeles springs forward on 2026-03-08 (23-hour day) and falls back on 2026-11-01 (25-hour day).
+        let springTask = makeTask(
+            "spring",
+            schedule: .timed(day("2026-03-07"), start: 9 * 60, end: 10 * 60 + 30, timeZone: "America/Los_Angeles"),
+            repeatRule: "RRULE:FREQ=DAILY",
+            includeAPIStrings: true
+        )
+        let springProjected = CalendarProjection.projectedOccurrences(
+            of: [springTask],
+            in: day("2026-03-07")...day("2026-03-10")
+        )
+        #expect(springProjected.count == 3)
+        for copy in springProjected {
+            #expect(copy.schedule?.startMinute == 9 * 60)
+            #expect(copy.schedule?.endMinute == 10 * 60 + 30)
+            #expect(copy.schedule?.endDay == copy.schedule?.startDay)
+            #expect(copy.schedule?.timeZone == "America/Los_Angeles")
+            #expect(copy.start == copy.schedule?.apiStart)
+            #expect(copy.due == copy.schedule?.apiDue)
+        }
+        // DST offset switches from -08:00 on 03-07 to -07:00 on 03-08 while wall-clock stays 09:00.
+        #expect(springProjected[0].start?.contains("2026-03-08T09:00:00-07:00") == true)
+
+        // Overnight block (23:30 - next day 00:30) keeps +1 day endDay and wall-clock minutes.
+        let overnight = makeTask(
+            "night",
+            schedule: .timed(day("2026-11-15"), start: 23 * 60 + 30, end: 30, timeZone: "Asia/Taipei"),
+            repeatRule: "RRULE:FREQ=DAILY"
+        )
+        let nightProjected = CalendarProjection.projectedOccurrences(
+            of: [overnight],
+            in: day("2026-11-16")...day("2026-11-17")
+        )
+        #expect(nightProjected.count == 2)
+        #expect(nightProjected[0].schedule == .timed(day("2026-11-16"), start: 23 * 60 + 30, end: 30, timeZone: "Asia/Taipei"))
+        #expect(nightProjected[1].schedule == .timed(day("2026-11-17"), start: 23 * 60 + 30, end: 30, timeZone: "Asia/Taipei"))
+
+        // Multi-day span (3 days, weekly): stored 11/1..11/3, next occurrence 11/8..11/10 overlaps range 11/9..11/15!
+        let multiDay = makeTask(
+            "trip",
+            schedule: .allDay(day("2026-11-01"), through: day("2026-11-03")),
+            repeatRule: "RRULE:FREQ=WEEKLY"
+        )
+        let multiProjected = CalendarProjection.projectedOccurrences(
+            of: [multiDay],
+            in: day("2026-11-09")...day("2026-11-15")
+        )
+        #expect(multiProjected.count == 2)
+        #expect(multiProjected[0].schedule == .allDay(day("2026-11-08"), through: day("2026-11-10")))
+        #expect(multiProjected[1].schedule == .allDay(day("2026-11-15"), through: day("2026-11-17")))
+    }
+
+    @Test func projectedOccurrencesRespectsUntilCapCompletionBasisAndSkipsInactive() {
+        let withUntil = makeTask("until", schedule: .allDay(day("2026-11-15")), repeatRule: "RRULE:FREQ=DAILY;UNTIL=20261117")
+        let expiredUntil = makeTask("expired", schedule: .allDay(day("2026-11-15")), repeatRule: "RRULE:FREQ=DAILY;UNTIL=20261115")
+        let completionBased = makeTask("comp", schedule: .allDay(day("2026-11-15")), repeatRule: "RRULE:FREQ=DAILY", repeatFrom: "completion")
+        let completed = makeTask("done", schedule: .allDay(day("2026-11-15")), completed: true, repeatRule: "RRULE:FREQ=DAILY")
+        let deleted = makeTask("del", schedule: .allDay(day("2026-11-15")), repeatRule: "RRULE:FREQ=DAILY", deletedAt: 100)
+        let badRule = makeTask("bad", schedule: .allDay(day("2026-11-15")), repeatRule: "NOT_A_RULE")
+        let undated = makeTask("none", schedule: nil, repeatRule: "RRULE:FREQ=DAILY")
+        let futureStart = makeTask("future", schedule: .allDay(day("2026-12-01")), repeatRule: "RRULE:FREQ=DAILY")
+        let uncappedA = makeTask("capA", schedule: .allDay(day("2026-11-01")), repeatRule: "RRULE:FREQ=DAILY")
+        let uncappedB = makeTask("capB", schedule: .allDay(day("2026-11-01")), repeatRule: "RRULE:FREQ=DAILY")
+        // More than Recurrence.maxCatchUp (1000) daily occurrences in the past (~4 years ago).
+        let ancient = makeTask("ancient", schedule: .allDay(day("2022-01-01")), repeatRule: "RRULE:FREQ=DAILY")
+
+        let range = day("2026-11-15")...day("2026-11-25")
+        let projected = CalendarProjection.projectedOccurrences(
+            of: [withUntil, expiredUntil, completionBased, completed, deleted, badRule, undated, futureStart, uncappedA, uncappedB, ancient],
+            in: range,
+            cap: 3
+        )
+
+        let byId = Dictionary(grouping: projected, by: \.id)
+        #expect(byId["until"]?.compactMap { $0.schedule?.startDay } == [day("2026-11-16"), day("2026-11-17")])
+        #expect(byId["expired"] == nil)
+        #expect(byId["comp"] == nil)
+        #expect(byId["done"] == nil)
+        #expect(byId["del"] == nil)
+        #expect(byId["bad"] == nil)
+        #expect(byId["none"] == nil)
+        #expect(byId["future"] == nil)
+        // Per-task cap applies independently to each task.
+        #expect(byId["capA"]?.count == 3)
+        #expect(byId["capB"]?.count == 3)
+        #expect(byId["ancient"]?.compactMap { $0.schedule?.startDay } == [
+            day("2026-11-15"), day("2026-11-16"), day("2026-11-17"),
+        ])
+    }
+
+    @Test func timeGridDataPendingMoveOnlyOverridesStoredOccurrence() {
+        let days = [day("2026-11-15"), day("2026-11-16")]
+        let stored = makeTask("rep", schedule: .timed(day("2026-11-15"), start: 9 * 60, end: 10 * 60), repeatRule: "RRULE:FREQ=DAILY")
+        let projected = CalendarProjection.projectedOccurrences(of: [stored], in: day("2026-11-15")...day("2026-11-16"))
+        let keys = CalendarProjection.projectedKeys(for: projected)
+        let movedSchedule = Schedule.timed(day("2026-11-15"), start: 11 * 60, end: 12 * 60)
+
+        let data = CalendarProjection.timeGridData(
+            tasks: [stored] + projected,
+            days: days,
+            pendingMove: CalendarProjection.ScheduleOverride(taskId: "rep", schedule: movedSchedule),
+            projectedKeys: keys
+        )
+        #expect(data.blocksByDay[0].map { ($0.task.id, $0.start, $0.end) }.elementsEqual([("rep", 11 * 60, 12 * 60)], by: ==))
+        // Projected occurrence on 11/16 remains at 09:00-10:00, unaffected by pendingMove.
+        #expect(data.blocksByDay[1].map { ($0.task.id, $0.start, $0.end) }.elementsEqual([("rep", 9 * 60, 10 * 60)], by: ==))
+    }
+
+    @Test func loadTasksMergesRepeatingTasksBeforeRangeAndHonorsFilters() async throws {
+        let taipei = TimeZone(identifier: "Asia/Taipei")!
+        let clock = Clock.fixed(day("2026-11-15").date(minute: 9 * 60, in: taipei), timeZone: taipei)
+        // In-memory: file-backed stores belong to the serialized FileBackedDatabaseTests (global suspension).
+        let store = try DeviceStore.inMemory(clock: clock)
+        try await store.bootstrap()
+        let projects = try await store.api.listProjects(includeArchived: false)
+        let work = try #require(projects.first { $0.name == "工作" })
+        let inbox = try #require(projects.first { $0.isInbox })
+
+        // Stored BEFORE range (11/10), repeats every 3 days -> projects into 11/16, 11/19.
+        let earlyRepeat = try await store.api.createTask(CreateTaskInput(
+            projectId: work.id,
+            title: "早期重複",
+            schedule: .allDay(day("2026-11-10")),
+            repeat: "RRULE:FREQ=DAILY;INTERVAL=3"
+        ))
+        // Stored IN range (11/16), repeats daily -> stored on 11/16 (not projected), projected on 11/17..11/20.
+        let inRangeRepeat = try await store.api.createTask(CreateTaskInput(
+            projectId: inbox.id,
+            title: "區間內重複",
+            schedule: .allDay(day("2026-11-16")),
+            repeat: "RRULE:FREQ=DAILY"
+        ))
+        // Completion-based repeat must NOT project.
+        _ = try await store.api.createTask(CreateTaskInput(
+            projectId: work.id,
+            title: "依完成日重複",
+            schedule: .allDay(day("2026-11-10")),
+            repeat: "RRULE:FREQ=DAILY",
+            repeatFrom: "completion"
+        ))
+        // Completed task in range: appears only when includeCompleted == true.
+        let doneTask = try await store.api.createTask(CreateTaskInput(
+            projectId: work.id,
+            title: "已完成項目",
+            schedule: .allDay(day("2026-11-17"))
+        ))
+        _ = try await store.api.completeTask(id: doneTask.id)
+
+        let range = day("2026-11-15")...day("2026-11-20")
+        let allLoaded = try await CalendarProjection.loadTasks(from: store.api, in: range, includeCompleted: true)
+        #expect(allLoaded.tasks.contains { $0.id == doneTask.id })
+        #expect(!allLoaded.tasks.contains { $0.title == "依完成日重複" })
+        // earlyRepeat projects 11/16 and 11/19, both marked projected.
+        let earlyMatches = allLoaded.tasks.filter { $0.id == earlyRepeat.id }
+        #expect(earlyMatches.compactMap { $0.schedule?.startDay } == [day("2026-11-16"), day("2026-11-19")])
+        #expect(earlyMatches.allSatisfy { allLoaded.isProjected($0) })
+        // inRangeRepeat has stored 11/16 (not projected) + projected 11/17..11/20.
+        let inRangeMatches = allLoaded.tasks.filter { $0.id == inRangeRepeat.id }
+        #expect(inRangeMatches.compactMap { $0.schedule?.startDay } == [
+            day("2026-11-16"), day("2026-11-17"), day("2026-11-18"), day("2026-11-19"), day("2026-11-20"),
+        ])
+        #expect(allLoaded.isProjected(inRangeMatches[0]) == false)
+        #expect(inRangeMatches.dropFirst().allSatisfy { allLoaded.isProjected($0) })
+
+        // Project filter + hide-completed.
+        let workOnly = try await CalendarProjection.loadTasks(
+            from: store.api,
+            in: range,
+            projectId: work.id,
+            includeCompleted: false
+        )
+        #expect(workOnly.tasks.allSatisfy { $0.projectId == work.id && !$0.isCompleted })
+        #expect(workOnly.tasks.map(\.id) == [earlyRepeat.id, earlyRepeat.id])
+    }
+
+    @Test func projectedOccurrencesUseStoredZoneMatchingCompleteTask() async throws {
+        let taipei = TimeZone(identifier: "Asia/Taipei")!
+        let clock = Clock.fixed(day("2026-03-01").date(minute: 12 * 60, in: taipei), timeZone: taipei)
+        let store = try DeviceStore.inMemory(clock: clock)
+        try await store.bootstrap()
+        let inbox = try #require(try await store.api.listProjects(includeArchived: false).first { $0.isInbox })
+        // Monday 09:00 in Los Angeles is Tuesday 01:00 in Taipei: the rule must repeat on LA Mondays.
+        let task = try await store.api.createTask(CreateTaskInput(
+            projectId: inbox.id,
+            title: "跨時區每週",
+            schedule: .timed(day("2026-03-02"), start: 9 * 60, end: 10 * 60, timeZone: "America/Los_Angeles"),
+            repeat: "RRULE:FREQ=WEEKLY;BYDAY=MO"
+        ))
+        let range = day("2026-03-01")...day("2026-03-20")
+        let loaded = try await CalendarProjection.loadTasks(from: store.api, in: range, includeCompleted: false)
+        let firstPreview = try #require(loaded.tasks.first { loaded.isProjected($0) })
+
+        _ = try await store.api.completeTask(id: task.id)
+        let advanced = try #require(try await store.api.listTasks(TaskQuery(includeCompleted: false)).first { $0.id == task.id })
+        #expect(firstPreview.schedule?.startDay == advanced.schedule?.startDay)
+        #expect(firstPreview.schedule?.startMinute == advanced.schedule?.startMinute)
+        #expect(firstPreview.start == advanced.start)
+    }
+
+    @Test func timeGridDataCrossDayPendingMoveReplacesPreviewOnTargetDay() {
+        let days = [day("2026-11-15"), day("2026-11-16")]
+        let stored = makeTask("rep", schedule: .timed(day("2026-11-15"), start: 9 * 60, end: 10 * 60), repeatRule: "RRULE:FREQ=DAILY")
+        let projected = CalendarProjection.projectedOccurrences(of: [stored], in: day("2026-11-15")...day("2026-11-16"))
+        let keys = CalendarProjection.projectedKeys(for: projected)
+        let data = CalendarProjection.timeGridData(
+            tasks: [stored] + projected,
+            days: days,
+            pendingMove: CalendarProjection.ScheduleOverride(taskId: "rep", schedule: .timed(day("2026-11-16"), start: 9 * 60, end: 10 * 60)),
+            projectedKeys: keys
+        )
+        #expect(data.blocksByDay[0].isEmpty)
+        #expect(data.blocksByDay[1].count == 1)
+        // The moved original must stay draggable: it is no longer keyed as a preview.
+        #expect(!data.projectedKeys.contains(CalendarProjection.ProjectedKey(taskId: "rep", startDay: day("2026-11-16"))))
     }
 }

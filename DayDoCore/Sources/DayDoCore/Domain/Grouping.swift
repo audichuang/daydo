@@ -2,17 +2,18 @@ import Foundation
 
 /// Pure functions that turn task lists into the sections the screens show.
 public enum TaskGrouping {
+    private static func startMinute(of task: TodoTask, on day: LocalDay?) -> Int? {
+        guard let s = task.schedule else { return nil }
+        if let day { return DayLayout.clippedRange(for: s, on: day)?.start }
+        return s.startMinute
+    }
+
     /// Ordering inside a section: all-day/undated first, then timed items by
     /// start (clipped to `day` when provided so cross-midnight continuations
     /// sort at 00:00), then priority, then manual sort key.
     public static func sortForDay(_ tasks: [TodoTask], on day: LocalDay? = nil) -> [TodoTask] {
-        func startMinute(of task: TodoTask) -> Int? {
-            guard let s = task.schedule else { return nil }
-            if let day { return DayLayout.clippedRange(for: s, on: day)?.start }
-            return s.startMinute
-        }
         return tasks.sorted { a, b in
-            let am = startMinute(of: a), bm = startMinute(of: b)
+            let am = startMinute(of: a, on: day), bm = startMinute(of: b, on: day)
             switch (am, bm) {
             case let (x?, y?) where x != y: return x < y
             case (nil, _?): return true // all-day first, like the agenda (2a)
@@ -22,6 +23,52 @@ public enum TaskGrouping {
             if a.priority != b.priority { return a.priority > b.priority }
             return a.sortKey < b.sortKey
         }
+    }
+
+    /// Sections whose rows sort by `sortForDay` (or `undatedTasks`, sharing the same
+    /// priority + sortKey tie-break) and therefore support manual drag-and-drop reordering.
+    public static func allowsManualReorder(_ kind: TaskSection.Kind) -> Bool {
+        switch kind {
+        case .today, .tomorrow, .day, .noDate:
+            return true
+        case .overdue, .later, .completed, .trash, .other:
+            return false
+        }
+    }
+
+    /// Computes `(after, before)` neighbors for moving `movingId` to `targetIndex` inside
+    /// `tasks` (ordered by `sortForDay(_, on: day)`). A drop is valid only inside the moving
+    /// task's tie bucket under `sortForDay`: same clipped start minute (or both untimed) and
+    /// same priority, with strictly ordered neighbor sort keys.
+    public static func reorderNeighbors(
+        in tasks: [TodoTask],
+        moving movingId: String,
+        toIndex targetIndex: Int,
+        day: LocalDay? = nil
+    ) -> (after: TodoTask?, before: TodoTask?)? {
+        guard targetIndex >= 0, targetIndex < tasks.count,
+              let fromIndex = tasks.firstIndex(where: { $0.id == movingId }),
+              fromIndex != targetIndex else {
+            return nil
+        }
+        let moving = tasks[fromIndex]
+        let movingStart = startMinute(of: moving, on: day)
+        func sameBucket(_ other: TodoTask) -> Bool {
+            startMinute(of: other, on: day) == movingStart && other.priority == moving.priority
+        }
+        guard sameBucket(tasks[targetIndex]) else { return nil }
+
+        var remaining = tasks
+        remaining.remove(at: fromIndex)
+
+        let rawAfter = targetIndex > 0 ? remaining[targetIndex - 1] : nil
+        let rawBefore = targetIndex < remaining.count ? remaining[targetIndex] : nil
+        let after = rawAfter.flatMap { sameBucket($0) ? $0 : nil }
+        let before = rawBefore.flatMap { sameBucket($0) ? $0 : nil }
+
+        if after == nil && before == nil { return nil }
+        if let b = before, !((after?.sortKey ?? "") < b.sortKey) { return nil }
+        return (after: after, before: before)
     }
 
     /// Tasks occurring on `day`: active tasks first, then completed, each sorted by day time.

@@ -29,6 +29,7 @@ public actor SyncEngine {
     public static let pullCursorsMetaKey = "pullCursors"
     public static let signedInUserIdMetaKey = "signedInUserId"
     public static let meAvatarUrlMetaKey = "meAvatarUrl"
+    static let ackedChangeRetentionMs: EpochMillis = 7 * 24 * 60 * 60 * 1000
 
     let database: AppDatabase
     private let transport: any SyncTransport
@@ -688,6 +689,11 @@ public actor SyncEngine {
                 if try SyncApplier.retryStagedRows(in: db) {
                     changed = true
                 }
+
+                try db.execute(
+                    sql: "DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt < ?",
+                    arguments: [now - Self.ackedChangeRetentionMs]
+                )
 
                 return (applied, rejected, changed)
             }
@@ -1569,6 +1575,7 @@ public actor SyncEngine {
                 try db.execute(sql: "UPDATE project SET ownerId = ? WHERE ownerId = ?", arguments: [remapMe.to, remapMe.from])
                 try db.execute(sql: "UPDATE projectMember SET memberId = ? WHERE memberId = ?", arguments: [remapMe.to, remapMe.from])
                 try db.execute(sql: "UPDATE task SET assigneeId = ? WHERE assigneeId = ?", arguments: [remapMe.to, remapMe.from])
+                try db.execute(sql: "UPDATE task SET completedBy = ? WHERE completedBy = ?", arguments: [remapMe.to, remapMe.from])
                 try db.execute(sql: "UPDATE comment SET authorId = ? WHERE authorId = ?", arguments: [remapMe.to, remapMe.from])
             }
 
@@ -1656,7 +1663,7 @@ public actor SyncEngine {
                     case "member": meKeys = ["id"]
                     case "project": meKeys = ["ownerId"]
                     case "projectMember": meKeys = ["memberId"]
-                    case "task": meKeys = ["assigneeId"]
+                    case "task": meKeys = ["assigneeId", "completedBy"]
                     case "comment": meKeys = ["authorId"]
                     default: meKeys = []
                     }

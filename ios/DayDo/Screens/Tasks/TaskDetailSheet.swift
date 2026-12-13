@@ -327,7 +327,10 @@ struct TaskDetailContent: View {
                         checklist(task, readOnly: readOnly)
                         attachments(task, readOnly: readOnly)
                         if task.importNote != nil || task.sourceRaw != nil { importCard(task) }
-                        Text(footer(task)).txt(12).foregroundStyle(Palette.textDisabled)
+                        Text(footer(task))
+                            .txt(12)
+                            .foregroundStyle(Palette.textDisabled)
+                            .accessibilityIdentifier("taskDetailMeta")
                     }
                     .padding(.horizontal, isPadInline ? 18 : 20)
                     .padding(.top, 6)
@@ -610,7 +613,7 @@ struct TaskDetailContent: View {
                         if !isInline { onClose() }
                     }
                 } label: {
-                    TagChip(name: name, label: tag?.label ?? name, color: tag?.color)
+                    TagChip(name: name, label: tag?.label ?? name, color: tag?.color, neutral: tag == nil)
                 }
             }
             if !readOnly {
@@ -875,9 +878,7 @@ struct TaskDetailContent: View {
     }
 
     func duplicate(_ task: TodoTask) {
-        let input = CreateTaskInput(projectId: task.projectId, title: task.title, content: task.content, priority: task.priority,
-                                    schedule: task.schedule, reminders: task.reminders, repeat: task.repeat,
-                                    subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown)
+        let input = CreateTaskInput(duplicating: task)
         Task {
             guard let copy = await model.perform({ try await $0.createTask(input) }) else { return }
             await model.revealCreatedTaskInAll(copy)
@@ -980,7 +981,15 @@ struct TaskDetailContent: View {
             return (day == model.today ? "今天" : DateText.monthDay(day)) + " " + hm
         }
         var s = "建立於 \(fmt(task.createdAt))・最後修改 \(fmt(task.updatedAt))"
-        if let c = task.completedAt { s += "・完成於 \(fmt(c))" }
+        if let c = task.completedAt {
+            s += "・完成於 \(fmt(c))"
+            if model.project(task.projectId)?.isShared == true,
+               let completedBy = task.completedBy,
+               let member = model.members.first(where: { $0.id == completedBy }) {
+                let name = member.isMe ? "\(member.name)（你）" : member.name
+                s += "・由 \(name) 完成"
+            }
+        }
         return s
     }
 

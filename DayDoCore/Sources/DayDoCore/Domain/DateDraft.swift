@@ -12,6 +12,7 @@ public struct DateDraft: Equatable, Sendable {
     public var timeZone: String?
     public var reminders: [String] = []
     public var repeatRule: String?
+    public var repeatFrom: String?
 
     public init() {}
 
@@ -22,6 +23,7 @@ public struct DateDraft: Equatable, Sendable {
     public init(task: TodoTask) {
         reminders = task.reminders
         repeatRule = task.repeat
+        repeatFrom = task.repeatFrom
         guard let s = task.schedule else { return }
         day = s.startDay
         allDay = s.isAllDay
@@ -79,6 +81,10 @@ public struct DateDraft: Equatable, Sendable {
             }
             if repeatRule != initial.repeatRule {
                 input.repeat = repeatRule.map { .set($0) } ?? .clear
+            }
+            let effectiveRepeatFrom = repeatRule != nil ? repeatFrom : nil
+            if effectiveRepeatFrom != initial.repeatFrom {
+                input.repeatFrom = effectiveRepeatFrom.map { .set($0) } ?? .clear
             }
         }
     }

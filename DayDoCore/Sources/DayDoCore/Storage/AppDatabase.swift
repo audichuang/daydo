@@ -350,6 +350,44 @@ final class AppDatabase: Sendable {
                 arguments: [SyncEngine.pullCursorsMetaKey]
             )
         }
+        m.registerMigration("v10") { db in
+            try db.execute(sql: """
+                CREATE INDEX change_unacked_entity
+                ON change(entity, entityId, seq)
+                WHERE ackedAt IS NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX change_unacked_seq
+                ON change(seq)
+                WHERE ackedAt IS NULL
+                """)
+            try db.execute(sql: """
+                UPDATE attachment
+                SET fileUploadFailed = 1
+                WHERE fileUploadFailed = 0
+                  AND id IN (
+                      SELECT entityId FROM "change"
+                      WHERE entity = 'attachment'
+                        AND op = 'upsert'
+                        AND result = 'rejected'
+                        AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')
+                  )
+                """)
+        }
+        m.registerMigration("v11") { db in
+            try db.alter(table: "task") { t in
+                t.add(column: "repeatFrom", .text)
+                t.add(column: "completedBy", .text)
+            }
+            try db.alter(table: "checklistItem") { t in
+                t.add(column: "completedAt", .integer)
+            }
+            // Reset pull cursors so rows synced before v11 re-pull the new columns.
+            try db.execute(
+                sql: "DELETE FROM meta WHERE key = ?",
+                arguments: [SyncEngine.pullCursorsMetaKey]
+            )
+        }
         return m
     }
 }

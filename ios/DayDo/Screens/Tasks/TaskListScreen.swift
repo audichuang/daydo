@@ -30,6 +30,10 @@ struct TaskListScreen: View {
     }
     @State private var quickAddSubmitting = false
     @State private var quickAddKeepFocus = false
+    private var quickAddHint: QuickAddHintState {
+        get { model.quickAddHints[scope] ?? QuickAddHintState() }
+        nonmutating set { model.quickAddHints[scope] = newValue.dismissedText == nil ? nil : newValue }
+    }
     @FocusState private var quickAddFocused: Bool
     @AppStorage("closedSections") private var closedRaw = TaskSection.Kind.completed.id
 
@@ -177,6 +181,11 @@ struct TaskListScreen: View {
         }
         .onChange(of: model.quickAddFocusTrigger) { _, _ in
             focusQuickAddIfRequested()
+        }
+        .onChange(of: quickAddText) { _, text in
+            var hint = quickAddHint
+            hint.textChanged(text, today: model.today)
+            quickAddHint = hint
         }
         .onChange(of: isActive) { _, active in
             if active {
@@ -379,32 +388,46 @@ struct TaskListScreen: View {
         return true
     }
 
+    private var activeQuickAddDate: QuickAddHintState.Resolution? {
+        quickAddHint.resolve(quickAddText, today: model.today, defaultDay: model.composeRequest(for: scope).day)
+    }
+
     private var quickAddBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(quickAddFocused ? accent.text : Palette.textTertiary)
-            TextField("新增任務至 \(model.scopeTitle(scope))", text: Binding(get: { quickAddText }, set: { quickAddText = $0 }))
-                .txt(14)
-                .foregroundStyle(Palette.text)
-                .tint(accent.color)
-                .focused($quickAddFocused)
-                .submitLabel(.return)
-                .onSubmit { submitQuickAdd() }
-                .onKeyPress(.escape) {
-                    quickAddKeepFocus = false
-                    quickAddFocused = false
-                    return .handled
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(quickAddFocused ? accent.text : Palette.textTertiary)
+                TextField("新增任務至 \(model.scopeTitle(scope))", text: Binding(get: { quickAddText }, set: { quickAddText = $0 }))
+                    .txt(14)
+                    .foregroundStyle(Palette.text)
+                    .tint(accent.color)
+                    .focused($quickAddFocused)
+                    .submitLabel(.return)
+                    .onSubmit { submitQuickAdd() }
+                    .onKeyPress(.escape) {
+                        quickAddKeepFocus = false
+                        quickAddFocused = false
+                        return .handled
+                    }
+                    .accessibilityIdentifier("taskList.quickAdd")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
+            )
+            if let parsed = activeQuickAddDate {
+                QuickAddDateHint(draft: parsed.draft, today: model.today, identifier: "taskList.quickAddDateHint") {
+                    var hint = quickAddHint
+                    hint.dismiss(parsed)
+                    quickAddHint = hint
+                    quickAddFocused = true
                 }
-                .accessibilityIdentifier("taskList.quickAdd")
+            }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
-        )
     }
 
     private func focusQuickAddIfRequested() {
@@ -414,10 +437,13 @@ struct TaskListScreen: View {
 
     private func submitQuickAdd() {
         let submitted = quickAddText
-        let title = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, !quickAddSubmitting else {
+        let rawTitle = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawTitle.isEmpty, !quickAddSubmitting else {
             return
         }
+        let parsed = activeQuickAddDate
+        let title = parsed?.title ?? rawTitle
+        let schedule = parsed?.draft.schedule
         let targetScope = scope
         quickAddSubmitting = true
         quickAddKeepFocus = true
@@ -426,9 +452,10 @@ struct TaskListScreen: View {
             defer {
                 quickAddSubmitting = false
             }
-            let created = await model.createQuickTask(title: title, in: targetScope)
+            let created = await model.createQuickTask(title: title, in: targetScope, schedule: schedule)
             if created != nil, model.quickAddDrafts[targetScope] == submitted {
                 model.quickAddDrafts[targetScope] = nil
+                model.quickAddHints[targetScope] = nil
             }
             if quickAddKeepFocus && showQuickAdd && isActive && !model.hasActiveRootSheet {
                 quickAddFocused = true
@@ -451,7 +478,6 @@ struct TaskListScreen: View {
                     Menu("視圖", systemImage: "rectangle.grid.1x2") {
                         viewMenuItem("列表", mode: "list", current: currentView, projectId: id)
                         viewMenuItem("看板", mode: "kanban", current: currentView, projectId: id)
-                        viewMenuItem("時間軸", mode: "timeline", current: currentView, projectId: id)
                     }
                 }
             }
@@ -465,7 +491,7 @@ struct TaskListScreen: View {
         if let overdue = visibleSections.first(where: { $0.kind == .overdue }),
            model.canPostponeOverdue(overdue, viewerScope: isViewerScope) {
             Divider()
-            Button("全部延到今天", systemImage: "arrow.uturn.forward") { model.postponeOverdue(tasks: overdue.tasks) }
+            PostponeOverdueButton(section: overdue, isViewerScope: isViewerScope)
         }
         if case .project(let id) = scope, let proj = model.project(id), !proj.isInbox {
             Divider()

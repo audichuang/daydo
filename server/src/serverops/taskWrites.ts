@@ -2,9 +2,9 @@
 // which lists take task writes, where a new task sorts, the intents for create, edit, complete,
 // trash and move, and the completion of a repeating task's occurrence. Callers own argument
 // parsing, error wording and result formatting.
-import { nextOccurrence, type Recurrence } from '../domain/recurrence';
+import { nextOccurrenceOnOrAfter, type Recurrence } from '../domain/recurrence';
 import { movedSchedule, wallClockAt, type Schedule } from '../domain/schedule';
-import { after, before } from '../domain/sortKey';
+import { after, before, between } from '../domain/sortKey';
 import type { NormalizedTag } from '../domain/tags';
 import { uuidv5, uuidv7 } from '../domain/uuid';
 import { ENTITY_FIELDS } from '../sync/entities';
@@ -74,12 +74,21 @@ export function patchTaskIntent(id: string, set: Record<string, unknown>): Write
   return { entity: 'task', entityId: id, set };
 }
 
-export function completeTaskIntent(id: string, nowMs: number): WriteIntent {
-  return patchTaskIntent(id, { status: 2, completedAt: nowMs });
+/** The completion columns travel together: completedBy is null when no member completed it (ICS). */
+export function completedFields(nowMs: number, completedBy: string | null) {
+  return { status: 2, completedAt: nowMs, completedBy };
+}
+
+export function reopenedFields() {
+  return { status: 0, completedAt: null, completedBy: null };
+}
+
+export function completeTaskIntent(id: string, nowMs: number, completedBy: string | null): WriteIntent {
+  return patchTaskIntent(id, completedFields(nowMs, completedBy));
 }
 
 export function uncompleteTaskIntent(id: string): WriteIntent {
-  return patchTaskIntent(id, { status: 0, completedAt: null });
+  return patchTaskIntent(id, reopenedFields());
 }
 
 /** Restores a trashed task, optionally moving it (e.g. to the inbox when its original list is gone). */
@@ -137,6 +146,11 @@ export function tagIntents(snapshot: Snapshot, userId: string, tags: readonly No
   return intents;
 }
 
+/** The row shape of a new open checklist item. */
+function newChecklistItemIntent(taskId: string, id: string, title: string, sortKey: string): WriteIntent {
+  return { entity: 'checklistItem', entityId: id, set: { id, taskId, title, status: 0, sortKey } };
+}
+
 /** New checklist rows in order; blank titles are skipped (as in the App). */
 export function checklistIntents(taskId: string, titles: readonly string[], nowMs: number): WriteIntent[] {
   let key: string | null = null;
@@ -144,19 +158,119 @@ export function checklistIntents(taskId: string, titles: readonly string[], nowM
     .filter((t) => t.trim() !== '')
     .map((title): WriteIntent => {
       key = after(key);
-      const id = uuidv7(nowMs);
-      return {
-        entity: 'checklistItem',
-        entityId: id,
-        set: { id, taskId, title, status: 0, sortKey: key },
-      };
+      return newChecklistItemIntent(taskId, uuidv7(nowMs), title, key);
     });
 }
 
 function liveChecklist(snapshot: Snapshot, taskId: string): SnapshotRow[] {
   return snapshot
     .rows('checklistItem')
-    .filter((c) => c.row.taskId === taskId && isLiveRow(c.row));
+    .filter((c) => c.row.taskId === taskId && isLiveRow(c.row))
+    .sort(bySortKey);
+}
+
+/** The largest sortKey among the task's checklist rows, deleted included (the App's MAX(sortKey)). */
+export function lastChecklistSortKey(snapshot: Snapshot, taskId: string): string | null {
+  return snapshot
+    .rows('checklistItem')
+    .filter((c) => c.row.taskId === taskId && typeof c.row.sortKey === 'string' && c.row.sortKey !== '')
+    .map((c) => String(c.row.sortKey))
+    .reduce<string | null>((a, b) => (a === null || compareKeys(b, a) > 0 ? b : a), null);
+}
+
+/** A new open checklist item appended after the task's largest existing sortKey (deleted included). */
+export function addChecklistItemIntent(
+  snapshot: Snapshot,
+  taskId: string,
+  id: string,
+  title: string,
+): WriteIntent {
+  return newChecklistItemIntent(taskId, id, title, after(lastChecklistSortKey(snapshot, taskId)));
+}
+
+export interface ChecklistItemPatch {
+  title?: string;
+  done?: boolean;
+}
+
+/** Changes a live checklist item's title and/or done state (status 1/0 with completedAt now/null). */
+export function updateChecklistItemIntent(
+  id: string,
+  patch: ChecklistItemPatch,
+  nowMs: number,
+): WriteIntent | null {
+  const set: Record<string, unknown> = {
+    ...(patch.title !== undefined && { title: patch.title }),
+    ...(patch.done !== undefined && { status: patch.done ? 1 : 0, completedAt: patch.done ? nowMs : null }),
+  };
+  if (Object.keys(set).length === 0) return null;
+  return { entity: 'checklistItem', entityId: id, set };
+}
+
+/** Soft-deletes a checklist item. */
+export function deleteChecklistItemIntent(id: string, nowMs: number): WriteIntent {
+  return { entity: 'checklistItem', entityId: id, set: { deletedAt: nowMs } };
+}
+
+/**
+ * Reconciles a task's live checklist to `titles` by exact title (intentionally differing from
+ * App LocalDayDoAPI.updateTask, which deletes and recreates): duplicate titles pair in sortKey
+ * order, each old item is used at most once, matched items keep id/status/completedAt and only
+ * rewrite sortKey when order changed, unmatched old items are soft-deleted, unmatched new titles
+ * create open items, and blank titles are skipped.
+ */
+function reconcileChecklistIntents(
+  snapshot: Snapshot,
+  taskId: string,
+  titles: readonly string[],
+  nowMs: number,
+): WriteIntent[] {
+  const existing = liveChecklist(snapshot, taskId);
+  const buckets = new Map<string, SnapshotRow[]>();
+  for (const item of existing) {
+    const title = String(item.row.title ?? '');
+    const queue = buckets.get(title);
+    if (queue) queue.push(item);
+    else buckets.set(title, [item]);
+  }
+
+  const usedIds = new Set<string>();
+  const target: Array<{ kind: 'matched'; item: SnapshotRow } | { kind: 'new'; title: string }> = [];
+  for (const title of titles) {
+    if (title.trim() === '') continue;
+    const queue = buckets.get(title);
+    const matched = queue && queue.length > 0 ? queue.shift()! : null;
+    if (matched) {
+      usedIds.add(String(matched.row.id));
+      target.push({ kind: 'matched', item: matched });
+    } else {
+      target.push({ kind: 'new', title });
+    }
+  }
+
+  const intents: WriteIntent[] = [];
+  for (const item of existing) {
+    const id = String(item.row.id);
+    if (!usedIds.has(id)) intents.push(deleteChecklistItemIntent(id, nowMs));
+  }
+
+  let prevKey: string | null = null;
+  for (const entry of target) {
+    if (entry.kind === 'matched') {
+      const { row } = entry.item;
+      const curKey = typeof row.sortKey === 'string' && row.sortKey !== '' ? row.sortKey : null;
+      if (curKey !== null && (prevKey === null || compareKeys(curKey, prevKey) > 0)) {
+        prevKey = curKey;
+      } else {
+        prevKey = after(prevKey);
+        intents.push({ entity: 'checklistItem', entityId: String(row.id), set: { sortKey: prevKey } });
+      }
+    } else {
+      prevKey = after(prevKey);
+      intents.push(newChecklistItemIntent(taskId, uuidv7(nowMs), entry.title, prevKey));
+    }
+  }
+  return intents;
 }
 
 /** A task to create (LocalDayDoAPI.createTask). A null schedule or repeatRule leaves those columns out. */
@@ -170,11 +284,27 @@ export interface NewTask {
   subtasks: readonly string[];
   schedule: Schedule | null;
   repeatRule: string | null;
+  repeatFrom?: 'completion' | null;
+  assigneeId?: string | null;
   countdown?: boolean;
 }
 
-/** The new task first in its list, then its tag rows and its checklist. */
-export function newTaskIntents(snapshot: Snapshot, userId: string, id: string, task: NewTask, nowMs: number): WriteIntent[] {
+export interface NewTaskIntentOptions {
+  /** Explicit sortKey (used by batch creation to chain distinct ascending keys within a list). */
+  sortKey?: string;
+  /** Skip per-task tag intents when the caller emits deduplicated tag intents once for a batch. */
+  skipTags?: boolean;
+}
+
+/** The new task first in its list (or at `options.sortKey`), then its tag rows and its checklist. */
+export function newTaskIntents(
+  snapshot: Snapshot,
+  userId: string,
+  id: string,
+  task: NewTask,
+  nowMs: number,
+  options: NewTaskIntentOptions = {},
+): WriteIntent[] {
   const columns: NewTaskColumns = {
     projectId: task.projectId,
     title: task.title,
@@ -182,17 +312,56 @@ export function newTaskIntents(snapshot: Snapshot, userId: string, id: string, t
     priority: task.priority,
     reminders: task.reminders,
     tags: task.tags.map((t) => t.name),
-    sortKey: before(firstTaskSortKey(snapshot, task.projectId)),
+    sortKey: options.sortKey ?? before(firstTaskSortKey(snapshot, task.projectId)),
   };
   return [
     createTaskIntent(id, columns, {
       ...(task.countdown !== undefined && { countdown: task.countdown }),
       ...(task.repeatRule !== null && { repeatRule: task.repeatRule }),
+      ...(task.repeatRule !== null && task.repeatFrom === 'completion' && { repeatFrom: 'completion' }),
+      ...(!isNil(task.assigneeId) && { assigneeId: task.assigneeId }),
       ...(task.schedule !== null && scheduleColumns(task.schedule)),
     }),
-    ...tagIntents(snapshot, userId, task.tags),
+    ...(options.skipTags ? [] : tagIntents(snapshot, userId, task.tags)),
     ...checklistIntents(id, task.subtasks, nowMs),
   ];
+}
+
+/**
+ * Batch variant of `newTaskIntents`: chains distinct ascending sortKeys per list (all before any
+ * existing task in that list) and deduplicates new/revived tag rows across the whole batch.
+ */
+export function batchNewTaskIntents(
+  snapshot: Snapshot,
+  userId: string,
+  entries: ReadonlyArray<{ id: string; task: NewTask }>,
+  nowMs: number,
+): WriteIntent[] {
+  const listKeys = new Map<string, { first: string | null; prev: string }>();
+  const uniqueTags = new Map<string, NormalizedTag>();
+  const intents: WriteIntent[] = [];
+
+  for (const { id, task } of entries) {
+    const state = listKeys.get(task.projectId);
+    let sortKey: string;
+    if (!state) {
+      const first = firstTaskSortKey(snapshot, task.projectId);
+      sortKey = before(first);
+      listKeys.set(task.projectId, { first, prev: sortKey });
+    } else {
+      sortKey = between(state.prev, state.first);
+      state.prev = sortKey;
+    }
+    for (const tag of task.tags) {
+      if (!uniqueTags.has(tag.name)) uniqueTags.set(tag.name, tag);
+    }
+    intents.push(...newTaskIntents(snapshot, userId, id, task, nowMs, { sortKey, skipTags: true }));
+  }
+
+  if (uniqueTags.size > 0) {
+    intents.push(...tagIntents(snapshot, userId, [...uniqueTags.values()]));
+  }
+  return intents;
 }
 
 /**
@@ -206,16 +375,20 @@ export interface TaskPatch {
   schedule?: Schedule | null;
   reminders?: readonly string[];
   repeatRule?: string | null;
+  repeatFrom?: 'completion' | null;
+  assigneeId?: string | null;
   tags?: readonly NormalizedTag[];
   subtasks?: readonly string[];
   countdown?: boolean;
 }
 
 /**
- * The task's changed columns, then its tag rows and the replaced checklist (old items trashed, new
- * ones in order). The schedule goes out only when it differs, so the zone is not rewritten; a
- * cleared date takes its reminders and repeat with it. The task is touched, so a tags- or
- * subtasks-only edit still bumps its updatedAt. Null when there is nothing to write.
+ * The task's changed columns, then its tag rows and reconciled checklist (matched exact titles keep
+ * id, status and completedAt; unmatched old items are trashed; new titles are created). The schedule
+ * goes out only when it differs, so the zone is not rewritten; a cleared date takes its reminders
+ * and repeat with it. The task is touched, so a tags- or subtasks-only edit still bumps its
+ * updatedAt. Null when no field was given; an empty list when
+ * the given fields (e.g. an unchanged subtasks list) need no write.
  */
 export function patchTaskIntents(
   snapshot: Snapshot,
@@ -227,15 +400,29 @@ export function patchTaskIntents(
   const taskId = String(task.row.id);
   const cur = rowSchedule(task.row);
   const next = patch.schedule;
+  const curRepeat = typeof task.row.repeatRule === 'string' && task.row.repeatRule !== '' ? task.row.repeatRule : null;
+  const clearedSchedule = next === null && cur !== null;
+  const effectiveRepeat = clearedSchedule
+    ? null
+    : patch.repeatRule !== undefined
+      ? patch.repeatRule
+      : curRepeat;
   const set: Record<string, unknown> = {
     ...(patch.title !== undefined && { title: patch.title }),
     ...(patch.content !== undefined && { content: patch.content }),
     ...(patch.priority !== undefined && { priority: patch.priority }),
     ...(next !== undefined && !sameSchedule(next, cur) && scheduleColumns(next)),
     ...(patch.reminders !== undefined && { reminders: patch.reminders }),
-    ...(patch.repeatRule !== undefined && { repeatRule: patch.repeatRule }),
+    ...(patch.repeatRule !== undefined && {
+      repeatRule: patch.repeatRule,
+      ...(patch.repeatRule === null && { repeatFrom: null }),
+    }),
+    ...(patch.repeatFrom !== undefined && {
+      repeatFrom: effectiveRepeat === null ? null : patch.repeatFrom,
+    }),
+    ...(patch.assigneeId !== undefined && { assigneeId: patch.assigneeId }),
     ...(patch.countdown !== undefined && { countdown: patch.countdown }),
-    ...(next === null && cur !== null && { reminders: [], repeatRule: null }),
+    ...(clearedSchedule && { reminders: [], repeatRule: null, repeatFrom: null }),
   };
   const extra: WriteIntent[] = [];
   if (patch.tags !== undefined) {
@@ -243,12 +430,9 @@ export function patchTaskIntents(
     extra.push(...tagIntents(snapshot, userId, patch.tags));
   }
   if (patch.subtasks !== undefined) {
-    for (const c of liveChecklist(snapshot, taskId)) {
-      extra.push({ entity: 'checklistItem', entityId: String(c.row.id), set: { deletedAt: nowMs } });
-    }
-    extra.push(...checklistIntents(taskId, patch.subtasks, nowMs));
+    extra.push(...reconcileChecklistIntents(snapshot, taskId, patch.subtasks, nowMs));
   }
-  if (Object.keys(set).length === 0 && extra.length === 0) return null;
+  if (Object.keys(set).length === 0 && extra.length === 0) return patch.subtasks !== undefined ? [] : null;
   return [{ ...patchTaskIntent(taskId, set), touch: true }, ...extra];
 }
 
@@ -256,10 +440,19 @@ export function patchTaskIntents(
 
 /** Columns a completed copy takes from the original as they are (Swift `copy = t`). */
 const COPIED_TASK_COLUMNS = Object.keys(ENTITY_FIELDS.task).filter(
-  (k) => !['id', 'status', 'completedAt', 'repeatRule', 'createdAt', 'updatedAt', 'deletedAt'].includes(k),
+  (k) =>
+    ![
+      'id',
+      'status',
+      'completedAt',
+      'completedBy',
+      'repeatRule',
+      'repeatFrom',
+      'createdAt',
+      'updatedAt',
+      'deletedAt',
+    ].includes(k),
 );
-/** Catch-up bound for a long-overdue repeating task, as in the App. */
-const MAX_CATCH_UP = 1000;
 
 /**
  * The write that records the completed copy `copyId`, or null when it already exists completed.
@@ -269,7 +462,7 @@ function copyIntent(snapshot: Snapshot, original: Record<string, unknown>, copyI
   const existing = snapshot.findRow('task', copyId);
   if (existing && isNil(existing.row.deletedAt)) {
     if (Number(existing.row.status ?? 0) === 2) return null;
-    return completeTaskIntent(copyId, nowMs);
+    return completeTaskIntent(copyId, nowMs, snapshot.meMemberId);
   }
   // A new row omits empty columns (as the App's op); a trashed one is overwritten column by column.
   const copied = Object.fromEntries(
@@ -283,7 +476,12 @@ function copyIntent(snapshot: Snapshot, original: Record<string, unknown>, copyI
       ...copied,
       status: 2,
       completedAt: nowMs,
-      ...(existing && { repeatRule: null, deletedAt: null }),
+      ...(snapshot.meMemberId !== null
+        ? { completedBy: snapshot.meMemberId }
+        : existing
+          ? { completedBy: null }
+          : {}),
+      ...(existing && { repeatRule: null, repeatFrom: null, deletedAt: null }),
     },
     verbatim: Object.keys(copied),
   };
@@ -315,6 +513,11 @@ async function checklistCopyIntents(
           title: item.title,
           status: item.status,
           sortKey: item.sortKey,
+          ...(!isNil(item.completedAt)
+            ? { completedAt: item.completedAt }
+            : existing
+              ? { completedAt: null }
+              : {}),
           createdAt: existing?.row.createdAt ?? nowMs,
           updatedAt: nowMs,
           ...(existing && { deletedAt: null }),
@@ -322,8 +525,8 @@ async function checklistCopyIntents(
         verbatim: ['sortKey'],
       });
     }
-    if (Number(item.status ?? 0) !== 0) {
-      reopens.push({ entity: 'checklistItem', entityId: String(item.id), set: { status: 0 } });
+    if (Number(item.status ?? 0) !== 0 || !isNil(item.completedAt)) {
+      reopens.push({ entity: 'checklistItem', entityId: String(item.id), set: { status: 0, completedAt: null } });
     }
   }
   return { copies, reopens };
@@ -338,10 +541,12 @@ export interface CompleteOccurrenceOptions {
 /**
  * Records a completed copy of the current occurrence and moves the task to its next one on or after
  * today. The next occurrence is computed before anything is written, so a rule it cannot handle
- * writes nothing. Then pushes in the App's order (copy, checklist copies, reopened checklist,
- * original), each only after the previous one succeeded: the original moves last, so a failure
- * leaves it on the same occurrence with its checklist intact, and a retry reuses the same v5 ids.
- * Returns the copy's id and the outcomes of the copy and checklist writes (for withCreated).
+ * writes nothing, and one whose next date is past UNTIL returns null and writes nothing (the caller
+ * completes the task itself). Then pushes in the App's order (copy, checklist copies, reopened
+ * checklist, original), each only after the previous one succeeded: the original moves last, so a
+ * failure leaves it on the same occurrence with its checklist intact, and a retry reuses the same
+ * v5 ids. Returns the copy's id and the outcomes of the copy and checklist writes (for
+ * withCreated), or null when the series has ended past UNTIL.
  */
 export async function completeOccurrence(
   deps: WriterDeps,
@@ -350,17 +555,16 @@ export async function completeOccurrence(
   rule: Recurrence,
   schedule: Schedule,
   { defaultTimeZone, nowMs }: CompleteOccurrenceOptions,
-): Promise<{ copyId: string; outcomes: WriteOutcome[] }> {
+): Promise<{ copyId: string; outcomes: WriteOutcome[] } | null> {
+  const today = wallClockAt(nowMs, schedule.timeZone ?? defaultTimeZone).day;
+  const base = task.row.repeatFrom === 'completion' ? today : schedule.startDay;
+  const next = nextOccurrenceOnOrAfter(rule, base, today);
+  if (next === null) return null;
+
   const taskId = String(task.row.id);
   // Taken before any push: pushIntents refreshes cached rows from the response.
   const original = { ...task.row };
-  const items = liveChecklist(snapshot, taskId)
-    .sort(bySortKey)
-    .map((c) => ({ ...c.row }));
-
-  const today = wallClockAt(nowMs, schedule.timeZone ?? defaultTimeZone).day;
-  let next = nextOccurrence(rule, schedule.startDay);
-  for (let n = 0; next < today && n < MAX_CATCH_UP; n++) next = nextOccurrence(rule, next);
+  const items = liveChecklist(snapshot, taskId).map((c) => ({ ...c.row }));
 
   const v5 = await uuidv5(`${taskId}|${schedule.startDay}|${schedule.startMinute ?? ''}`);
   let copyId = isNil(snapshot.findRow('task', v5)?.row.purgedAt) ? v5 : uuidv7(nowMs);

@@ -120,6 +120,7 @@ struct CalendarWidgetView: View {
                 .font(.system(size: 12, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(accent.text)
+                .widgetAccentable()
                 .padding(.leading, 2)
 
             weekdayHeader(fontSize: 9)
@@ -178,6 +179,7 @@ struct CalendarWidgetView: View {
                             today: data.today,
                             maxLanes: maxLanes,
                             projectColorsById: data.projectColorsById,
+                            projectedKeys: data.projectedKeys,
                             accent: accent
                         )
                     }
@@ -199,6 +201,7 @@ struct CalendarWidgetView: View {
                     .font(.system(size: metrics.monthFontSize, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(accent.text)
+                    .widgetAccentable()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: metrics.monthRowHeight)
 
@@ -214,6 +217,7 @@ struct CalendarWidgetView: View {
                             today: data.today,
                             metrics: metrics,
                             projectColorsById: data.projectColorsById,
+                            projectedKeys: data.projectedKeys,
                             accent: accent
                         )
                     }
@@ -252,6 +256,7 @@ private struct WidgetCalendarWeekView: View {
     var today: LocalDay
     var metrics: CalendarMonthWidgetMetrics
     var projectColorsById: [String: String]
+    var projectedKeys: Set<CalendarProjection.ProjectedKey>
     var accent: WidgetAccent
 
     var body: some View {
@@ -281,6 +286,7 @@ private struct WidgetCalendarWeekView: View {
                                         .background(
                                             Capsule()
                                                 .fill(isToday ? accent.color : .clear)
+                                                .widgetAccentable()
                                         )
                                 }
 
@@ -305,7 +311,8 @@ private struct WidgetCalendarWeekView: View {
                 }
 
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
-                    let done = bar.task.isCompleted
+                    let projected = CalendarProjection.ProjectedKey(bar.task).map(projectedKeys.contains) ?? false
+                    let done = projected ? false : bar.task.isCompleted
                     let hex = projectColorsById[bar.task.projectId]
                     let barW = max(8, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 2)
                     let barX = colW * CGFloat(bar.startColumn) + 1
@@ -314,7 +321,7 @@ private struct WidgetCalendarWeekView: View {
                     Link(destination: WidgetDeepLink.task(bar.task.id).url) {
                         HStack(spacing: 0) {
                             Rectangle()
-                                .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                .widgetBarFill(.stripe, hex, completed: done)
                                 .frame(width: 2)
                             Text(Self.barTitle(bar, showSingleDayTimePrefix: metrics.showSingleDayTimePrefix))
                                 .font(.system(size: metrics.barFontSize, weight: .medium))
@@ -329,9 +336,10 @@ private struct WidgetCalendarWeekView: View {
                         .frame(width: barW, height: metrics.barHeight, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                .widgetBarFill(.chip, hex, completed: done)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+                        .opacity(projected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                     }
                     .offset(x: barX, y: barY)
                 }
@@ -387,6 +395,7 @@ private struct WidgetTwoWeekRowView: View {
     var today: LocalDay
     var maxLanes: Int
     var projectColorsById: [String: String]
+    var projectedKeys: Set<CalendarProjection.ProjectedKey>
     var accent: WidgetAccent
 
     var body: some View {
@@ -412,6 +421,7 @@ private struct WidgetTwoWeekRowView: View {
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .fill(isToday ? accent.color : .clear)
+                                        .widgetAccentable()
                                 )
                                 .padding(.leading, 2)
                                 .padding(.top, 2)
@@ -422,7 +432,8 @@ private struct WidgetTwoWeekRowView: View {
                 }
 
                 ForEach(Array(week.bars.enumerated()), id: \.offset) { _, bar in
-                    let done = bar.task.isCompleted
+                    let projected = CalendarProjection.ProjectedKey(bar.task).map(projectedKeys.contains) ?? false
+                    let done = projected ? false : bar.task.isCompleted
                     let hex = projectColorsById[bar.task.projectId]
                     let barW = max(8, colW * CGFloat(bar.endColumn - bar.startColumn + 1) - 2)
                     let barX = colW * CGFloat(bar.startColumn) + 1
@@ -431,7 +442,7 @@ private struct WidgetTwoWeekRowView: View {
                     Link(destination: WidgetDeepLink.task(bar.task.id).url) {
                         HStack(spacing: 0) {
                             Rectangle()
-                                .fill(WidgetPalette.eventBarStripe(hex, completed: done))
+                                .widgetBarFill(.stripe, hex, completed: done)
                                 .frame(width: 2)
                             Text((bar.continues ? "‹ " : "") + bar.task.title)
                                 .font(.system(size: 9, weight: .semibold))
@@ -445,9 +456,10 @@ private struct WidgetTwoWeekRowView: View {
                         .frame(width: barW, height: barH, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(WidgetPalette.eventBarFill(hex, completed: done))
+                                .widgetBarFill(.chip, hex, completed: done)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .opacity(projected ? CalendarProjection.projectedOccurrenceOpacity : 1)
                     }
                     .offset(x: barX, y: barY)
                 }

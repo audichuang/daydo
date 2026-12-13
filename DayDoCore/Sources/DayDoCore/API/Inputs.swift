@@ -62,6 +62,7 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
     public var reminders: [String]?
     public var reminder: String?
     public var `repeat`: String?
+    public var repeatFrom: String?
     public var subtasks: [String]?
     public var tags: [String]?
     public var assigneeId: String?
@@ -71,7 +72,7 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
 
     /// JSON uses `timezone` like ticktick-mcp.
     enum CodingKeys: String, CodingKey {
-        case projectId, title, content, priority, start, due, allDay, schedule, reminders, reminder, `repeat`
+        case projectId, title, content, priority, start, due, allDay, schedule, reminders, reminder, `repeat`, repeatFrom
         case subtasks, tags, assigneeId, countdown, sourceRaw, importNote
         case timeZone = "timezone"
     }
@@ -79,13 +80,26 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
     public init(projectId: String? = nil, title: String, content: String? = nil, priority: Priority? = nil,
                 start: String? = nil, due: String? = nil, allDay: Bool? = nil, timeZone: String? = nil,
                 schedule: Schedule? = nil, reminders: [String]? = nil, reminder: String? = nil, repeat: String? = nil,
+                repeatFrom: String? = nil,
                 subtasks: [String]? = nil, tags: [String]? = nil, assigneeId: String? = nil,
                 countdown: Bool? = nil,
                 sourceRaw: String? = nil, importNote: String? = nil) {
         self.projectId = projectId; self.title = title; self.content = content; self.priority = priority
         self.start = start; self.due = due; self.allDay = allDay; self.timeZone = timeZone; self.schedule = schedule
-        self.reminders = reminders; self.reminder = reminder; self.repeat = `repeat`; self.subtasks = subtasks
+        self.reminders = reminders; self.reminder = reminder; self.repeat = `repeat`; self.repeatFrom = repeatFrom; self.subtasks = subtasks
         self.tags = tags; self.assigneeId = assigneeId; self.countdown = countdown; self.sourceRaw = sourceRaw; self.importNote = importNote
+    }
+}
+
+extension CreateTaskInput {
+    /// Copy of an existing task for "duplicate task". The stored rule may predate strict
+    /// write validation (COUNT, ordinal BYDAY), so it is re-emitted through the lenient parser.
+    public init(duplicating task: TodoTask) {
+        let normalizedRepeat = task.repeat.flatMap(Recurrence.init(rrule:))?.rrule
+        self.init(projectId: task.projectId, title: task.title, content: task.content, priority: task.priority,
+                  schedule: task.schedule, reminders: task.reminders, repeat: normalizedRepeat,
+                  repeatFrom: normalizedRepeat != nil ? task.repeatFrom : nil,
+                  subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown)
     }
 }
 
@@ -107,6 +121,8 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
     public var reminder: String?
     /// RRULE; null or "" clears.
     public var `repeat`: Patch<String> = .unset
+    /// "completion" or null/"" (resets to scheduled due date).
+    public var repeatFrom: Patch<String> = .unset
     /// Replaces the whole checklist when present.
     public var subtasks: [String]?
     public var tags: [String]?
@@ -118,7 +134,7 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case taskId, projectId, title, content, priority, start, due, allDay, schedule
         case timeZone = "timezone"
-        case reminders, reminder, `repeat`, subtasks, tags, assigneeId, countdown
+        case reminders, reminder, `repeat`, repeatFrom, subtasks, tags, assigneeId, countdown
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +152,7 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
         reminders = try c.decodeIfPresent([String].self, forKey: .reminders)
         reminder = try c.decodeIfPresent(String.self, forKey: .reminder)
         `repeat` = try c.decode(Patch<String>.self, forKey: .repeat)
+        repeatFrom = try c.decode(Patch<String>.self, forKey: .repeatFrom)
         subtasks = try c.decodeIfPresent([String].self, forKey: .subtasks)
         tags = try c.decodeIfPresent([String].self, forKey: .tags)
         assigneeId = try c.decode(Patch<String>.self, forKey: .assigneeId)
@@ -157,6 +174,7 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
         try c.encodeIfPresent(reminders, forKey: .reminders)
         try c.encodeIfPresent(reminder, forKey: .reminder)
         try c.encode(`repeat`, forKey: .repeat)
+        try c.encode(repeatFrom, forKey: .repeatFrom)
         try c.encodeIfPresent(subtasks, forKey: .subtasks)
         try c.encodeIfPresent(tags, forKey: .tags)
         try c.encode(assigneeId, forKey: .assigneeId)

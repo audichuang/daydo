@@ -132,13 +132,10 @@ struct KanbanColumn: View {
             HStack(spacing: 8) {
                 Text(section.title).txt(15, .bold).foregroundStyle(titleColor)
                 Spacer()
-                if model.canPostponeOverdue(section, viewerScope: isViewerScope) {
-                    Button("全部延到今天") {
-                        model.postponeOverdue(tasks: section.tasks)
-                    }
+                PostponeOverdueButton(section: section, isViewerScope: isViewerScope)
+                    .labelStyle(.titleOnly)
                     .txt(12, .semibold).foregroundStyle(accent.text).buttonStyle(.press)
                     .hoverEffect(.highlight)
-                }
                 Text("\(section.tasks.count)")
                     .txt(13)
                     .foregroundStyle(Palette.textTertiary)

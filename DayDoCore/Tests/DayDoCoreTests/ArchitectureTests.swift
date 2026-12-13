@@ -1,5 +1,6 @@
 @testable import DayDoCore
 import Foundation
+import GRDB
 import Testing
 
 /// Source-text architecture guards (mirrors server/tests/architecture.test.ts).
@@ -74,6 +75,20 @@ private let guards: [Guard] = [
         bad: ["let q = try DatabaseQueue(path: p)", "let p = try DatabasePool(path: p)"]
     ),
     Guard(
+        name: "UI resolves quick-add dates through QuickAddHintState, never QuickAddParser directly (hint and submit share one rule)",
+        directories: ["ios/DayDo"],
+        pattern: #"\bQuickAddParser\.parse\("#,
+        allow: [],
+        bad: ["let p = QuickAddParser.parse(text, today: today)"]
+    ),
+    Guard(
+        name: "next Monday is computed only by LocalDay.nextMonday",
+        directories: ["DayDoCore/Sources", "ios/DayDo"],
+        pattern: #"\(8 - (\w+\.)?weekday\)"#,
+        allow: ["DayDoCore/Sources/DayDoCore/Support/LocalDay.swift"],
+        bad: ["t.adding(days: (8 - t.weekday) % 7)"]
+    ),
+    Guard(
         name: "no startOfDay( ; wall-clock times come from time zone date components (DST-safe)",
         directories: ["DayDoCore/Sources", "ios/DayDo", "ios/DayDoWidgets"],
         pattern: #"\bstartOfDay\("#,
@@ -117,8 +132,6 @@ private let guards: [Guard] = [
         // Hex string literals are covered by the stricter no-allowlist guard below; this one covers hex from variables.
         pattern: #"\bColor\(\s*hex:\s*(?!\s*")|\bColor\.(white|black)\b|(?<![A-Za-z0-9_])\.(white|black)\b"#,
         allow: [
-            // Swipe action pill buttons: white glyphs on Palette swipe colors.
-            "ios/DayDo/Screens/Drawer/DrawerView.swift",
             // List color picker swatch circles (Palette.listColors).
             "ios/DayDo/Screens/Lists/EditListSheet.swift",
             // Member avatar color picker swatches (Member.avatarColors).
@@ -381,6 +394,17 @@ private let guards: [Guard] = [
             "WidgetPalette.listColor(chip.projectColorHex).opacity(0.20)",
             "Palette.listColor(model.project(t.projectId)?.color).opacity(0.28)",
             "WidgetPalette.tintedListText(hex)",
+        ]
+    ),
+    Guard(
+        name: "widget bars go through .widgetBarFill (accented-aware); WidgetPalette.eventBarFill/eventBarStripe/listColor only inside WidgetTheme",
+        directories: ["ios/DayDoWidgets/Views"],
+        pattern: #"WidgetPalette\.(?:eventBarFill|eventBarStripe|listColor)\("#,
+        allow: ["ios/DayDoWidgets/Views/WidgetTheme.swift"],
+        bad: [
+            ".fill(WidgetPalette.eventBarFill(hex, completed: done))",
+            ".fill(WidgetPalette.eventBarStripe(hex, completed: done))",
+            ".fill(WidgetPalette.listColor(next.projectColorHex))",
         ]
     ),
     Guard(
@@ -1089,6 +1113,28 @@ private let guards: [Guard] = [
     /// Guards that `SyncApplier.specs` stays in sync with `ENTITY_NAMES` in
     /// `server/src/sync/entities.ts`. Unregistered entities are silently skipped
     /// while advancing the pull cursor, causing silent data loss.
+    /// First-login remap rewrites each member-id column in two places: the table UPDATEs and the
+    /// unacked outbox rows (meKeys). completedBy was once added to neither.
+    @Test func firstLoginMemberRemapCoversSameColumnsInRowsAndOutbox() throws {
+        let src = try String(contentsOf: repoRoot.appendingPathComponent("DayDoCore/Sources/DayDoCore/Sync/SyncEngine.swift"), encoding: .utf8)
+        func pairs(_ pattern: String) throws -> Set<String> {
+            let re = try NSRegularExpression(pattern: pattern)
+            var out = Set<String>()
+            for m in re.matches(in: src, range: NSRange(src.startIndex..., in: src)) {
+                let entity = String(src[Range(m.range(at: 1), in: src)!])
+                let cols = String(src[Range(m.range(at: 2), in: src)!])
+                for col in cols.split(separator: ",") {
+                    out.insert("\(entity).\(col.trimmingCharacters(in: CharacterSet(charactersIn: " \"")))")
+                }
+            }
+            return out
+        }
+        let updated = try pairs(#"UPDATE (\w+) SET (\w+) = \? WHERE \w+ = \?", arguments: \[remapMe\.to, remapMe\.from\]"#)
+        let outbox = try pairs(#"case "(\w+)": meKeys = \[([^\]]*)\]"#)
+        #expect(updated.contains("task.completedBy"), "remap UPDATE pattern no longer matches; guard is hollow")
+        #expect(updated == outbox)
+    }
+
     @Test func syncApplierSpecsMatchServerEntityNames() throws {
         let source = try codeLines("server/src/sync/entities.ts")
         let arrayRegex = try NSRegularExpression(
@@ -1313,7 +1359,13 @@ private let guards: [Guard] = [
         func violations(in block: String, spec: ComponentSpec) -> [String] {
             var issues: [String] = []
             for role in spec.requiredRoles {
-                let token = "\(spec.palette).\(role)("
+                // Widget bars go through WidgetBarFill (accented-aware); the Palette roles are called only inside it.
+                let token: String
+                switch (spec.palette, role) {
+                case ("WidgetPalette", "eventBarFill"): token = ".widgetBarFill(.chip"
+                case ("WidgetPalette", "eventBarStripe"): token = ".widgetBarFill(.stripe"
+                default: token = "\(spec.palette).\(role)("
+                }
                 if !block.contains(token) {
                     issues.append("missing \(token)")
                 }
@@ -1600,6 +1652,18 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Migrated event-bar components must use eventBar* roles:\n\(offenses.joined(separator: "\n"))")
+    }
+
+    /// The accented branch of WidgetBarFill must stay the only fork: full-color mode delegates to the original WidgetPalette roles.
+    @Test func widgetBarFillDelegatesFullColorToWidgetPalette() throws {
+        let source = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
+        for token in [
+            "case .stripe: shape.fill(WidgetPalette.eventBarStripe(hex, completed: completed))",
+            "case .chip: shape.fill(WidgetPalette.eventBarFill(hex, completed: completed))",
+            "case .listBar: shape.fill(WidgetPalette.listColor(hex))",
+        ] {
+            #expect(source.contains(token), "WidgetBarFill full-color branch lost: \(token)")
+        }
     }
 
     /// Guards the T3 iPad task-list redesign rules using ComponentSpec block checks:
@@ -3026,9 +3090,9 @@ private let guards: [Guard] = [
                 "week.overflowBadges",
                 "WidgetDeepLink.calendar(day).url",
                 "WidgetDeepLink.dayView(day).url",
-                "WidgetPalette.eventBarFill(",
+                ".widgetBarFill(.chip",
                 "WidgetPalette.eventBarText(",
-                "WidgetPalette.eventBarStripe(",
+                ".widgetBarFill(.stripe",
             ],
             forbiddenTokens: [
                 "week.overflow.keys",
@@ -3071,7 +3135,7 @@ private let guards: [Guard] = [
             requiredTokens: [
                 "data.miniWeeks",
                 "data.todayEvents",
-                "WidgetPalette.eventBarStripe(",
+                ".widgetBarFill(.stripe",
                 "WidgetPalette.eventBarText(hex, completed: done)",
                 "WidgetDeepLink.calendar(cell.day).url",
                 "WidgetDeepLink.dayView(data.today).url",
@@ -3145,18 +3209,18 @@ private let guards: [Guard] = [
             var body: some View {
                 _ = WidgetDeepLink.calendar(day).url
                 _ = WidgetDeepLink.dayView(day).url
-                _ = WidgetPalette.eventBarFill(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.chip, hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
-                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.stripe, hex, completed: done)
                 ForEach(week.overflowBadges, id: \\.column) { _ in }
             }
         }
         """
         #expect(violations(in: goodMonthWeek, spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "week.overflowBadges", with: "week.overflow.keys.sorted()"), spec: monthWeekSpec).isEmpty)
-        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarFill(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "Rectangle().widgetBarFill(.chip, hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarText(hex, completed: done)", with: "WidgetPalette.tintedListText(hex)"), spec: monthWeekSpec).isEmpty)
-        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "Rectangle().widgetBarFill(.stripe, hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.calendar(day).url", with: "WidgetDeepLink.calendar(nil).url"), spec: monthWeekSpec).isEmpty)
         // "+N" back on the plain date link keeps month view, where the hidden items still don't show
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: monthWeekSpec).isEmpty)
@@ -3201,7 +3265,7 @@ private let guards: [Guard] = [
             var body: some View {
                 _ = data.miniWeeks
                 _ = data.todayEvents
-                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.stripe, hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
                 _ = WidgetDeepLink.calendar(cell.day).url
                 _ = WidgetDeepLink.dayView(data.today).url
@@ -3210,7 +3274,7 @@ private let guards: [Guard] = [
         }
         """
         #expect(violations(in: goodMonthAgenda, spec: monthAgendaViewSpec).isEmpty)
-        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "Rectangle().widgetBarFill(.stripe, hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "data.todayEvents", with: "[]"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.task(event.task.id).url", with: "WidgetDeepLink.today.url"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.dayView(data.today).url", with: "WidgetDeepLink.calendar(data.today).url"), spec: monthAgendaViewSpec).isEmpty)
@@ -3593,10 +3657,14 @@ private let guards: [Guard] = [
                 file: "ios/DayDo/Screens/Tasks/SectionCard.swift",
                 check: {
                     $0.contains(".arrangeDraggable(")
-                        && $0.contains("enabled: Platform.isMac && scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
+                        && $0.contains("scope != .smart(.trash) && !model.displaysCompleted(t) && !model.isViewer(projectId: t.projectId)")
+                        && $0.contains("Platform.isMac || canReorderSection")
+                        && $0.contains("TaskGrouping.allowsManualReorder(section.kind)")
+                        && $0.contains("TaskGrouping.reorderNeighbors(")
+                        && $0.contains("model.reorderTask(")
                 },
-                bad: ".arrangeDraggable(payload, enabled: Platform.isMac && scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
-                message: "Task list rows are drag sources for the today timeline only on Mac, only for editable lists, and never while completed or completing"
+                bad: ".arrangeDraggable(payload, enabled: scope != .smart(.trash) && !model.isViewer(projectId: t.projectId))",
+                message: "Task list rows may be dragged only when editable and not completed/trash (all sections on Mac for today timeline, allowed sections on iPhone/iPad), and drops must go through TaskGrouping.reorderNeighbors and model.reorderTask"
             ),
         ]
 
@@ -3604,6 +3672,15 @@ private let guards: [Guard] = [
             let code = try codeLines(rule.file)
             #expect(rule.check(code), "\(rule.file): \(rule.message)")
             #expect(!rule.check(rule.bad), "negative example passed: \(rule.message)")
+        }
+    }
+
+    @Test func postponeOverdueIsOneComponentAndTimelineViewIsGone() throws {
+        let files = swiftFiles(in: ["ios/DayDo/Screens"])
+        let withLiteral = try files.filter { try codeLines($0).contains("全部延到今天") }
+        #expect(withLiteral == ["ios/DayDo/Screens/Tasks/SectionCard.swift"], "「全部延到今天」 must live only in PostponeOverdueButton: \(withLiteral)")
+        for f in ["ios/DayDo/Screens/Tasks/TaskListScreen.swift", "ios/DayDo/Screens/Lists/EditListSheet.swift"] {
+            #expect(!(try codeLines(f)).contains("\"timeline\""), "\(f): timeline is no longer a list view mode")
         }
     }
 
@@ -3642,7 +3719,8 @@ private let guards: [Guard] = [
     ///   and reschedules reminders via ReminderNotificationSync (skipping Mac Debug).
     /// - WidgetTaskCheckboxButton suppresses Button(intent:) when isViewer is true.
     /// - AppModel routes widget .compose through openComposeFromWidget + flushPendingPresentations so active sheets
-    ///   never drop the request.
+    ///   never drop the request; only the flush re-applies the queued list, so a newer default compose isn't
+    ///   redirected into it.
     @Test func interactiveWidgetSafetyAndQueueingGuards() throws {
         let intents = try codeLines("ios/DayDoWidgets/Views/WidgetIntents.swift")
         let intentCheck: (String) -> Bool = {
@@ -3666,10 +3744,12 @@ private let guards: [Guard] = [
         let appModel = try codeLines("ios/DayDo/App/AppModel.swift")
         let composeCheck: (String) -> Bool = {
             $0.contains("case .compose:\n            openComposeFromWidget()")
-                && $0.contains("if pendingWidgetCompose {\n            openComposeFromWidget()")
+                && $0.contains("if pendingWidgetCompose {\n            openComposeFromWidget(projectId: pendingWidgetComposeProjectId)")
+                && !$0.contains("?? pendingWidgetComposeProjectId")
         }
         #expect(composeCheck(appModel), "Widget .compose deep link must queue via pendingWidgetCompose and flushPendingPresentations")
         #expect(!composeCheck("case .compose:\n            openComposer(ComposeRequest(day: today))"))
+        #expect(!composeCheck(appModel + "\nlet projectId = requested ?? pendingWidgetComposeProjectId"))
     }
 
     /// Mac sticky notes must never mount a second text editor for the same task (single-editor rule),
@@ -3757,6 +3837,232 @@ private let guards: [Guard] = [
         let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
         #expect(taskRowCode.contains("if Platform.isMac"), "TaskRow context menu must gate Mac-only actions with Platform.isMac")
         #expect(taskRowCode.contains("\"以便利貼開啟\""), "TaskRow context menu must expose 以便利貼開啟")
+    }
+
+    /// The v10 backfill runs synchronously at launch over an un-pruned change history: it must scan
+    /// change once (uncorrelated IN) instead of once per attachment (correlated EXISTS).
+    @Test func v10BackfillScansChangeOnce() throws {
+        let code = try codeLines("DayDoCore/Sources/DayDoCore/Storage/AppDatabase.swift")
+        let start = try #require(code.range(of: "registerMigration(\"v10\")"))
+        let body = String(code[start.lowerBound...])
+        let normalized = body.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        #expect(normalized.contains("id IN ( SELECT entityId FROM \"change\""), "v10 backfill must use an uncorrelated IN subquery")
+        #expect(!normalized.contains("entityId = attachment.id"), "v10 backfill must not correlate change with attachment")
+    }
+
+    /// Guards outbox performance & hygiene invariants introduced in migration v10:
+    /// `AttachmentRecord.pendingUploadWhereClause` relies on `fileUploadFailed = 0` rather than
+    /// scanning rejected change rows with `json_each`, the v10 partial indexes exist on `change`,
+    /// and `performPush` prunes acked `change` rows older than the retention window.
+    @Test func outboxPartialIndexesAndPendingUploadClause() throws {
+        let clause = AttachmentRecord.pendingUploadWhereClause
+        let rejectedRegex = try NSRegularExpression(pattern: #"result\s*=\s*'rejected'|\bjson_each\b"#)
+        #expect(clause.contains("fileUploadFailed = 0"), "pendingUploadWhereClause must filter by fileUploadFailed = 0")
+        #expect(!matches(rejectedRegex, clause), "pendingUploadWhereClause must not scan change for result='rejected' or json_each")
+        #expect(matches(rejectedRegex, "AND result = 'rejected'"))
+        #expect(matches(rejectedRegex, "AND result='rejected'"))
+        #expect(matches(rejectedRegex, "EXISTS (SELECT 1 FROM json_each(fields) WHERE value = 'id')"))
+
+        let db = try AppDatabase.inMemory()
+        let indexSQLByName = try db.writer.read { db -> [String: String] in
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'change' AND sql IS NOT NULL"
+            )
+            var map: [String: String] = [:]
+            for row in rows {
+                if let name: String = row["name"], let sql: String = row["sql"] {
+                    map[name] = sql
+                }
+            }
+            return map
+        }
+
+        let entityIdxSQL = try #require(
+            indexSQLByName["change_unacked_entity"],
+            "v10 partial index change_unacked_entity must exist on change"
+        )
+        let seqIdxSQL = try #require(
+            indexSQLByName["change_unacked_seq"],
+            "v10 partial index change_unacked_seq must exist on change"
+        )
+        let normalizedEntitySQL = entityIdxSQL.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        let normalizedSeqSQL = seqIdxSQL.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        #expect(normalizedEntitySQL.contains("(entity, entityId, seq)"))
+        #expect(normalizedEntitySQL.contains("WHERE ackedAt IS NULL"))
+        #expect(normalizedSeqSQL.contains("(seq)"))
+        #expect(normalizedSeqSQL.contains("WHERE ackedAt IS NULL"))
+
+        let syncEngineCode = try codeLines("DayDoCore/Sources/DayDoCore/Sync/SyncEngine.swift")
+        let performPushBody = try functionBody(named: "performPush", in: syncEngineCode)
+        let pruneCheck: (String) -> Bool = { src in
+            src.contains("DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt <")
+        }
+        #expect(pruneCheck(performPushBody), "performPush must prune acked change rows older than the retention window")
+        #expect(!pruneCheck(performPushBody.replacingOccurrences(of: "DELETE FROM change WHERE ackedAt IS NOT NULL AND ackedAt <", with: "")))
+    }
+
+    /// Guards U8: DrawerView and TaskRow share one SwipeActionRow component;
+    /// swipe is opt-in via swipedId (SectionCard enables it outside trash; Kanban/Search do not),
+    /// disabled for trash and viewers, absent from Mac, and uses horizontal dominance + edge exclusion.
+    @Test func swipeActionRowSharedBetweenDrawerAndTaskRows() throws {
+        let swipeCode = try codeLines("ios/DayDo/Components/SwipeActionRow.swift")
+        let drawerCode = try codeLines("ios/DayDo/Screens/Drawer/DrawerView.swift")
+        let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
+        let sectionCode = try codeLines("ios/DayDo/Screens/Tasks/SectionCard.swift")
+        let kanbanCode = try codeLines("ios/DayDo/Screens/Tasks/Kanban.swift")
+        let searchCode = try codeLines("ios/DayDo/Screens/Search/SearchScreen.swift")
+
+        let swipeCheck: (String) -> Bool = { src in
+            src.contains("struct SwipeActionRow")
+                && src.contains("Motion.rowSwipe(reduceMotion)")
+                && src.contains("Motion.rowSwipeSettle(reduceMotion)")
+                && src.contains("excludeLeadingEdgeWidth")
+                && src.contains("minimumDistance")
+                && src.contains("abs(v.x) > abs(v.y)")
+        }
+        #expect(swipeCheck(swipeCode), "SwipeActionRow must centralize swipe physics, edge exclusion, minimumDistance, and horizontal dominance")
+        #expect(!swipeCheck(swipeCode.replacingOccurrences(of: "excludeLeadingEdgeWidth", with: "")))
+        #expect(!swipeCheck(swipeCode.replacingOccurrences(of: "abs(v.x) > abs(v.y)", with: "true")))
+
+        let drawerCheck: (String) -> Bool = { src in
+            src.contains("SwipeActionRow(")
+                && !src.contains("struct SwipeableListRow")
+                && !src.contains("struct HorizontalPanGesture")
+        }
+        #expect(drawerCheck(drawerCode), "DrawerView must reuse SwipeActionRow instead of keeping private SwipeableListRow/HorizontalPanGesture")
+        #expect(!drawerCheck(drawerCode + "\nprivate struct SwipeableListRow {}"))
+
+        let macBody = try propertyBody(named: "macBody", in: taskRowCode)
+        let padBody = try propertyBody(named: "padBody", in: taskRowCode)
+        let phoneBody = try propertyBody(named: "phoneBody", in: taskRowCode)
+
+        let taskRowCheck: (String, String, String, String) -> Bool = { full, mac, pad, phone in
+            full.contains("var swipedId: Binding<String?>? = nil")
+                && full.contains("swipedId != nil && !inTrash && !model.isViewer(projectId: task.projectId)")
+                && full.contains("SwipeActionRow(")
+                && !mac.contains(".taskSwipeRow(")
+                && !mac.contains("SwipeActionRow(")
+                && pad.contains(".taskSwipeRow(")
+                && phone.contains(".taskSwipeRow(")
+                && phone.contains("DrawerMetrics.edgeWidth")
+        }
+        #expect(taskRowCheck(taskRowCode, macBody, padBody, phoneBody), "TaskRow must opt in via swipedId, skip trash/viewer/Mac, and exclude the phone edge-drawer zone")
+        #expect(!taskRowCheck(taskRowCode, macBody + "\n.taskSwipeRow()", padBody, phoneBody))
+        #expect(!taskRowCheck(taskRowCode.replacingOccurrences(of: "!inTrash && ", with: ""), macBody, padBody, phoneBody))
+        #expect(!taskRowCheck(taskRowCode, macBody, padBody, phoneBody.replacingOccurrences(of: "DrawerMetrics.edgeWidth", with: "0")))
+
+        let containerCheck: (String, String, String) -> Bool = { section, kanban, search in
+            section.contains("swipedId: inTrash ? nil : $swipedId")
+                && !kanban.contains("swipedId:")
+                && !search.contains("swipedId:")
+        }
+        #expect(containerCheck(sectionCode, kanbanCode, searchCode), "Only SectionCard (outside trash) opts TaskRow into swipe; Kanban and Search stay non-swipeable")
+        #expect(!containerCheck(sectionCode, kanbanCode + "\nTaskRow(swipedId: $s)", searchCode))
+        #expect(!containerCheck(sectionCode.replacingOccurrences(of: "inTrash ? nil : $swipedId", with: "$swipedId"), kanbanCode, searchCode))
+    }
+
+    /// Guards U1 (W6/W3): WidgetData delegates smart-list filtering and today/tomorrow
+    /// grouping to `DayDoAPI.listSections(.smart(.today), today:)` instead of re-implementing
+    /// `showInSmart == "all"` or calling `TaskGrouping.sections(for: .smart(.today)` directly,
+    /// and completed checkboxes in Today widgets preserve the `isViewer` guard.
+    @Test func widgetTodayDelegatesSmartRulesToListSections() throws {
+        let widgetData = try codeLines("DayDoCore/Sources/DayDoCore/Domain/WidgetData.swift")
+        let dataCheck: (String) -> Bool = { src in
+            !src.contains(#"showInSmart == "all""#)
+                && !src.contains("TaskGrouping.sections(for: .smart(.today)")
+                && src.contains("api.listSections(scope, today: tomorrow)")
+                && src.contains("scope: TaskScope = .smart(.today)")
+        }
+        #expect(dataCheck(widgetData), "WidgetData.swift must delegate midnight rollover to api.listSections(scope, today:) (default .smart(.today)) without duplicating showInSmart or TaskGrouping.sections")
+        #expect(!dataCheck(widgetData + "\nlet _ = projects.filter { $0.showInSmart == \"all\" }"))
+        #expect(!dataCheck(widgetData + "\nlet _ = TaskGrouping.sections(for: .smart(.today), tasks: [], completed: [], today: tomorrow)"))
+        #expect(!dataCheck(widgetData.replacingOccurrences(of: "api.listSections(scope, today: tomorrow)", with: "api.listSections(scope)")))
+
+        // Completed checkboxes live in the one shared WidgetTaskCheckboxButton; Today views must not fork a second copy.
+        let themeView = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
+        let todayView = try codeLines("ios/DayDoWidgets/Views/TodayWidgetView.swift")
+        let completedCheckboxCheck: (String, String) -> Bool = { theme, today in
+            theme.contains("struct WidgetTaskCheckboxButton")
+                && theme.contains("if isViewer {")
+                && theme.contains("if task.isCompleted {")
+                && theme.contains("Button(intent: ToggleTaskCompletionIntent(task: task))")
+                && !today.contains("CheckboxButton: View")
+        }
+        #expect(completedCheckboxCheck(themeView, todayView), "WidgetTaskCheckboxButton must own the isViewer guard and checked box for Today widgets")
+        #expect(!completedCheckboxCheck(themeView.replacingOccurrences(of: "if isViewer {", with: "if false {"), todayView))
+        #expect(!completedCheckboxCheck(themeView, todayView + "\nstruct TodayTaskCheckboxButton: View {}"))
+    }
+
+    /// Guards U5 (L4): Mac 「任務」 CommandMenu lives under `if Platform.isMac`, delegates all
+    /// date/priority/complete/delete logic to AppModel alongside `TaskContextMenu` (no second copy),
+    /// respects viewer/trash/signed-out/root-sheet guards via `selectedTaskForMenu`, and keeps
+    /// Space/Return/Delete owned by SelectionShortcutBridge without colliding with Cmd-T.
+    @Test func macTaskCommandMenuAndSharedTaskActions() throws {
+        let appCode = try codeLines("ios/DayDo/App/DayDoApp.swift")
+        let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
+        let appModelCode = try codeLines("ios/DayDo/App/AppModel.swift")
+
+        let taskMenuRange = try #require(appCode.range(of: #"CommandMenu("任務")"#), "DayDoApp must define CommandMenu(\"任務\")")
+        let menuTail = String(appCode[taskMenuRange.lowerBound...])
+        let menuEnd = menuTail.range(of: "#if targetEnvironment(macCatalyst)")?.lowerBound ?? menuTail.endIndex
+        let taskMenuBlock = String(menuTail[..<menuEnd])
+
+        let appMenuCheck: (String, String) -> Bool = { full, block in
+            full.contains("if Platform.isMac {\n                CommandMenu(\"任務\")")
+                && block.contains("model.selectedTaskForMenu")
+                && block.contains("model.toggleSelectedTaskCompletion(id: id)")
+                && block.contains("model.setTaskDay(id: id, model.today)")
+                && block.contains("model.setTaskDay(id: id, model.tomorrow)")
+                && block.contains("model.setTaskDay(id: id, model.nextMonday)")
+                && block.contains("model.clearTaskDate(id: id)")
+                && block.contains("model.setTaskPriority(id: id,")
+                && block.contains("model.deleteSelectedTask(id: id)")
+                && !block.contains("Schedule.moved(")
+                && !block.contains("$0.schedule = .clear")
+                && !block.contains("$0.priority =")
+                && !block.contains(".keyboardShortcut(\"t\"")
+                && !block.contains(".keyboardShortcut(.space")
+                && !block.contains(".keyboardShortcut(.delete")
+                && !block.contains(".keyboardShortcut(.return")
+        }
+        #expect(appMenuCheck(appCode, taskMenuBlock), "DayDoApp CommandMenu(\"任務\") must be Mac-gated, share AppModel actions, and avoid duplicate shortcut ownership")
+        #expect(!appMenuCheck(appCode.replacingOccurrences(of: "if Platform.isMac {\n                CommandMenu(\"任務\")", with: "CommandMenu(\"任務\")"), taskMenuBlock))
+        #expect(!appMenuCheck(appCode, taskMenuBlock + "\n.keyboardShortcut(\"t\", modifiers: .command)"))
+        #expect(!appMenuCheck(appCode, taskMenuBlock + "\n.keyboardShortcut(.space, modifiers: [])"))
+        #expect(!appMenuCheck(appCode, taskMenuBlock.replacingOccurrences(of: "model.clearTaskDate(id: id)", with: "model.updateTask(id) { $0.schedule = .clear }")))
+
+        let contextMenuRange = try #require(taskRowCode.range(of: "struct TaskContextMenu: View"), "TaskContextMenu not found")
+        let contextMenuBlock = String(taskRowCode[contextMenuRange.lowerBound...])
+        let contextMenuCheck: (String) -> Bool = { src in
+            src.contains("model.setTaskDay(id: id, model.today)")
+                && src.contains("model.setTaskDay(id: id, model.tomorrow)")
+                && src.contains("model.setTaskDay(id: id, model.nextMonday)")
+                && src.contains("model.clearTaskDate(id: id)")
+                && src.contains("model.setTaskPriority(id: id, p)")
+                && !src.contains("func setDay(")
+                && !src.contains("Schedule.moved(")
+                && !src.contains("$0.schedule = .clear")
+                && !src.contains("$0.priority =")
+        }
+        #expect(contextMenuCheck(contextMenuBlock), "TaskContextMenu must delegate date and priority actions to AppModel without view-local copies")
+        #expect(!contextMenuCheck(contextMenuBlock + "\nfunc setDay(_ d: LocalDay) {}"))
+        #expect(!contextMenuCheck(contextMenuBlock.replacingOccurrences(of: "model.setTaskPriority(id: id, p)", with: "model.updateTask(id) { $0.priority = p }")))
+
+        let modelCheck: (String) -> Bool = { src in
+            src.contains("private(set) var selectedTask: TodoTask?")
+                && src.contains("var selectedTaskForMenu: TodoTask?")
+                && src.contains("inlineDetailSubpageTaskId != id")
+                && src.contains("private func editableTask(id: String)")
+                && src.components(separatedBy: "task.deletedAt == nil,\n              !isViewer(projectId: task.projectId) else { return nil }").count == 2
+                && src.contains("func setTaskDay(id: String, _ day: LocalDay)")
+                && src.contains("func clearTaskDate(id: String)")
+                && src.contains("func setTaskPriority(id: String, _ priority: Priority)")
+        }
+        #expect(modelCheck(appModelCode), "AppModel must be the single home for task quick actions and menu selection state")
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "private(set) var selectedTask: TodoTask?", with: "var selectedTask: TodoTask?")))
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "func clearTaskDate(id: String)", with: "")))
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "inlineDetailSubpageTaskId != id", with: "true")))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {

@@ -1,26 +1,56 @@
+#if os(iOS) && !targetEnvironment(macCatalyst)
+import BackgroundTasks
+#endif
 import Foundation
+import os
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// App-level lifecycle coordinator owned once by `DayDoApp` (not tied to any window).
-/// Keeps database background suspension, foreground refresh/sync, and midnight/time-change
-/// reloads active on Mac even when the main window is closed and only sticky notes stay open.
+/// Keeps database background suspension, foreground refresh/sync, background app refresh,
+/// and midnight/time-change reloads active on Mac even when the main window is closed
+/// and only sticky notes stay open.
 @MainActor
 final class AppLifecycleCoordinator {
+    typealias BackgroundRefreshScheduler = @MainActor () -> Void
+
+    static let backgroundRefreshTaskIdentifier = "com.audichuang.daydo.refresh"
+    /// Earliest begin date offset for the next BGAppRefreshTaskRequest (30 minutes; iOS decides actual timing).
+    static let backgroundRefreshInterval: TimeInterval = 30 * 60
+
+#if os(iOS) && !targetEnvironment(macCatalyst)
+    private static let logger = Logger(subsystem: "com.audichuang.daydo", category: "BackgroundRefresh")
+#endif
+
     private let model: AppModel
     private let suspensionCoordinator: DatabaseSuspensionCoordinator
     private let notificationCenter: NotificationCenter
-    private var isInBackground = false
+    private let scheduleBackgroundRefresh: BackgroundRefreshScheduler
     private var observers: [NSObjectProtocol] = []
 
     init(
         model: AppModel,
         suspensionCoordinator: DatabaseSuspensionCoordinator,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        scheduleBackgroundRefresh: @escaping BackgroundRefreshScheduler = AppLifecycleCoordinator.defaultScheduleBackgroundRefresh
     ) {
         self.model = model
         self.suspensionCoordinator = suspensionCoordinator
         self.notificationCenter = notificationCenter
+        self.scheduleBackgroundRefresh = scheduleBackgroundRefresh
+    }
+
+    static func defaultScheduleBackgroundRefresh() {
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        let request = BGAppRefreshTaskRequest(identifier: backgroundRefreshTaskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: backgroundRefreshInterval)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            logger.debug("Failed to submit BGAppRefreshTaskRequest: \(error.localizedDescription, privacy: .public)")
+        }
+#endif
     }
 
     func start() {
@@ -50,6 +80,54 @@ final class AppLifecycleCoordinator {
         observers.removeAll()
     }
 
+    /// Executes an iOS/iPadOS background app refresh: resumes DB access, runs pull+push sync and
+    /// reloads widgets, then re-suspends DB access before completing. On system expiration (task
+    /// cancellation), cancels the sync and immediately re-suspends DB access to prevent 0xdead10cc.
+    func performBackgroundRefresh(
+        reloadWidgets: @escaping @MainActor () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) async {
+        // Fast-path when sync is disabled or a warm session is already signed out: avoid waking
+        // SQLite if already suspended, while still suspending if cold-launched in background.
+        if !model.syncEnabled || (model.ready && !model.isSignedIn) {
+            suspensionCoordinator.suspendIfIdleInBackground()
+            return
+        }
+
+        let token = suspensionCoordinator.beginBackgroundWork()
+        let suspensionCoordinator = self.suspensionCoordinator
+        let model = self.model
+        let scheduleBackgroundRefresh = self.scheduleBackgroundRefresh
+        let handle = BackgroundRefreshHandle {
+            if suspensionCoordinator.isBackgrounded {
+                model.cancelPendingBackgroundSyncTasks()
+            }
+            suspensionCoordinator.endBackgroundWork(token)
+            if suspensionCoordinator.isBackgrounded && model.syncEnabled && model.isSignedIn {
+                scheduleBackgroundRefresh()
+            }
+        }
+
+        let workTask = Task { @MainActor [weak self] in
+            guard let self else {
+                handle.finish()
+                return
+            }
+            await self.model.backgroundRefresh(reloadWidgets: reloadWidgets)
+            handle.finish()
+        }
+
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                handle.attach(continuation)
+            }
+        } onCancel: {
+            workTask.cancel()
+            Task { @MainActor in
+                handle.finish()
+            }
+        }
+    }
+
     private func observe(
         _ name: Notification.Name,
         handler: @escaping @MainActor (AppLifecycleCoordinator) -> Void
@@ -64,34 +142,34 @@ final class AppLifecycleCoordinator {
     }
 
     private func handleDidEnterBackground() {
-        isInBackground = true
         DayDoApp.handleScenePhaseChange(
             from: .active,
             to: .background,
             model: model,
-            coordinator: suspensionCoordinator
+            coordinator: suspensionCoordinator,
+            scheduleBackgroundRefresh: scheduleBackgroundRefresh
         )
     }
 
     private func handleWillEnterForeground() {
-        guard isInBackground else { return }
-        isInBackground = false
+        guard suspensionCoordinator.isBackgrounded else { return }
         DayDoApp.handleScenePhaseChange(
             from: .background,
             to: .inactive,
             model: model,
-            coordinator: suspensionCoordinator
+            coordinator: suspensionCoordinator,
+            scheduleBackgroundRefresh: scheduleBackgroundRefresh
         )
     }
 
     private func handleDidBecomeActive() {
-        let previous: ScenePhase = isInBackground ? .background : .inactive
-        isInBackground = false
+        let previous: ScenePhase = suspensionCoordinator.isBackgrounded ? .background : .inactive
         DayDoApp.handleScenePhaseChange(
             from: previous,
             to: .active,
             model: model,
-            coordinator: suspensionCoordinator
+            coordinator: suspensionCoordinator,
+            scheduleBackgroundRefresh: scheduleBackgroundRefresh
         )
     }
 
@@ -106,5 +184,33 @@ final class AppLifecycleCoordinator {
         } else {
             Task { @MainActor in work() }
         }
+    }
+}
+
+@MainActor
+private final class BackgroundRefreshHandle {
+    private var finished = false
+    private var continuation: CheckedContinuation<Void, Never>?
+    private let onFinish: @MainActor () -> Void
+
+    init(onFinish: @escaping @MainActor () -> Void) {
+        self.onFinish = onFinish
+    }
+
+    func attach(_ continuation: CheckedContinuation<Void, Never>) {
+        if finished {
+            continuation.resume()
+        } else {
+            self.continuation = continuation
+        }
+    }
+
+    func finish() {
+        guard !finished else { return }
+        finished = true
+        onFinish()
+        let cont = continuation
+        continuation = nil
+        cont?.resume()
     }
 }
