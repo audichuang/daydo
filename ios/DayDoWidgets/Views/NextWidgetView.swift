@@ -361,7 +361,6 @@ struct NextWidgetView: View {
                         // The primary (next) block is tinted from the accent instead of its list color,
                         // through the same event-bar rule so its text keeps the contrast floor.
                         let hex = block.isPrimary ? accent.hex : block.projectColorHex
-                        let bg = WidgetPalette.eventBarFill(hex, completed: done)
                         let fg = WidgetPalette.eventBarText(hex, completed: done)
 
                         let stripeW: CGFloat = block.isPrimary ? 4 : 2.5

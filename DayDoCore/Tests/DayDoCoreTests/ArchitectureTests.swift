@@ -397,6 +397,17 @@ private let guards: [Guard] = [
         ]
     ),
     Guard(
+        name: "widget bars go through .widgetBarFill (accented-aware); WidgetPalette.eventBarFill/eventBarStripe/listColor only inside WidgetTheme",
+        directories: ["ios/DayDoWidgets/Views"],
+        pattern: #"WidgetPalette\.(?:eventBarFill|eventBarStripe|listColor)\("#,
+        allow: ["ios/DayDoWidgets/Views/WidgetTheme.swift"],
+        bad: [
+            ".fill(WidgetPalette.eventBarFill(hex, completed: done))",
+            ".fill(WidgetPalette.eventBarStripe(hex, completed: done))",
+            ".fill(WidgetPalette.listColor(next.projectColorHex))",
+        ]
+    ),
+    Guard(
         name: "small widget month grid uses WidgetCalendarData.miniWeeks (one rule for week grouping, in-month and event dots)",
         directories: ["ios/DayDoWidgets"],
         pattern: #"\bdaysWithEvents\.contains\(|stride\(from: 0, to: data\.miniDays\.count"#,
@@ -1348,7 +1359,13 @@ private let guards: [Guard] = [
         func violations(in block: String, spec: ComponentSpec) -> [String] {
             var issues: [String] = []
             for role in spec.requiredRoles {
-                let token = "\(spec.palette).\(role)("
+                // Widget bars go through WidgetBarFill (accented-aware); the Palette roles are called only inside it.
+                let token: String
+                switch (spec.palette, role) {
+                case ("WidgetPalette", "eventBarFill"): token = ".widgetBarFill(.chip"
+                case ("WidgetPalette", "eventBarStripe"): token = ".widgetBarFill(.stripe"
+                default: token = "\(spec.palette).\(role)("
+                }
                 if !block.contains(token) {
                     issues.append("missing \(token)")
                 }
@@ -1635,6 +1652,18 @@ private let guards: [Guard] = [
             }
         }
         #expect(offenses.isEmpty, "Migrated event-bar components must use eventBar* roles:\n\(offenses.joined(separator: "\n"))")
+    }
+
+    /// The accented branch of WidgetBarFill must stay the only fork: full-color mode delegates to the original WidgetPalette roles.
+    @Test func widgetBarFillDelegatesFullColorToWidgetPalette() throws {
+        let source = try codeLines("ios/DayDoWidgets/Views/WidgetTheme.swift")
+        for token in [
+            "case .stripe: shape.fill(WidgetPalette.eventBarStripe(hex, completed: completed))",
+            "case .chip: shape.fill(WidgetPalette.eventBarFill(hex, completed: completed))",
+            "case .listBar: shape.fill(WidgetPalette.listColor(hex))",
+        ] {
+            #expect(source.contains(token), "WidgetBarFill full-color branch lost: \(token)")
+        }
     }
 
     /// Guards the T3 iPad task-list redesign rules using ComponentSpec block checks:
@@ -3061,9 +3090,9 @@ private let guards: [Guard] = [
                 "week.overflowBadges",
                 "WidgetDeepLink.calendar(day).url",
                 "WidgetDeepLink.dayView(day).url",
-                "WidgetPalette.eventBarFill(",
+                ".widgetBarFill(.chip",
                 "WidgetPalette.eventBarText(",
-                "WidgetPalette.eventBarStripe(",
+                ".widgetBarFill(.stripe",
             ],
             forbiddenTokens: [
                 "week.overflow.keys",
@@ -3106,7 +3135,7 @@ private let guards: [Guard] = [
             requiredTokens: [
                 "data.miniWeeks",
                 "data.todayEvents",
-                "WidgetPalette.eventBarStripe(",
+                ".widgetBarFill(.stripe",
                 "WidgetPalette.eventBarText(hex, completed: done)",
                 "WidgetDeepLink.calendar(cell.day).url",
                 "WidgetDeepLink.dayView(data.today).url",
@@ -3180,18 +3209,18 @@ private let guards: [Guard] = [
             var body: some View {
                 _ = WidgetDeepLink.calendar(day).url
                 _ = WidgetDeepLink.dayView(day).url
-                _ = WidgetPalette.eventBarFill(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.chip, hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
-                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.stripe, hex, completed: done)
                 ForEach(week.overflowBadges, id: \\.column) { _ in }
             }
         }
         """
         #expect(violations(in: goodMonthWeek, spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "week.overflowBadges", with: "week.overflow.keys.sorted()"), spec: monthWeekSpec).isEmpty)
-        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarFill(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "Rectangle().widgetBarFill(.chip, hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarText(hex, completed: done)", with: "WidgetPalette.tintedListText(hex)"), spec: monthWeekSpec).isEmpty)
-        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
+        #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "Rectangle().widgetBarFill(.stripe, hex, completed: done)", with: "Color.clear"), spec: monthWeekSpec).isEmpty)
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.calendar(day).url", with: "WidgetDeepLink.calendar(nil).url"), spec: monthWeekSpec).isEmpty)
         // "+N" back on the plain date link keeps month view, where the hidden items still don't show
         #expect(!violations(in: goodMonthWeek.replacingOccurrences(of: "WidgetDeepLink.dayView(day).url", with: "WidgetDeepLink.calendar(day).url"), spec: monthWeekSpec).isEmpty)
@@ -3236,7 +3265,7 @@ private let guards: [Guard] = [
             var body: some View {
                 _ = data.miniWeeks
                 _ = data.todayEvents
-                _ = WidgetPalette.eventBarStripe(hex, completed: done)
+                _ = Rectangle().widgetBarFill(.stripe, hex, completed: done)
                 _ = WidgetPalette.eventBarText(hex, completed: done)
                 _ = WidgetDeepLink.calendar(cell.day).url
                 _ = WidgetDeepLink.dayView(data.today).url
@@ -3245,7 +3274,7 @@ private let guards: [Guard] = [
         }
         """
         #expect(violations(in: goodMonthAgenda, spec: monthAgendaViewSpec).isEmpty)
-        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetPalette.eventBarStripe(hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
+        #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "Rectangle().widgetBarFill(.stripe, hex, completed: done)", with: "WidgetPalette.listColor(hex)"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "data.todayEvents", with: "[]"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.task(event.task.id).url", with: "WidgetDeepLink.today.url"), spec: monthAgendaViewSpec).isEmpty)
         #expect(!violations(in: goodMonthAgenda.replacingOccurrences(of: "WidgetDeepLink.dayView(data.today).url", with: "WidgetDeepLink.calendar(data.today).url"), spec: monthAgendaViewSpec).isEmpty)
