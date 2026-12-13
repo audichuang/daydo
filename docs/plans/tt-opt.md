@@ -279,7 +279,7 @@ In TodayByListWidgetView, the group title and its +N link to .project(id). In th
 - 邏輯位置：Suspension rules in DatabaseSuspensionCoordinator; lifecycle in AppLifecycleCoordinator; sync in AppModel.runSyncNow.
 - 驗收：ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoTests/BackgroundRefreshTests -only-testing:DayDoTests/AppModelTests; cd DayDoCore && swift test --filter ArchitectureTests; ios/scripts/uitest.sh mac
 - UI 測試：None. The real BG launch is reported as not tested (needs a device or _simulateLaunchForTaskWithIdentifier).
-- 進度：未開始
+- 進度：已完成（4fc0bcb，計畫更新見其後 commit）；偏離：`ios/project.yml` 不在本票檔案清單內，但 `xcodegen generate` 會依 `ios/project.yml` 覆寫 `ios/DayDo/Info.plist`，故同步於 `ios/project.yml` 加入 `UIBackgroundModes: [fetch]` 與 `BGTaskSchedulerPermittedIdentifiers: [com.audichuang.daydo.refresh]` 後重產 `Info.plist` 與 `project.pbxproj`；`.backgroundTask(.appRefresh(id))` 經 `Scene.dayDoBackgroundRefresh` 封裝於 `#if os(iOS) && !targetEnvironment(macCatalyst)` 並通過既有 `ArchitectureTests` `appCheck`，無須改動 `ArchitectureTests.swift`。規格未明定決策：`earliestBeginDate` 採 30 分鐘後、刷新結束或逾時（仍登入且在背景時）自動續排下一次；冷啟動背景喚醒透過 `isInitiallyBackgrounded` 預設讀 `UIApplication.shared.applicationState == .background` 與 `AppModel.backgroundRefresh()` 查 `syncEngine.isSignedIn` 確保 SQLite 必暫停且回前景可恢復；逾時取消時由 `withTaskCancellationHandler` 立即重暫停資料庫並返回，不等 `SyncEngine.inFlightSync` 網路逾時、不重載 Widget，並清除背景 `retrySyncTask`／`widgetReloadTask`。驗收：`ArchitectureTests`（39/39）、`uitest.sh build`、`uitest.sh iphone`（`BackgroundRefreshTests` 12/12、`AppModelTests` 42/42、`StickyNoteWindowTests` 11/11，共 65/65）、`uitest.sh mac` 全數通過；真實系統背景喚醒（需實機或 `_simulateLaunchForTaskWithIdentifier`）未實測。
 
 ### U5 Mac 選單列「任務」：完成／今天／明天／下週／清除日期／優先級／刪除
 - 項目：L4
