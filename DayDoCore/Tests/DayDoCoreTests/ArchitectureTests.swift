@@ -3994,6 +3994,73 @@ private let guards: [Guard] = [
         #expect(!completedCheckboxCheck(themeView, todayView + "\nstruct TodayTaskCheckboxButton: View {}"))
     }
 
+    /// Guards U5 (L4): Mac 「任務」 CommandMenu lives under `if Platform.isMac`, delegates all
+    /// date/priority/complete/delete logic to AppModel alongside `TaskContextMenu` (no second copy),
+    /// respects viewer/trash/signed-out/root-sheet guards via `selectedTaskForMenu`, and keeps
+    /// Space/Return/Delete owned by SelectionShortcutBridge without colliding with Cmd-T.
+    @Test func macTaskCommandMenuAndSharedTaskActions() throws {
+        let appCode = try codeLines("ios/DayDo/App/DayDoApp.swift")
+        let taskRowCode = try codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift")
+        let appModelCode = try codeLines("ios/DayDo/App/AppModel.swift")
+
+        let taskMenuRange = try #require(appCode.range(of: #"CommandMenu("任務")"#), "DayDoApp must define CommandMenu(\"任務\")")
+        let menuTail = String(appCode[taskMenuRange.lowerBound...])
+        let menuEnd = menuTail.range(of: "#if targetEnvironment(macCatalyst)")?.lowerBound ?? menuTail.endIndex
+        let taskMenuBlock = String(menuTail[..<menuEnd])
+
+        let appMenuCheck: (String, String) -> Bool = { full, block in
+            full.contains("if Platform.isMac {\n                CommandMenu(\"任務\")")
+                && block.contains("model.selectedTaskForMenu")
+                && block.contains("model.toggleSelectedTaskCompletion(id: id)")
+                && block.contains("model.setTaskDay(id: id, model.today)")
+                && block.contains("model.setTaskDay(id: id, model.tomorrow)")
+                && block.contains("model.setTaskDay(id: id, model.nextMonday)")
+                && block.contains("model.clearTaskDate(id: id)")
+                && block.contains("model.setTaskPriority(id: id,")
+                && block.contains("model.deleteSelectedTask(id: id)")
+                && !block.contains("Schedule.moved(")
+                && !block.contains("$0.schedule = .clear")
+                && !block.contains("$0.priority =")
+                && !block.contains(".keyboardShortcut(\"t\"")
+                && !block.contains(".keyboardShortcut(.space")
+                && !block.contains(".keyboardShortcut(.delete")
+                && !block.contains(".keyboardShortcut(.return")
+        }
+        #expect(appMenuCheck(appCode, taskMenuBlock), "DayDoApp CommandMenu(\"任務\") must be Mac-gated, share AppModel actions, and avoid duplicate shortcut ownership")
+        #expect(!appMenuCheck(appCode.replacingOccurrences(of: "if Platform.isMac {\n                CommandMenu(\"任務\")", with: "CommandMenu(\"任務\")"), taskMenuBlock))
+        #expect(!appMenuCheck(appCode, taskMenuBlock + "\n.keyboardShortcut(\"t\", modifiers: .command)"))
+        #expect(!appMenuCheck(appCode, taskMenuBlock + "\n.keyboardShortcut(.space, modifiers: [])"))
+        #expect(!appMenuCheck(appCode, taskMenuBlock.replacingOccurrences(of: "model.clearTaskDate(id: id)", with: "model.updateTask(id) { $0.schedule = .clear }")))
+
+        let contextMenuRange = try #require(taskRowCode.range(of: "struct TaskContextMenu: View"), "TaskContextMenu not found")
+        let contextMenuBlock = String(taskRowCode[contextMenuRange.lowerBound...])
+        let contextMenuCheck: (String) -> Bool = { src in
+            src.contains("model.setTaskDay(id: id, model.today)")
+                && src.contains("model.setTaskDay(id: id, model.tomorrow)")
+                && src.contains("model.setTaskDay(id: id, model.nextMonday)")
+                && src.contains("model.clearTaskDate(id: id)")
+                && src.contains("model.setTaskPriority(id: id, p)")
+                && !src.contains("func setDay(")
+                && !src.contains("Schedule.moved(")
+                && !src.contains("$0.schedule = .clear")
+                && !src.contains("$0.priority =")
+        }
+        #expect(contextMenuCheck(contextMenuBlock), "TaskContextMenu must delegate date and priority actions to AppModel without view-local copies")
+        #expect(!contextMenuCheck(contextMenuBlock + "\nfunc setDay(_ d: LocalDay) {}"))
+        #expect(!contextMenuCheck(contextMenuBlock.replacingOccurrences(of: "model.setTaskPriority(id: id, p)", with: "model.updateTask(id) { $0.priority = p }")))
+
+        let modelCheck: (String) -> Bool = { src in
+            src.contains("private(set) var selectedTask: TodoTask?")
+                && src.contains("var selectedTaskForMenu: TodoTask?")
+                && src.contains("func setTaskDay(id: String, _ day: LocalDay)")
+                && src.contains("func clearTaskDate(id: String)")
+                && src.contains("func setTaskPriority(id: String, _ priority: Priority)")
+        }
+        #expect(modelCheck(appModelCode), "AppModel must be the single home for task quick actions and menu selection state")
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "private(set) var selectedTask: TodoTask?", with: "var selectedTask: TodoTask?")))
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "func clearTaskDate(id: String)", with: "")))
+    }
+
     private func propertyBody(named name: String, in code: String) throws -> String {
         let marker = "var \(name): some View"
         let startRange = try #require(code.range(of: marker), "Property \(name) not found")

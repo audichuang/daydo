@@ -145,7 +145,10 @@ final class AppModel {
 
     private(set) var detailTaskId: String?
     private(set) var selectedTaskId: String?
+    private(set) var selectedTask: TodoTask?
     private(set) var selectedTaskRow: TaskRowSelection?
+    private var selectedTaskGeneration: UInt64 = 0
+    private var selectedTaskLoadTask: Task<Void, Never>?
     private(set) var calendarInspectorTaskId: String?
     private(set) var searchInspectorTaskId: String?
 
@@ -181,11 +184,21 @@ final class AppModel {
         switch pane {
         case .tasks:
             selectedTaskId = id
+            selectedTaskGeneration &+= 1
+            selectedTaskLoadTask?.cancel()
+            selectedTaskLoadTask = nil
             if let id {
+                if selectedTask?.id != id {
+                    selectedTask = nil
+                }
                 if selectedTaskRow?.taskId != id {
                     selectedTaskRow = visibleTaskRows.first { $0.taskId == id }
                 }
+                selectedTaskLoadTask = Task { [weak self] in
+                    await self?.refreshSelectedTask()
+                }
             } else {
+                selectedTask = nil
                 selectedTaskRow = nil
             }
         case .calendar:
@@ -545,6 +558,51 @@ final class AppModel {
         }
         setInlineDetail(target.taskId, in: .tasks, sectionId: target.sectionId)
         selectionScrollTrigger += 1
+    }
+
+    func refreshSelectedTask() async {
+        guard !isSignOutLocked, let id = selectedTaskId else {
+            if selectedTask != nil { selectedTask = nil }
+            return
+        }
+        let generation = selectedTaskGeneration
+        let fetched = try? await api.getTask(id: id)
+        guard !Task.isCancelled,
+              !isSignOutLocked,
+              selectedTaskGeneration == generation,
+              selectedTaskId == id else { return }
+        if selectedTask != fetched {
+            selectedTask = fetched
+        }
+    }
+
+    /// Selected Tasks-tab task eligible for the Mac 「任務」 menu bar actions.
+    /// Nil when signed out, locked for sign-out, a root sheet is active, outside the
+    /// Tasks tab, in Trash, nothing is selected, the task is soft-deleted, or the list
+    /// is view-only.
+    var selectedTaskForMenu: TodoTask? {
+        guard isSignedIn,
+              !isSignOutLocked,
+              !hasActiveRootSheet,
+              tab == .tasks,
+              scope != .smart(.trash),
+              let id = selectedTaskId else {
+            return nil
+        }
+        if case .project(let projectId) = scope, isViewer(projectId: projectId) {
+            return nil
+        }
+        guard let task = selectedTask,
+              task.id == id,
+              task.deletedAt == nil,
+              !isViewer(projectId: task.projectId) else {
+            return nil
+        }
+        return task
+    }
+
+    var canActOnSelectedTask: Bool {
+        selectedTaskForMenu != nil
     }
 
     func toggleSelectedTaskCompletion(id: String) {
@@ -920,6 +978,9 @@ final class AppModel {
     var now: Date { store.now }
     var timeZone: TimeZone { store.timeZone }
     var today: LocalDay { store.today }
+    var tomorrow: LocalDay { today.adding(days: 1) }
+    var nextMonday: LocalDay { today.nextMonday }
+    static let priorityMenuOrder: [Priority] = [.high, .medium, .low, .none]
     var editableProjects: [Project] { projects.filter { !$0.isViewer } }
 
     func project(_ id: String?) -> Project? { projects.first { $0.id == id } }
@@ -1021,6 +1082,7 @@ final class AppModel {
             if tags != newTags { tags = newTags }
             if members != newMembers { members = newMembers }
             if counts != newCounts { counts = newCounts }
+            await refreshSelectedTask()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1159,6 +1221,54 @@ final class AppModel {
         let request = input
         if await perform({ try await $0.updateTask(request) }) != nil, postponed {
             postponeHapticTrigger += 1
+        }
+    }
+
+    /// Moves a task to `day`, preserving any existing time/duration (or creating an all-day schedule).
+    /// Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func setTaskDay(id: String, _ day: LocalDay) -> Task<Void, Never> {
+        Task {
+            guard !isSignOutLocked,
+                  let task = try? await api.getTask(id: id),
+                  !isSignOutLocked,
+                  task.deletedAt == nil,
+                  !isViewer(projectId: task.projectId) else { return }
+            let schedule = Schedule.moved(task.schedule, to: day)
+            await moveTask(task, to: schedule)
+        }
+    }
+
+    /// Clears a task's schedule (and any repeat rule via `DayDoAPI.updateTask`).
+    /// Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func clearTaskDate(id: String) -> Task<Void, Never> {
+        Task {
+            guard !isSignOutLocked,
+                  let task = try? await api.getTask(id: id),
+                  !isSignOutLocked,
+                  task.deletedAt == nil,
+                  !isViewer(projectId: task.projectId) else { return }
+            var input = UpdateTaskInput(taskId: id)
+            input.schedule = .clear
+            let request = input
+            _ = await perform { try await $0.updateTask(request) }
+        }
+    }
+
+    /// Updates a task's priority. Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
+    @discardableResult
+    func setTaskPriority(id: String, _ priority: Priority) -> Task<Void, Never> {
+        Task {
+            guard !isSignOutLocked,
+                  let task = try? await api.getTask(id: id),
+                  !isSignOutLocked,
+                  task.deletedAt == nil,
+                  !isViewer(projectId: task.projectId) else { return }
+            var input = UpdateTaskInput(taskId: id)
+            input.priority = priority
+            let request = input
+            _ = await perform { try await $0.updateTask(request) }
         }
     }
 

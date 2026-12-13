@@ -555,8 +555,8 @@ struct TaskContextMenu: View {
                 }
             }
             Menu("優先級", systemImage: "flag") {
-                ForEach([Priority.high, .medium, .low, .none], id: \.self) { p in
-                    Button(p.label) { model.updateTask(id) { $0.priority = p } }
+                ForEach(AppModel.priorityMenuOrder, id: \.self) { p in
+                    Button(p.label) { model.setTaskPriority(id: id, p) }
                 }
             }
             Menu("移到清單", systemImage: "folder") {
@@ -565,10 +565,10 @@ struct TaskContextMenu: View {
                 }
             }
             Menu("日期", systemImage: "calendar") {
-                Button("今天") { setDay(model.today) }
-                Button("明天") { setDay(model.today.adding(days: 1)) }
-                Button("下週一") { setDay(model.today.nextMonday) }
-                Button("清除日期") { model.updateTask(id) { $0.schedule = .clear } }
+                Button("今天") { model.setTaskDay(id: id, model.today) }
+                Button("明天") { model.setTaskDay(id: id, model.tomorrow) }
+                Button("下週一") { model.setTaskDay(id: id, model.nextMonday) }
+                Button("清除日期") { model.clearTaskDate(id: id) }
             }
             Button("刪除", systemImage: "trash", role: .destructive) {
                 Task { await model.deleteTask(id: id) }
@@ -582,12 +582,6 @@ struct TaskContextMenu: View {
                 )
             }
         }
-    }
-
-    func setDay(_ d: LocalDay) {
-        let s = Schedule.moved(task.schedule, to: d)
-        let task = task
-        Task { await model.moveTask(task, to: s) }
     }
 }
 

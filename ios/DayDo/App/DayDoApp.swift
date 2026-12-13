@@ -263,6 +263,58 @@ struct DayDoApp: App {
                     .disabled(!model.isSignedIn || model.hasActiveRootSheet || model.tab != .calendar)
                 }
             }
+            if Platform.isMac {
+                CommandMenu("任務") {
+                    let selectedTask = model.selectedTaskForMenu
+                    let canAct = selectedTask != nil
+                    let isDone = selectedTask.map { model.displaysCompleted($0) } ?? false
+                    // Space/Return/Delete remain owned by SelectionShortcutBridge (respecting text input and Zhuyin IME).
+                    // TODO: add non-conflicting shortcuts for date/priority items if desired (Cmd-1..4 and Cmd-T belong to 前往).
+                    Button(isDone ? "取消完成" : "完成") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.toggleSelectedTaskCompletion(id: id)
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Button("今天") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.today)
+                    }
+                    .disabled(!canAct)
+                    Button("明天") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.tomorrow)
+                    }
+                    .disabled(!canAct)
+                    Button("下週一") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.setTaskDay(id: id, model.nextMonday)
+                    }
+                    .disabled(!canAct)
+                    Button("清除日期") {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.clearTaskDate(id: id)
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Menu("優先級") {
+                        ForEach(AppModel.priorityMenuOrder, id: \.self) { priority in
+                            Button(priority.label) {
+                                guard let id = model.selectedTaskForMenu?.id else { return }
+                                model.setTaskPriority(id: id, priority)
+                            }
+                            .disabled(!canAct)
+                        }
+                    }
+                    .disabled(!canAct)
+                    Divider()
+                    Button("刪除", role: .destructive) {
+                        guard let id = model.selectedTaskForMenu?.id else { return }
+                        model.deleteSelectedTask(id: id)
+                    }
+                    .disabled(!canAct)
+                }
+            }
         }
 
 #if targetEnvironment(macCatalyst)
