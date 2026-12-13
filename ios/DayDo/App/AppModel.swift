@@ -499,7 +499,7 @@ final class AppModel {
     }
 
     @discardableResult
-    func createQuickTask(title: String, in scope: TaskScope) async -> TodoTask? {
+    func createQuickTask(title: String, in scope: TaskScope, schedule: Schedule? = nil) async -> TodoTask? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, canCompose(in: scope) else { return nil }
         var req = composeRequest(for: scope)
@@ -512,7 +512,7 @@ final class AppModel {
         let input = CreateTaskInput(
             projectId: resolvedProjectId(for: req),
             title: trimmed,
-            schedule: req.day.map { .allDay($0) },
+            schedule: schedule ?? req.day.map { .allDay($0) },
             tags: resolvedTags(for: req),
             assigneeId: req.assigneeId
         )

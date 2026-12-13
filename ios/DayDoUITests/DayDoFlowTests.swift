@@ -3014,4 +3014,62 @@ final class DayDoFlowTests: XCTestCase {
         trashSwipeStart.press(forDuration: 0.05, thenDragTo: trashSwipeStart.withOffset(CGVector(dx: -160, dy: 0)))
         XCTAssertFalse(app.buttons["刪除"].waitForExistence(timeout: 1), "Swipe actions must be disabled in trash")
     }
+
+    @MainActor
+    func testComposerNaturalLanguageDate() {
+        dismissNotificationPrompt()
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let prefix = isPad ? "u7-ipad" : "u7-iphone"
+
+        app.buttons["新增任務"].firstMatch.tap()
+        let field = app.descendants(matching: .any)["composerTitle"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3), app.debugDescription)
+
+        // 1. Natural language date + time recognized, hinted under title, stripped & applied on submit.
+        field.typeText("明天下午3點 買菜")
+        let hint = app.buttons["composer.dateHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(hint.value as? String, "明天 15:00", "Expected recognized hint '明天 15:00', got \(String(describing: hint.value))")
+        shot("\(prefix)-composer-nl-hint")
+
+        let sendBtn = app.buttons["新增"]
+        XCTAssertTrue(sendBtn.waitForExistence(timeout: 3), app.debugDescription)
+        sendBtn.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 3), "Hint should clear after submitting")
+
+        // 2. Tapping the hint dismisses recognition and keeps the raw title with the sheet's default date (今天).
+        field.typeText("明天 買牛奶")
+        XCTAssertTrue(hint.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertEqual(hint.value as? String, "明天", "Expected recognized hint '明天', got \(String(describing: hint.value))")
+        hint.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 3), "Tapping the hint must dismiss it")
+        sendBtn.tap()
+
+        app.buttons["composerMore"].tap()
+        app.buttons["關閉"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3), app.debugDescription)
+
+        // Verify the dismissed task stayed on 今天 with its full unstripped title.
+        let keptRow = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH '明天 買牛奶' AND NOT (label BEGINSWITH '完成：')")
+        ).firstMatch
+        XCTAssertTrue(keptRow.waitForExistence(timeout: 4), app.debugDescription)
+
+        // Verify the parsed task was stripped to '買菜' and scheduled for tomorrow at 15:00.
+        let scroll = app.scrollViews.firstMatch
+        let parsedRow = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH '買菜' AND label CONTAINS '15:00' AND NOT (label BEGINSWITH '完成：')")
+        ).firstMatch
+        for _ in 0..<4 where !parsedRow.exists {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(parsedRow.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertFalse(parsedRow.label.contains("明天下午3點"), parsedRow.label)
+
+        // Open detail to confirm the stored schedule is specifically 明天 15:00.
+        parsedRow.tap()
+        let detailDate = app.buttons["設定日期與時間：明天 15:00"]
+        XCTAssertTrue(detailDate.waitForExistence(timeout: 4), app.debugDescription)
+        shot("\(prefix)-composer-nl-created")
+    }
 }

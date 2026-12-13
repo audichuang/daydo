@@ -2409,6 +2409,17 @@ final class AppModelTests: XCTestCase {
         let createdAssigned = await model.createQuickTask(title: "指派給我任務", in: .smart(.assigned))
         let quickAssigned = try XCTUnwrap(createdAssigned)
         XCTAssertEqual(quickAssigned.assigneeId, me.id)
+
+        // Passing an explicit schedule (e.g. from QuickAddParser) overrides the scope default day.
+        let parsed = QuickAddParser.parse("明天下午3點 買菜", today: model.today)
+        let parsedSchedule = try XCTUnwrap(parsed.draft?.schedule)
+        let createdParsed = await model.createQuickTask(title: parsed.title, in: .smart(.today), schedule: parsedSchedule)
+        let quickParsed = try XCTUnwrap(createdParsed)
+        XCTAssertEqual(quickParsed.title, "買菜")
+        XCTAssertEqual(quickParsed.schedule?.startDay, model.today.adding(days: 1))
+        XCTAssertEqual(quickParsed.schedule?.startMinute, 15 * 60)
+        XCTAssertFalse(quickParsed.schedule?.isAllDay ?? true)
+        XCTAssertEqual(quickParsed.schedule?.timeZone, TimeZone.current.identifier)
     }
 
     func testStaleLoadLinkedIdentitiesDoesNotOverwriteCompletedLink() async throws {

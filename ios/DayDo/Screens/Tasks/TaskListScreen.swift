@@ -30,6 +30,7 @@ struct TaskListScreen: View {
     }
     @State private var quickAddSubmitting = false
     @State private var quickAddKeepFocus = false
+    @State private var quickAddDismissedMatch: String?
     @FocusState private var quickAddFocused: Bool
     @AppStorage("closedSections") private var closedRaw = TaskSection.Kind.completed.id
 
@@ -177,6 +178,17 @@ struct TaskListScreen: View {
         }
         .onChange(of: model.quickAddFocusTrigger) { _, _ in
             focusQuickAddIfRequested()
+        }
+        .onChange(of: quickAddText) { _, text in
+            if quickAddDismissedMatch != nil {
+                let currentMatch = QuickAddParser.parse(text, today: model.today).match.map { String(text[$0]) }
+                if currentMatch != quickAddDismissedMatch {
+                    quickAddDismissedMatch = nil
+                }
+            }
+        }
+        .onChange(of: scope) { _, _ in
+            quickAddDismissedMatch = nil
         }
         .onChange(of: isActive) { _, active in
             if active {
@@ -379,32 +391,49 @@ struct TaskListScreen: View {
         return true
     }
 
+    private var activeQuickAddDate: (title: String, draft: DateDraft, matchedText: String)? {
+        let text = quickAddText
+        let parsed = QuickAddParser.parse(text, today: model.today)
+        guard let draft = parsed.draft, let range = parsed.match else { return nil }
+        let matchedText = String(text[range])
+        guard matchedText != quickAddDismissedMatch else { return nil }
+        return (parsed.title, draft, matchedText)
+    }
+
     private var quickAddBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(quickAddFocused ? accent.text : Palette.textTertiary)
-            TextField("新增任務至 \(model.scopeTitle(scope))", text: Binding(get: { quickAddText }, set: { quickAddText = $0 }))
-                .txt(14)
-                .foregroundStyle(Palette.text)
-                .tint(accent.color)
-                .focused($quickAddFocused)
-                .submitLabel(.return)
-                .onSubmit { submitQuickAdd() }
-                .onKeyPress(.escape) {
-                    quickAddKeepFocus = false
-                    quickAddFocused = false
-                    return .handled
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(quickAddFocused ? accent.text : Palette.textTertiary)
+                TextField("新增任務至 \(model.scopeTitle(scope))", text: Binding(get: { quickAddText }, set: { quickAddText = $0 }))
+                    .txt(14)
+                    .foregroundStyle(Palette.text)
+                    .tint(accent.color)
+                    .focused($quickAddFocused)
+                    .submitLabel(.return)
+                    .onSubmit { submitQuickAdd() }
+                    .onKeyPress(.escape) {
+                        quickAddKeepFocus = false
+                        quickAddFocused = false
+                        return .handled
+                    }
+                    .accessibilityIdentifier("taskList.quickAdd")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
+            )
+            if let parsed = activeQuickAddDate {
+                QuickAddDateHint(draft: parsed.draft, today: model.today, identifier: "taskList.quickAddDateHint") {
+                    quickAddDismissedMatch = parsed.matchedText
+                    quickAddFocused = true
                 }
-                .accessibilityIdentifier("taskList.quickAdd")
+            }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(quickAddFocused ? accent.color : Palette.separator, lineWidth: 1)
-        )
     }
 
     private func focusQuickAddIfRequested() {
@@ -414,9 +443,19 @@ struct TaskListScreen: View {
 
     private func submitQuickAdd() {
         let submitted = quickAddText
-        let title = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, !quickAddSubmitting else {
+        let rawTitle = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawTitle.isEmpty, !quickAddSubmitting else {
             return
+        }
+        let parsed = activeQuickAddDate
+        let title: String
+        let schedule: Schedule?
+        if let parsed, !parsed.title.isEmpty {
+            title = parsed.title
+            schedule = parsed.draft.schedule
+        } else {
+            title = rawTitle
+            schedule = nil
         }
         let targetScope = scope
         quickAddSubmitting = true
@@ -426,9 +465,10 @@ struct TaskListScreen: View {
             defer {
                 quickAddSubmitting = false
             }
-            let created = await model.createQuickTask(title: title, in: targetScope)
+            let created = await model.createQuickTask(title: title, in: targetScope, schedule: schedule)
             if created != nil, model.quickAddDrafts[targetScope] == submitted {
                 model.quickAddDrafts[targetScope] = nil
+                quickAddDismissedMatch = nil
             }
             if quickAddKeepFocus && showQuickAdd && isActive && !model.hasActiveRootSheet {
                 quickAddFocused = true

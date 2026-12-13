@@ -24,6 +24,8 @@ struct ComposerSheet: View {
     @State private var added = 0
     @State private var createdHaptic = 0
     @State private var isSubmitting = false
+    @State private var hasManualDate = false
+    @State private var dismissedMatchText: String?
     @State private var contentHeight: CGFloat = 168
     @FocusState private var focus: Field?
     enum Field { case title, note }
@@ -39,9 +41,21 @@ struct ComposerSheet: View {
                 .submitLabel(.send)
                 .onChange(of: title) { _, v in
                     // Return key on a vertical field inserts a newline: treat it as send.
-                    if v.hasSuffix("\n") { title.removeLast(); submit() }
+                    if v.hasSuffix("\n") { title.removeLast(); submit(); return }
+                    if dismissedMatchText != nil {
+                        let currentMatch = QuickAddParser.parse(v, today: model.today).match.map { String(v[$0]) }
+                        if currentMatch != dismissedMatchText {
+                            dismissedMatchText = nil
+                        }
+                    }
                 }
                 .accessibilityIdentifier("composerTitle")
+            if let parsed = activeParsedDate {
+                QuickAddDateHint(draft: parsed.draft, today: model.today, identifier: "composer.dateHint") {
+                    dismissedMatchText = parsed.matchedText
+                    focus = .title
+                }
+            }
             TextField("描述", text: $note, axis: .vertical)
                 .txt(15)
                 .foregroundStyle(Palette.textBody)
@@ -79,7 +93,7 @@ struct ComposerSheet: View {
         .adaptiveSheet(detents: [.height(contentHeight)], dragIndicator: .hidden, macSize: CGSize(width: 460, height: 176))
         .sheet(isPresented: $showDate) {
             DateEditorFlow(draft: $panelDraft, today: model.today, title: title, excludeTaskId: nil,
-                           cancel: { showDate = false }, confirm: { draft = panelDraft; showDate = false })
+                           cancel: { showDate = false }, confirm: { draft = panelDraft; hasManualDate = true; showDate = false })
                 .environment(model)
                 .adaptiveSheet(detents: [.large], macSize: CGSize(width: 420, height: 560))
                 .onDisappear { focus = .title }
@@ -102,10 +116,26 @@ struct ComposerSheet: View {
                     draft.start = m
                     draft.end = request.endMinute ?? (m + 60)
                     draft.stampTimeZoneIfFloating(TimeZone.current.identifier)
+                    hasManualDate = true
                 }
             }
             focus = .title
         }
+    }
+
+    private struct ParsedDate {
+        var title: String
+        var draft: DateDraft
+        var matchedText: String
+    }
+
+    private var activeParsedDate: ParsedDate? {
+        guard !hasManualDate else { return nil }
+        let parsed = QuickAddParser.parse(title, today: model.today)
+        guard let parsedDraft = parsed.draft, let range = parsed.match else { return nil }
+        let matchedText = String(title[range])
+        guard matchedText != dismissedMatchText else { return nil }
+        return ParsedDate(title: parsed.title, draft: parsedDraft, matchedText: matchedText)
     }
 
     var canSave: Bool { !isSubmitting && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -113,7 +143,7 @@ struct ComposerSheet: View {
     var toolbar: some View {
         HStack(spacing: 4) {
             Button {
-                panelDraft = draft
+                panelDraft = activeParsedDate?.draft ?? draft
                 showDate = true
             } label: {
                 HStack(spacing: 6) {
@@ -238,11 +268,22 @@ struct ComposerSheet: View {
         guard canSave else { return }
         let snapTitle = title
         let snapNote = note
+        let parsed = activeParsedDate
+        // TODO: if the input is only a date phrase (cleaned title empty), keep raw title and default schedule rather than creating an untitled task.
+        let submitTitle: String
+        let submitDraft: DateDraft
+        if let parsed, !parsed.title.isEmpty {
+            submitTitle = parsed.title
+            submitDraft = parsed.draft
+        } else {
+            submitTitle = snapTitle
+            submitDraft = draft
+        }
         isSubmitting = true
-        let input = CreateTaskInput(projectId: projectId, title: snapTitle, content: snapNote, priority: priority,
-                                    schedule: draft.schedule, reminders: draft.schedule == nil ? [] : draft.reminders,
-                                    repeat: draft.schedule == nil ? nil : draft.repeatRule,
-                                    repeatFrom: draft.schedule == nil || draft.repeatRule == nil ? nil : draft.repeatFrom,
+        let input = CreateTaskInput(projectId: projectId, title: submitTitle, content: snapNote, priority: priority,
+                                    schedule: submitDraft.schedule, reminders: submitDraft.schedule == nil ? [] : submitDraft.reminders,
+                                    repeat: submitDraft.schedule == nil ? nil : submitDraft.repeatRule,
+                                    repeatFrom: submitDraft.schedule == nil || submitDraft.repeatRule == nil ? nil : submitDraft.repeatFrom,
                                     tags: tags,
                                     assigneeId: request.assigneeId)
         Task {
@@ -257,11 +298,58 @@ struct ComposerSheet: View {
                 model.openTask(t.id)
             } else {
                 // Keep the composer open for the next task, like a quick-capture bar.
-                if title == snapTitle { title = "" }
+                if title == snapTitle {
+                    title = ""
+                    dismissedMatchText = nil
+                }
                 if note == snapNote { note = "" }
                 added += 1
                 focus = .title
             }
         }
+    }
+}
+
+/// Compact tappable pill showing a date/time parsed from quick-add input; tapping dismisses it.
+struct QuickAddDateHint: View {
+    @Environment(\.accent) private var accent
+    var draft: DateDraft
+    var today: LocalDay
+    var identifier: String
+    var onDismiss: () -> Void
+
+    private var label: String {
+        guard let day = draft.day else { return "" }
+        var text = DateText.relative(day, today: today)
+        if !draft.allDay {
+            text += " " + DateText.hm(draft.start)
+        }
+        return text
+    }
+
+    var body: some View {
+        Button(action: onDismiss) {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 12, weight: .medium))
+                Text(label)
+                    .txt(12, .medium)
+                    .lineLimit(1)
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.textTertiary)
+                    .padding(.leading, 2)
+            }
+            .foregroundStyle(accent.text)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(Capsule().fill(accent.soft))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .hoverEffect(.highlight)
+        .accessibilityLabel("辨識日期：\(label)，點一下取消")
+        .accessibilityValue(label)
+        .accessibilityIdentifier(identifier)
     }
 }
