@@ -687,12 +687,9 @@ import Testing
 
     @Test func loadTasksMergesRepeatingTasksBeforeRangeAndHonorsFilters() async throws {
         let taipei = TimeZone(identifier: "Asia/Taipei")!
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("daydo-cal-proj-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
         let clock = Clock.fixed(day("2026-11-15").date(minute: 9 * 60, in: taipei), timeZone: taipei)
-        let store = try DayDoStorage.openForApp(in: dir, clock: clock)
+        // In-memory: file-backed stores belong to the serialized FileBackedDatabaseTests (global suspension).
+        let store = try DeviceStore.inMemory(clock: clock)
         try await store.bootstrap()
         let projects = try await store.api.listProjects(includeArchived: false)
         let work = try #require(projects.first { $0.name == "工作" })
@@ -753,5 +750,44 @@ import Testing
         )
         #expect(workOnly.tasks.allSatisfy { $0.projectId == work.id && !$0.isCompleted })
         #expect(workOnly.tasks.map(\.id) == [earlyRepeat.id, earlyRepeat.id])
+    }
+
+    @Test func projectedOccurrencesUseStoredZoneMatchingCompleteTask() async throws {
+        let taipei = TimeZone(identifier: "Asia/Taipei")!
+        let clock = Clock.fixed(day("2026-03-01").date(minute: 12 * 60, in: taipei), timeZone: taipei)
+        let store = try DeviceStore.inMemory(clock: clock)
+        try await store.bootstrap()
+        let inbox = try #require(try await store.api.listProjects(includeArchived: false).first { $0.isInbox })
+        // Monday 09:00 in Los Angeles is Tuesday 01:00 in Taipei: the rule must repeat on LA Mondays.
+        let task = try await store.api.createTask(CreateTaskInput(
+            projectId: inbox.id,
+            title: "跨時區每週",
+            schedule: .timed(day("2026-03-02"), start: 9 * 60, end: 10 * 60, timeZone: "America/Los_Angeles"),
+            repeat: "RRULE:FREQ=WEEKLY;BYDAY=MO"
+        ))
+        let range = day("2026-03-01")...day("2026-03-20")
+        let loaded = try await CalendarProjection.loadTasks(from: store.api, in: range, includeCompleted: false)
+        let firstPreview = try #require(loaded.tasks.first { loaded.isProjected($0) })
+
+        _ = try await store.api.completeTask(id: task.id)
+        let advanced = try #require(try await store.api.listTasks(TaskQuery(includeCompleted: false)).first { $0.id == task.id })
+        #expect(firstPreview.schedule?.startDay == advanced.schedule?.startDay)
+        #expect(firstPreview.schedule?.startMinute == advanced.schedule?.startMinute)
+        #expect(firstPreview.start == advanced.start)
+    }
+
+    @Test func timeGridDataCrossDayPendingMoveReplacesPreviewOnTargetDay() {
+        let days = [day("2026-11-15"), day("2026-11-16")]
+        let stored = makeTask("rep", schedule: .timed(day("2026-11-15"), start: 9 * 60, end: 10 * 60), repeatRule: "RRULE:FREQ=DAILY")
+        let projected = CalendarProjection.projectedOccurrences(of: [stored], in: day("2026-11-15")...day("2026-11-16"))
+        let keys = CalendarProjection.projectedKeys(for: projected)
+        let data = CalendarProjection.timeGridData(
+            tasks: [stored] + projected,
+            days: days,
+            pendingMove: CalendarProjection.ScheduleOverride(taskId: "rep", schedule: .timed(day("2026-11-16"), start: 9 * 60, end: 10 * 60)),
+            projectedKeys: keys
+        )
+        #expect(data.blocksByDay[0].isEmpty)
+        #expect(data.blocksByDay[1].count == 1)
     }
 }

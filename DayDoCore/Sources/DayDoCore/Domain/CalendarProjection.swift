@@ -97,10 +97,14 @@ public enum CalendarProjection {
                 continue
             }
 
-            let spanDays = max(0, sched.startDay.days(until: sched.lastDay))
-            let earliestStart = range.lowerBound.adding(days: -spanDays)
+            // API schedules are localized to the device zone; the rule repeats in the stored zone
+            // (as completeTask does), so expand there and convert each occurrence back.
+            let origin = task.timeZone.flatMap(TimeZone.init(identifier:)).map { sched.localized(to: $0) } ?? sched
+            let spanDays = max(0, origin.startDay.days(until: origin.lastDay))
+            // One extra day of slack: converting back to the device zone can shift a day either way.
+            let earliestStart = range.lowerBound.adding(days: -spanDays - 1)
 
-            var candidate = recurrence.nextOccurrence(after: sched.startDay, notBefore: earliestStart)
+            var candidate = recurrence.nextOccurrence(after: origin.startDay, notBefore: earliestStart)
             var chunks = 0
             while let c = candidate, c < earliestStart, chunks < maxCatchUpChunks {
                 if let until = recurrence.until, c > until {
@@ -117,10 +121,10 @@ public enum CalendarProjection {
             }
 
             var emitted = 0
-            while let occDay = candidate, occDay <= range.upperBound, emitted < cap {
+            while let occDay = candidate, occDay <= range.upperBound.adding(days: 1), emitted < cap {
                 if let until = recurrence.until, occDay > until { break }
                 if occDay >= earliestStart {
-                    let shifted = sched.moved(to: occDay)
+                    let shifted = origin.moved(to: occDay).localized(to: sched.zone)
                     if shifted.overlaps(range.lowerBound, range.upperBound) {
                         var copy = task
                         copy.schedule = shifted
@@ -435,10 +439,11 @@ public enum CalendarProjection {
     ) -> TimeGridData {
         let displayed: [TodoTask]
         if let pending = pendingMove {
-            displayed = tasks.map { task in
+            displayed = tasks.compactMap { task in
                 guard task.id == pending.taskId else { return task }
                 if let key = ProjectedKey(task), projectedKeys.contains(key) {
-                    return task
+                    // The moved original takes over a preview already on its target day.
+                    return key.startDay == pending.schedule.startDay ? nil : task
                 }
                 var copy = task
                 copy.schedule = pending.schedule
