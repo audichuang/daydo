@@ -231,7 +231,7 @@ Use: ComposerSheet shows the recognized date as a small hint under the title (ta
 - 邏輯位置：Pure parser in DayDoCore Domain next to DateDraft; the App displays and passes it through.
 - 驗收：cd DayDoCore && swift test --filter QuickAddParserTests && swift test; ios/scripts/uitest.sh build; ios/scripts/uitest.sh mac; ios/scripts/uitest.sh iphone -only-testing:DayDoUITests/DayDoFlowTests/testComposerNaturalLanguageDate -only-testing:DayDoUITests/DayDoFlowTests/testComposerDurationTask; ios/scripts/uitest.sh ipad -only-testing:DayDoUITests/DayDoFlowTests/testComposerNaturalLanguageDate
 - UI 測試：New DayDoFlowTests/testComposerNaturalLanguageDate (iPhone + iPad, shot): '明天下午3點 買菜' → 買菜 tomorrow 15:00, plus the quick-add bar case. Regression testComposerDurationTask. Mac quick-add bar via ios:verify.
-- 進度：未開始
+- 進度：已完成（73e99c5）；偏離／規格未明定決策：`QuickAddParser.parse` 補上預設參數 `timeZone: TimeZone = .current` 以利單元測試注入時區；無前綴星期（`週X`／`星期X`／`禮拜X`／`mon…sun`）遇今天同星期取今天（`+0`），並排除 `上`/`每`/`這`/`本` 前綴避免切壞「每週一」等詞；`下週X`／`next mon…sun` 採週一起算的下一曆週（對齊 `TaskRow.nextMonday`）；裸 `N點` 採 24 小時制（TODO）；純日期字串送出時若剩餘標題為空則保留原字串與預設日期（TODO）；`ComposerSheet` 以 `hasManualDate` 區分手動在日期面板確認（或由日曆特定時段開啟）與清單預設日期，避免在「今天」頁開啟時預設 `today` 蓋掉自然語言解析。驗收：`DayDoCore` 全套（321/321，含 `QuickAddParserTests` 11/11 與 `ArchitectureTests`）、`uitest.sh build`、`uitest.sh mac`、iPhone `AppModelTests/testQuickAddDefaultsForNext7AndAssignedLeaveComposerUnchanged` 與 `DayDoFlowTests`（`testComposerNaturalLanguageDate`、`testComposerDurationTask`）、iPad `testComposerNaturalLanguageDate` 全數通過，截圖存於 `.agent-work/tt-opt/u7-shots/`；Mac 端 `quickAddBar` 僅以 `uitest.sh mac` 編譯與 `AppModelTests` 覆蓋 `createQuickTask(title:in:schedule:)`，未走 `ios:verify` 互動實測。
 
 ### U1 Widget 今天資料：listSections 接受日期參數（去掉重複的今天規則），今天已完成的任務以刪除線排在最後
 - 項目：W6、W3
