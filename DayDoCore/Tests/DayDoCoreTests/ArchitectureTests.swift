@@ -75,6 +75,20 @@ private let guards: [Guard] = [
         bad: ["let q = try DatabaseQueue(path: p)", "let p = try DatabasePool(path: p)"]
     ),
     Guard(
+        name: "UI resolves quick-add dates through QuickAddHintState, never QuickAddParser directly (hint and submit share one rule)",
+        directories: ["ios/DayDo"],
+        pattern: #"\bQuickAddParser\.parse\("#,
+        allow: [],
+        bad: ["let p = QuickAddParser.parse(text, today: today)"]
+    ),
+    Guard(
+        name: "next Monday is computed only by LocalDay.nextMonday",
+        directories: ["DayDoCore/Sources", "ios/DayDo"],
+        pattern: #"\(8 - (\w+\.)?weekday\)"#,
+        allow: ["DayDoCore/Sources/DayDoCore/Support/LocalDay.swift"],
+        bad: ["t.adding(days: (8 - t.weekday) % 7)"]
+    ),
+    Guard(
         name: "no startOfDay( ; wall-clock times come from time zone date components (DST-safe)",
         directories: ["DayDoCore/Sources", "ios/DayDo", "ios/DayDoWidgets"],
         pattern: #"\bstartOfDay\("#,

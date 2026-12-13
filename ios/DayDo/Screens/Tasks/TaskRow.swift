@@ -567,7 +567,7 @@ struct TaskContextMenu: View {
             Menu("日期", systemImage: "calendar") {
                 Button("今天") { setDay(model.today) }
                 Button("明天") { setDay(model.today.adding(days: 1)) }
-                Button("下週一") { setDay(nextMonday) }
+                Button("下週一") { setDay(model.today.nextMonday) }
                 Button("清除日期") { model.updateTask(id) { $0.schedule = .clear } }
             }
             Button("刪除", systemImage: "trash", role: .destructive) {
@@ -582,11 +582,6 @@ struct TaskContextMenu: View {
                 )
             }
         }
-    }
-
-    var nextMonday: LocalDay {
-        let t = model.today
-        return t.adding(days: ((8 - t.weekday) % 7 == 0) ? 7 : (8 - t.weekday) % 7)
     }
 
     func setDay(_ d: LocalDay) {

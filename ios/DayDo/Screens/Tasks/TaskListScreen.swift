@@ -30,7 +30,10 @@ struct TaskListScreen: View {
     }
     @State private var quickAddSubmitting = false
     @State private var quickAddKeepFocus = false
-    @State private var quickAddDismissedMatch: String?
+    private var quickAddHint: QuickAddHintState {
+        get { model.quickAddHints[scope] ?? QuickAddHintState() }
+        nonmutating set { model.quickAddHints[scope] = newValue.dismissedText == nil ? nil : newValue }
+    }
     @FocusState private var quickAddFocused: Bool
     @AppStorage("closedSections") private var closedRaw = TaskSection.Kind.completed.id
 
@@ -180,15 +183,9 @@ struct TaskListScreen: View {
             focusQuickAddIfRequested()
         }
         .onChange(of: quickAddText) { _, text in
-            if quickAddDismissedMatch != nil {
-                let currentMatch = QuickAddParser.parse(text, today: model.today).match.map { String(text[$0]) }
-                if currentMatch != quickAddDismissedMatch {
-                    quickAddDismissedMatch = nil
-                }
-            }
-        }
-        .onChange(of: scope) { _, _ in
-            quickAddDismissedMatch = nil
+            var hint = quickAddHint
+            hint.textChanged(text, today: model.today)
+            quickAddHint = hint
         }
         .onChange(of: isActive) { _, active in
             if active {
@@ -391,13 +388,8 @@ struct TaskListScreen: View {
         return true
     }
 
-    private var activeQuickAddDate: (title: String, draft: DateDraft, matchedText: String)? {
-        let text = quickAddText
-        let parsed = QuickAddParser.parse(text, today: model.today)
-        guard let draft = parsed.draft, let range = parsed.match else { return nil }
-        let matchedText = String(text[range])
-        guard matchedText != quickAddDismissedMatch else { return nil }
-        return (parsed.title, draft, matchedText)
+    private var activeQuickAddDate: QuickAddHintState.Resolution? {
+        quickAddHint.resolve(quickAddText, today: model.today, defaultDay: model.composeRequest(for: scope).day)
     }
 
     private var quickAddBar: some View {
@@ -429,7 +421,9 @@ struct TaskListScreen: View {
             )
             if let parsed = activeQuickAddDate {
                 QuickAddDateHint(draft: parsed.draft, today: model.today, identifier: "taskList.quickAddDateHint") {
-                    quickAddDismissedMatch = parsed.matchedText
+                    var hint = quickAddHint
+                    hint.dismiss(parsed)
+                    quickAddHint = hint
                     quickAddFocused = true
                 }
             }
@@ -448,15 +442,8 @@ struct TaskListScreen: View {
             return
         }
         let parsed = activeQuickAddDate
-        let title: String
-        let schedule: Schedule?
-        if let parsed, !parsed.title.isEmpty {
-            title = parsed.title
-            schedule = parsed.draft.schedule
-        } else {
-            title = rawTitle
-            schedule = nil
-        }
+        let title = parsed?.title ?? rawTitle
+        let schedule = parsed?.draft.schedule
         let targetScope = scope
         quickAddSubmitting = true
         quickAddKeepFocus = true
@@ -468,7 +455,7 @@ struct TaskListScreen: View {
             let created = await model.createQuickTask(title: title, in: targetScope, schedule: schedule)
             if created != nil, model.quickAddDrafts[targetScope] == submitted {
                 model.quickAddDrafts[targetScope] = nil
-                quickAddDismissedMatch = nil
+                model.quickAddHints[targetScope] = nil
             }
             if quickAddKeepFocus && showQuickAdd && isActive && !model.hasActiveRootSheet {
                 quickAddFocused = true

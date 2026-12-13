@@ -9,8 +9,7 @@ import Foundation
 ///   weekday, otherwise `+1...6` days). Prefixes `上`/`每`/`這`/`本` are excluded so phrases like
 ///   `每週一開會` or `上週一帳單` are not mangled.
 /// - Chinese next-week weekdays (`下週X` / `下周X` / `下星期X` / `下禮拜X`):
-///   resolves to that weekday in the **next Monday-first calendar week** (`nextMonday + offset`,
-///   matching `TaskRow.nextMonday`).
+///   resolves to that weekday in the **next Monday-first calendar week** (`LocalDay.nextMonday + offset`).
 /// - Explicit dates: `M/D`, `M月D日`, `M月D號`; rolls to the next year (or next leap year for 2/29)
 ///   when the date in `today.year` is strictly before `today`.
 /// - Chinese times: `上午` / `早上` / `中午` / `下午` / `晚上` + `N點` / `N點半` / `N點M分` / `N:MM`;
@@ -20,13 +19,14 @@ import Foundation
 ///   (same today rule as Chinese weekdays), `next mon`...`next sun` (same Monday-first next-week
 ///   rule as `下週X`), `at 3pm`, `3pm`, `3:30pm`, `at 15:00`, bare `HH:MM`.
 /// - Timed results set `allDay = false`, `start == end`, and stamp `timeZone` via
-///   `DateDraft.stampTimeZoneIfFloating(_:)`; time-only inputs default `day` to `today`.
+///   `DateDraft.stampTimeZoneIfFloating(_:)`; time-only inputs default `day` to `defaultDay ?? today`.
 /// - Date-only results stay all-day (`allDay = true`, floating `timeZone = nil`).
 /// - Does not parse `#tag`, `!priority`, or `^list`.
 public enum QuickAddParser {
     public static func parse(
         _ text: String,
         today: LocalDay,
+        defaultDay: LocalDay? = nil,
         timeZone: TimeZone = .current
     ) -> (title: String, draft: DateDraft?, match: Range<String.Index>?) {
         guard !text.isEmpty else { return (text, nil, nil) }
@@ -64,8 +64,14 @@ public enum QuickAddParser {
         }
 
         var draft = DateDraft()
-        if let minute {
-            draft.day = day ?? today
+        if var minute {
+            var timedDay = day ?? defaultDay ?? today
+            // 晚上12點 resolves to 24:00 of the typed day, i.e. 00:00 of the next one.
+            if minute >= 24 * 60 {
+                minute -= 24 * 60
+                timedDay = timedDay.adding(days: 1)
+            }
+            draft.day = timedDay
             draft.allDay = false
             draft.start = minute
             draft.end = minute
@@ -96,18 +102,18 @@ public enum QuickAddParser {
 
     // Compiled once; NSRegularExpression is thread-safe and Sendable on Apple platforms.
     private static let regexChineseRelative = compile(#"大後天|後天|明天|今天"#)
-    private static let regexChineseNextWeekday = compile(#"下(?:週|周|星期|禮拜)([一二三四五六日天])"#)
+    private static let regexChineseNextWeekday = compile(#"(?<!下)下(?:週|周|星期|禮拜)([一二三四五六日天])"#)
     private static let regexChineseWeekday = compile(#"(?<![下上每這本])(?:週|周|星期|禮拜)([一二三四五六日天])"#)
-    private static let regexChineseMonthDay = compile(#"(?<!\d)(\d{1,2})月(\d{1,2})[日號]"#)
-    private static let regexSlashMonthDay = compile(#"(?<![\d/.])(\d{1,2})/(\d{1,2})(?![\d/.])"#)
+    private static let regexChineseMonthDay = compile(#"(?<![\d年])(\d{1,2})月(\d{1,2})[日號]"#)
+    private static let regexSlashMonthDay = compile(#"(?<![\d/.])(\d{1,2})/(\d{1,2})(?![\d/.])(?!\s*[吋杯顆個條片包瓶罐袋盒張份碗匙公斤克升寸尺倍])"#)
 
     private static let englishWeekdayPattern = #"mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?"#
     private static let regexEnglishRelative = compile(#"(?<![A-Za-z0-9])(today|tomorrow)(?![A-Za-z0-9'])"#, caseInsensitive: true)
     private static let regexEnglishNextWeekday = compile(#"(?<![A-Za-z0-9])next\s+("# + englishWeekdayPattern + #")(?![A-Za-z0-9'])"#, caseInsensitive: true)
     private static let regexEnglishWeekday = compile(#"(?<![A-Za-z0-9])("# + englishWeekdayPattern + #")(?![A-Za-z0-9'])"#, caseInsensitive: true)
 
-    private static let regexChinesePeriodTime = compile(#"(上午|早上|中午|下午|晚上)\s*(\d{1,2})(?:(?::(\d{2})(?![\d:]))|(?:點(?:(半)|(\d{1,2})分)?))"#)
-    private static let regexChineseBareOClock = compile(#"(?<![\d.第])(\d{1,2})點(?:(半)|(\d{1,2})分)?"#)
+    private static let regexChinesePeriodTime = compile(#"(上午|早上|中午|下午|晚上)\s*(\d{1,2})(?:(?::(\d{2})(?![\d:]))|(?:點(?:(半)|(\d{1,2}分|\d{2}(?!\d)))?))"#)
+    private static let regexChineseBareOClock = compile(#"(?<![\d.第])(\d{1,2})點(?:(半)|(\d{1,2}分|\d{2}(?!\d)))?"#)
     private static let regexEnglishAmPm = compile(#"(?<![A-Za-z0-9])(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?![A-Za-z0-9])"#, caseInsensitive: true)
     private static let regexColonTime = compile(#"(?<![A-Za-z0-9:])(?:at\s+)?(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])"#, caseInsensitive: true)
 
@@ -169,7 +175,7 @@ public enum QuickAddParser {
         // M月D日 / M月D號
         for m in regexChineseMonthDay.matches(in: text, range: fullRange) {
             if let ms = capture(m, at: 1), let ds = capture(m, at: 2),
-               let month = Int(ms), let day = Int(ds),
+               let month = int(ms), let day = int(ds),
                let resolved = resolveMonthDay(month: month, day: day, today: today) {
                 appendMatch(m, value: .day(resolved))
             }
@@ -178,7 +184,7 @@ public enum QuickAddParser {
         // M/D
         for m in regexSlashMonthDay.matches(in: text, range: fullRange) {
             if let ms = capture(m, at: 1), let ds = capture(m, at: 2),
-               let month = Int(ms), let day = Int(ds),
+               let month = int(ms), let day = int(ds),
                let resolved = resolveMonthDay(month: month, day: day, today: today) {
                 appendMatch(m, value: .day(resolved))
             }
@@ -210,21 +216,21 @@ public enum QuickAddParser {
         for m in regexChinesePeriodTime.matches(in: text, range: fullRange) {
             guard let period = capture(m, at: 1),
                   let hs = capture(m, at: 2),
-                  let rawHour = Int(hs) else {
+                  let rawHour = int(hs) else {
                 rejectMatch(m)
                 continue
             }
             let minute: Int
-            if let ms = capture(m, at: 3), let parsedMinute = Int(ms) {
-                guard (0...59).contains(parsedMinute) else {
+            if let ms = capture(m, at: 3) {
+                guard let parsedMinute = minuteValue(ms) else {
                     rejectMatch(m)
                     continue
                 }
                 minute = parsedMinute
             } else if capture(m, at: 4) != nil {
                 minute = 30
-            } else if let ms = capture(m, at: 5), let parsedMinute = Int(ms) {
-                guard (0...59).contains(parsedMinute) else {
+            } else if let ms = capture(m, at: 5) {
+                guard let parsedMinute = minuteValue(ms) else {
                     rejectMatch(m)
                     continue
                 }
@@ -242,13 +248,13 @@ public enum QuickAddParser {
         // Bare Chinese N點 / N點半 / N點M分
         for m in regexChineseBareOClock.matches(in: text, range: fullRange) {
             guard let hs = capture(m, at: 1),
-                  let hour = Int(hs),
+                  let hour = int(hs),
                   (0...23).contains(hour) else { continue }
             let minute: Int
             if capture(m, at: 2) != nil {
                 minute = 30
-            } else if let ms = capture(m, at: 3), let parsedMinute = Int(ms) {
-                guard (0...59).contains(parsedMinute) else { continue }
+            } else if let ms = capture(m, at: 3) {
+                guard let parsedMinute = minuteValue(ms) else { continue }
                 minute = parsedMinute
             } else {
                 minute = 0
@@ -259,7 +265,7 @@ public enum QuickAddParser {
         // English am/pm (at 3pm, 3:30pm, etc.)
         for m in regexEnglishAmPm.matches(in: text, range: fullRange) {
             guard let hs = capture(m, at: 1),
-                  let rawHour = Int(hs),
+                  let rawHour = int(hs),
                   (1...12).contains(rawHour),
                   let meridiem = capture(m, at: 3) else {
                 rejectMatch(m)
@@ -267,7 +273,7 @@ public enum QuickAddParser {
             }
             let minute: Int
             if let ms = capture(m, at: 2) {
-                guard let parsedMinute = Int(ms), (0...59).contains(parsedMinute) else {
+                guard let parsedMinute = int(ms), (0...59).contains(parsedMinute) else {
                     rejectMatch(m)
                     continue
                 }
@@ -289,8 +295,8 @@ public enum QuickAddParser {
         for m in regexColonTime.matches(in: text, range: fullRange) {
             guard let hs = capture(m, at: 1),
                   let ms = capture(m, at: 2),
-                  let hour = Int(hs),
-                  let minute = Int(ms),
+                  let hour = int(hs),
+                  let minute = int(ms),
                   (0...23).contains(hour),
                   (0...59).contains(minute) else { continue }
             appendMatch(m, value: .minute(hour * 60 + minute))
@@ -329,12 +335,20 @@ public enum QuickAddParser {
         return today.adding(days: delta)
     }
 
-    /// Weekday in the next Monday-first calendar week (`nextMonday + isoOffset`).
+    /// Weekday in the next Monday-first calendar week (`LocalDay.nextMonday + isoOffset`).
     private static func nextWeekWeekday(_ targetWeekday: Int, from today: LocalDay) -> LocalDay {
-        let daysToNextMonday = ((8 - today.weekday) % 7 == 0) ? 7 : (8 - today.weekday) % 7
-        let nextMonday = today.adding(days: daysToNextMonday)
         let isoOffset = targetWeekday == 0 ? 6 : targetWeekday - 1
-        return nextMonday.adding(days: isoOffset)
+        return today.nextMonday.adding(days: isoOffset)
+    }
+
+    /// ICU `\d` also matches full-width digits, which `Int(_:)` rejects.
+    private static func int(_ s: Substring) -> Int? {
+        Int(String(s).applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? "")
+    }
+
+    /// Minutes capture: `30` or `30分`; nil when not a valid 0...59.
+    private static func minuteValue(_ s: Substring) -> Int? {
+        int(s.filter { $0 != "分" }).flatMap { (0...59).contains($0) ? $0 : nil }
     }
 
     private static func parseChineseWeekday(_ symbol: Substring) -> Int? {
@@ -394,7 +408,7 @@ public enum QuickAddParser {
             return nil
         case "晚上":
             if (1...11).contains(hour) { return hour + 12 }
-            if hour == 12 { return 0 }
+            if hour == 12 { return 24 }
             if (13...23).contains(hour) { return hour }
             return nil
         default:

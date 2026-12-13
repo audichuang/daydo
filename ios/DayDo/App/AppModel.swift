@@ -116,6 +116,8 @@ final class AppModel {
     }
     /// Unsent quick-add titles per scope; kept here so switching list/kanban (which rebuilds TaskListScreen) does not drop them.
     var quickAddDrafts: [TaskScope: String] = [:]
+    /// Dismissed date hint per scope, kept alongside the draft text across list switches.
+    var quickAddHints: [TaskScope: QuickAddHintState] = [:]
     var scope: TaskScope = .smart(.today) {
         didSet {
             if oldValue != scope {

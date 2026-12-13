@@ -25,7 +25,7 @@ struct ComposerSheet: View {
     @State private var createdHaptic = 0
     @State private var isSubmitting = false
     @State private var hasManualDate = false
-    @State private var dismissedMatchText: String?
+    @State private var hint = QuickAddHintState()
     @State private var contentHeight: CGFloat = 168
     @FocusState private var focus: Field?
     enum Field { case title, note }
@@ -42,17 +42,12 @@ struct ComposerSheet: View {
                 .onChange(of: title) { _, v in
                     // Return key on a vertical field inserts a newline: treat it as send.
                     if v.hasSuffix("\n") { title.removeLast(); submit(); return }
-                    if dismissedMatchText != nil {
-                        let currentMatch = QuickAddParser.parse(v, today: model.today).match.map { String(v[$0]) }
-                        if currentMatch != dismissedMatchText {
-                            dismissedMatchText = nil
-                        }
-                    }
+                    hint.textChanged(v, today: model.today)
                 }
                 .accessibilityIdentifier("composerTitle")
             if let parsed = activeParsedDate {
                 QuickAddDateHint(draft: parsed.draft, today: model.today, identifier: "composer.dateHint") {
-                    dismissedMatchText = parsed.matchedText
+                    hint.dismiss(parsed)
                     focus = .title
                 }
             }
@@ -123,19 +118,9 @@ struct ComposerSheet: View {
         }
     }
 
-    private struct ParsedDate {
-        var title: String
-        var draft: DateDraft
-        var matchedText: String
-    }
-
-    private var activeParsedDate: ParsedDate? {
+    private var activeParsedDate: QuickAddHintState.Resolution? {
         guard !hasManualDate else { return nil }
-        let parsed = QuickAddParser.parse(title, today: model.today)
-        guard let parsedDraft = parsed.draft, let range = parsed.match else { return nil }
-        let matchedText = String(title[range])
-        guard matchedText != dismissedMatchText else { return nil }
-        return ParsedDate(title: parsed.title, draft: parsedDraft, matchedText: matchedText)
+        return hint.resolve(title, today: model.today, defaultDay: draft.day)
     }
 
     var canSave: Bool { !isSubmitting && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -269,16 +254,8 @@ struct ComposerSheet: View {
         let snapTitle = title
         let snapNote = note
         let parsed = activeParsedDate
-        // TODO: if the input is only a date phrase (cleaned title empty), keep raw title and default schedule rather than creating an untitled task.
-        let submitTitle: String
-        let submitDraft: DateDraft
-        if let parsed, !parsed.title.isEmpty {
-            submitTitle = parsed.title
-            submitDraft = parsed.draft
-        } else {
-            submitTitle = snapTitle
-            submitDraft = draft
-        }
+        let submitTitle = parsed?.title ?? snapTitle
+        let submitDraft = parsed?.draft ?? draft
         isSubmitting = true
         let input = CreateTaskInput(projectId: projectId, title: submitTitle, content: snapNote, priority: priority,
                                     schedule: submitDraft.schedule, reminders: submitDraft.schedule == nil ? [] : submitDraft.reminders,
@@ -300,7 +277,7 @@ struct ComposerSheet: View {
                 // Keep the composer open for the next task, like a quick-capture bar.
                 if title == snapTitle {
                     title = ""
-                    dismissedMatchText = nil
+                    hint.reset()
                 }
                 if note == snapNote { note = "" }
                 added += 1

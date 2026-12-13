@@ -278,4 +278,96 @@ import Testing
         let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
         #expect(comps.year == 2026 && comps.month == 3 && comps.day == 8 && comps.hour == 15 && comps.minute == 0)
     }
+
+    // MARK: - Review fixes (U7)
+
+    @Test func midnightRollsToNextDay() throws {
+        let cases: [(String, LocalDay, LocalDay, Int)] = [
+            ("今天晚上12點 搶票", wed, wed.adding(days: 1), 0),
+            ("明天晚上12點 搶票", wed, wed.adding(days: 2), 0),
+            ("晚上12點半 搶票", wed, wed.adding(days: 1), 30),
+            ("晚上12點 搶票", LocalDay(year: 2026, month: 12, day: 31), LocalDay(year: 2027, month: 1, day: 1), 0),
+        ]
+        for (input, today, day, minute) in cases {
+            let parsed = QuickAddParser.parse(input, today: today, timeZone: taipei)
+            let draft = try #require(parsed.draft, "input: \(input)")
+            #expect(draft.day == day, "input: \(input)")
+            #expect(draft.start == minute, "input: \(input)")
+            #expect(parsed.title == "搶票")
+        }
+    }
+
+    @Test func timeOnlyUsesDefaultDay() throws {
+        let tomorrow = wed.adding(days: 1)
+        let plain = try #require(QuickAddParser.parse("下午3點 買菜", today: wed, defaultDay: tomorrow, timeZone: taipei).draft)
+        #expect(plain.day == tomorrow)
+        #expect(plain.start == 15 * 60)
+        let midnight = try #require(QuickAddParser.parse("晚上12點 買菜", today: wed, defaultDay: tomorrow, timeZone: taipei).draft)
+        #expect(midnight.day == tomorrow.adding(days: 1))
+        let explicit = try #require(QuickAddParser.parse("後天下午3點 買菜", today: wed, defaultDay: tomorrow, timeZone: taipei).draft)
+        #expect(explicit.day == wed.adding(days: 2))
+    }
+
+    @Test func partialMatchesInsideLongerDatesAreLeftAlone() {
+        for input in ["2028年1月1日 續約", "明年3月1日 繳費", "下下週五回診", "下下星期一開會"] {
+            let parsed = QuickAddParser.parse(input, today: wed, timeZone: taipei)
+            #expect(parsed.draft == nil, "input: \(input)")
+            #expect(parsed.title == input)
+        }
+    }
+
+    @Test func fractionsWithUnitsAreNotDates() throws {
+        for input in ["買 3/4 吋水管", "喝1/2杯牛奶", "買 1/2 顆西瓜"] {
+            let parsed = QuickAddParser.parse(input, today: wed, timeZone: taipei)
+            #expect(parsed.draft == nil, "input: \(input)")
+            #expect(parsed.title == input)
+        }
+        let date = try #require(QuickAddParser.parse("5/1 報稅", today: wed, timeZone: taipei).draft)
+        #expect(date.day == LocalDay(year: 2027, month: 5, day: 1))
+    }
+
+    @Test func chineseMinutesWithoutSuffixAndFullWidth() throws {
+        let cases: [(String, Int, String)] = [
+            ("下午3點30 接小孩", 15 * 60 + 30, "接小孩"),
+            ("下午3點３０分 接機", 15 * 60 + 30, "接機"),
+            ("3點30 接小孩", 3 * 60 + 30, "接小孩"),
+            ("下午3點30分 接小孩", 15 * 60 + 30, "接小孩"),
+        ]
+        for (input, minute, title) in cases {
+            let parsed = QuickAddParser.parse(input, today: wed, timeZone: taipei)
+            #expect(parsed.draft?.start == minute, "input: \(input)")
+            #expect(parsed.title == title, "input: \(input)")
+        }
+    }
+
+    @Test func nextMondayIsFirstMondayAfterToday() {
+        #expect(LocalDay(year: 2026, month: 12, day: 13).nextMonday == LocalDay(year: 2026, month: 12, day: 14)) // Sun
+        #expect(LocalDay(year: 2026, month: 12, day: 14).nextMonday == LocalDay(year: 2026, month: 12, day: 21)) // Mon
+        #expect(wed.nextMonday == LocalDay(year: 2026, month: 12, day: 21))
+    }
+
+    // MARK: - QuickAddHintState (shared by composer and quick-add bar)
+
+    @Test func hintDateOnlyInputKeepsRawTitleAndAppliesDate() throws {
+        let hint = QuickAddHintState()
+        let r = try #require(hint.resolve("明天", today: wed, timeZone: taipei))
+        #expect(r.title == "明天")
+        #expect(r.draft.day == wed.adding(days: 1))
+        let t = try #require(hint.resolve("下午3點", today: wed, defaultDay: wed.adding(days: 1), timeZone: taipei))
+        #expect(t.title == "下午3點")
+        #expect(t.draft.day == wed.adding(days: 1))
+        #expect(t.draft.start == 15 * 60)
+    }
+
+    @Test func hintDismissalClearsWhenMatchChanges() throws {
+        var hint = QuickAddHintState()
+        let r = try #require(hint.resolve("明天 買牛奶", today: wed, timeZone: taipei))
+        hint.dismiss(r)
+        #expect(hint.resolve("明天 買牛奶", today: wed, timeZone: taipei) == nil)
+        hint.textChanged("明天 買牛奶 和麵包", today: wed)
+        #expect(hint.dismissedText == "明天")
+        hint.textChanged("買牛奶", today: wed)
+        #expect(hint.dismissedText == nil)
+        #expect(hint.resolve("明天 買牛奶", today: wed, timeZone: taipei) != nil)
+    }
 }
