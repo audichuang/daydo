@@ -923,6 +923,62 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(macModel.consumePendingQuickAddFocus())
     }
 
+    func testWidgetProjectAndComposeInListDeepLinks() async throws {
+        let (model, _) = try await makeModel()
+        await model.launch()
+        let list = try XCTUnwrap(model.projects.first { !$0.isInbox })
+
+        // daydo://project/<id>: drawer closed, Tasks tab on that list; a gone list falls back to Today.
+        model.drawerOpen = true
+        model.tab = .calendar
+        model.handleWidgetDeepLink(.project(list.id))
+        XCTAssertFalse(model.drawerOpen)
+        XCTAssertEqual(model.tab, .tasks)
+        XCTAssertEqual(model.scope, .project(list.id))
+        model.handleWidgetDeepLink(.project("missing-list"))
+        XCTAssertEqual(model.scope, .smart(.today))
+
+        // daydo://compose/<projectId>: composer preselects that list.
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        XCTAssertEqual(model.composing?.projectId, list.id)
+        XCTAssertNil(model.composing?.day)
+
+        // While a root sheet is open the target list is queued with the compose and survives the flush.
+        model.composing = nil
+        model.setInlineTaskDetailSupported(false)
+        model.openTask("blocking-detail-task")
+        model.handleWidgetDeepLink(.composeInList(list.id))
+        XCTAssertNil(model.composing)
+        XCTAssertTrue(model.pendingWidgetCompose)
+        XCTAssertEqual(model.pendingWidgetComposeProjectId, list.id)
+        model.dismissDetailSheet()
+        model.flushPendingPresentations()
+        XCTAssertFalse(model.pendingWidgetCompose)
+        XCTAssertNil(model.pendingWidgetComposeProjectId)
+        XCTAssertEqual(model.composing?.projectId, list.id)
+
+        // Mac: switches to that list and focuses the inline quick-add field, also after a queued flush.
+        let (macModel, _) = try await makeModel(isMac: true)
+        await macModel.launch()
+        let macList = try XCTUnwrap(macModel.projects.first { !$0.isInbox })
+        macModel.tab = .calendar
+        let trigger = macModel.quickAddFocusTrigger
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        XCTAssertEqual(macModel.tab, .tasks)
+        XCTAssertEqual(macModel.scope, .project(macList.id))
+        XCTAssertNil(macModel.composing)
+        XCTAssertEqual(macModel.quickAddFocusTrigger, trigger + 1)
+
+        macModel.scope = .smart(.inbox)
+        macModel.openEditProject("blocking-project")
+        macModel.handleWidgetDeepLink(.composeInList(macList.id))
+        XCTAssertEqual(macModel.pendingWidgetComposeProjectId, macList.id)
+        macModel.editingProjectId = nil
+        macModel.flushPendingPresentations()
+        XCTAssertEqual(macModel.scope, .project(macList.id))
+        XCTAssertEqual(macModel.quickAddFocusTrigger, trigger + 2)
+    }
+
     func testWidgetMutationNotificationReloadsOnlyWhenNotBackgrounded() async throws {
         let (model, store) = try await makeModel()
         await model.launch()

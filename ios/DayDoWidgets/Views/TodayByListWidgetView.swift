@@ -295,34 +295,39 @@ struct TodayByListWidgetView: View {
             + Array(group.completedItems.prefix(layout.visibleCompleted))
 
         return VStack(alignment: .leading, spacing: m.listHeaderGap) {
-            HStack(spacing: 4) {
-                Text(group.projectName)
-                    .font(.system(size: m.listTitleSize, weight: .bold))
-                    .foregroundStyle(WidgetPalette.listHeaderText(group.projectColorHex))
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                if layout.overflowCount > 0 && !layout.overflowInFooter {
-                    Text("+\(layout.overflowCount)")
-                        .font(.system(size: m.overflowFontSize, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.textTertiary)
-                        .fixedSize()
+            Link(destination: WidgetDeepLink.project(group.projectId).url) {
+                HStack(spacing: 4) {
+                    Text(group.projectName)
+                        .font(.system(size: m.listTitleSize, weight: .bold))
+                        .foregroundStyle(WidgetPalette.listHeaderText(group.projectColorHex))
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    if layout.overflowCount > 0 && !layout.overflowInFooter {
+                        Text("+\(layout.overflowCount)")
+                            .font(.system(size: m.overflowFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(WidgetPalette.textTertiary)
+                            .fixedSize()
+                    }
                 }
+                .frame(height: m.listHeaderHeight)
+                .contentShape(Rectangle())
             }
-            .frame(height: m.listHeaderHeight)
 
             VStack(alignment: .leading, spacing: m.rowGap) {
                 ForEach(visibleItems) { item in
                     taskRow(item, metrics: m)
                 }
                 if layout.overflowCount > 0 && layout.overflowInFooter {
-                    Text("+\(layout.overflowCount)")
-                        .font(.system(size: m.overflowFontSize, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: m.overflowRowHeight, alignment: .center)
-                        .padding(.leading, m.checkboxHitWidth + 2)
+                    Link(destination: WidgetDeepLink.project(group.projectId).url) {
+                        Text("+\(layout.overflowCount)")
+                            .font(.system(size: m.overflowFontSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(WidgetPalette.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: m.overflowRowHeight, alignment: .center)
+                            .padding(.leading, m.checkboxHitWidth + 2)
+                    }
                 }
             }
             Spacer(minLength: 0)

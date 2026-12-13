@@ -35,6 +35,25 @@ final class WidgetSnapshotTests: XCTestCase {
 
         XCTAssertEqual(todayData.totalCount, 6)
         XCTAssertEqual(todayData.completedItems.count, 2)
+
+        // 清單 widget (U2): one list's active rows across dates through the same builder and view.
+        let listProject = try XCTUnwrap(projectsById[try XCTUnwrap(todayData.allItems.first?.task.projectId)])
+        let listData = try await WidgetTodayData.load(from: readAPI, today: today, projects: projects, scope: .project(listProject.id))
+        XCTAssertFalse(listData.allItems.isEmpty)
+        XCTAssertTrue(listData.allItems.allSatisfy { $0.task.projectId == listProject.id })
+        XCTAssertTrue(listData.completedItems.isEmpty)
+        func listView(_ family: WidgetFamily, canCompose: Bool = true) -> AnyView {
+            AnyView(TodayWidgetView(
+                data: listData,
+                family: family,
+                accent: WidgetAccent(hex: "#FF8A1E"),
+                title: listProject.name,
+                link: .project(listProject.id),
+                composeProjectId: listProject.id,
+                canCompose: canCompose
+            ))
+        }
+        let next7Data = try await WidgetTodayData.load(from: readAPI, today: today, projects: projects, scope: .smart(.next7))
         XCTAssertEqual(nextData?.currentOrNext?.task.title, "準備週一產品會議簡報")
         XCTAssertNotNil(calData)
 
@@ -429,6 +448,11 @@ final class WidgetSnapshotTests: XCTestCase {
         // small 117x117, medium 253x117, large 253x253, extra large 527x253.
         let specs: [(String, WidgetFamily, CGSize, AnyView)] = [
             ("today-small", .systemSmall, CGSize(width: 162, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemSmall, accent: accent))),
+            ("list-small", .systemSmall, CGSize(width: 162, height: 162), listView(.systemSmall)),
+            ("list-medium", .systemMedium, CGSize(width: 346, height: 162), listView(.systemMedium)),
+            ("list-large", .systemLarge, CGSize(width: 346, height: 364), listView(.systemLarge)),
+            ("list-medium-viewer", .systemMedium, CGSize(width: 346, height: 162), listView(.systemMedium, canCompose: false)),
+            ("list-large-next7", .systemLarge, CGSize(width: 346, height: 364), AnyView(TodayWidgetView(data: next7Data, family: .systemLarge, accent: accent, title: "最近7天"))),
             ("today-medium", .systemMedium, CGSize(width: 346, height: 162), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-medium-iphone-148", .systemMedium, CGSize(width: 321, height: 148), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),
             ("today-medium-ipadmini", .systemMedium, CGSize(width: 253, height: 117), AnyView(TodayWidgetView(data: todayData, family: .systemMedium, accent: accent))),

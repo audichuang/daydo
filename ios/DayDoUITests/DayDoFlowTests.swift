@@ -1402,6 +1402,20 @@ final class DayDoFlowTests: XCTestCase {
         if closeButton.exists { closeButton.tap() }
         app.open(URL(string: "daydo://today")!)
         XCTAssertTrue(app.buttons["完成：買鮮奶"].waitForExistence(timeout: 5), app.debugDescription)
+
+        // 清單 widget: daydo://project/<id> opens that list (its title is the screen header at the top).
+        app.open(URL(string: "daydo://project/debug-shared-proj-1")!)
+        let listHeader = app.staticTexts.matching(NSPredicate(format: "label == %@", "家庭採買")).firstMatch
+        XCTAssertTrue(listHeader.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(listHeader.frame.minY, app.windows.firstMatch.frame.height * 0.25, app.debugDescription)
+        XCTAssertTrue(app.buttons["完成：買鮮奶"].waitForExistence(timeout: 5), app.debugDescription)
+        shot("widget-project-link")
+
+        // daydo://compose/<projectId> opens the composer with that list preselected.
+        app.open(URL(string: "daydo://compose/debug-shared-proj-1")!)
+        XCTAssertTrue(app.descendants(matching: .any)["composerTitle"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["清單：家庭採買"].waitForExistence(timeout: 3), app.debugDescription)
+        shot("widget-compose-in-list")
     }
 
     @MainActor

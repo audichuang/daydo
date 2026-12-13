@@ -270,6 +270,8 @@ final class AppModel {
     /// Compose request from a widget "+" tap while a root sheet was open;
     /// consumed by `flushPendingPresentations()` once the sheet dismisses.
     private(set) var pendingWidgetCompose = false
+    /// List a queued widget compose targets (`daydo://compose/<projectId>`); nil = default list.
+    private(set) var pendingWidgetComposeProjectId: String?
     var pendingWidgetDeepLink: WidgetDeepLink?
     var calendarNavigationDay: LocalDay?
     /// Set with every `calendarNavigationDay`: the "+N" deep link opens that day in the day view.
@@ -1519,6 +1521,7 @@ final class AppModel {
         visibleTaskRows = []
         pendingDetailTaskId = nil
         pendingWidgetCompose = false
+        pendingWidgetComposeProjectId = nil
         pendingWidgetDeepLink = nil
         pendingQuickAddFocus = false
         calendarNavigationDay = nil
@@ -1581,6 +1584,12 @@ final class AppModel {
             scope = .smart(.today)
         case .compose:
             openComposeFromWidget()
+        case .composeInList(let projectId):
+            openComposeFromWidget(projectId: projectId)
+        case .project(let id):
+            drawerOpen = false
+            tab = .tasks
+            scope = project(id) != nil ? .project(id) : .smart(.today)
         case .task(let id):
             openDetailFromNotification(id)
         case .calendar(let day):
@@ -1590,19 +1599,25 @@ final class AppModel {
         }
     }
 
-    private func openComposeFromWidget() {
+    /// `projectId` nil = default list, or the list a compose queued behind a sheet was aimed at.
+    private func openComposeFromWidget(projectId requested: String? = nil) {
+        let projectId = requested ?? pendingWidgetComposeProjectId
         drawerOpen = false
         if hasActiveRootSheet {
             if composing == nil {
                 pendingWidgetCompose = true
+                pendingWidgetComposeProjectId = projectId
             }
             return
         }
         pendingWidgetCompose = false
+        pendingWidgetComposeProjectId = nil
         if isMac {
             tab = .tasks
-            scope = .smart(.today)
+            scope = projectId.flatMap { project($0) }.map { .project($0.id) } ?? .smart(.today)
             requestQuickAddFocus()
+        } else if let projectId {
+            openComposer(ComposeRequest(projectId: projectId))
         } else {
             openComposer(ComposeRequest(day: today))
         }

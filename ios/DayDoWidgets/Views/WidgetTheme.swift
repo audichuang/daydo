@@ -246,13 +246,14 @@ struct WidgetTaskCheckboxButton: View {
     }
 }
 
-/// Header "+" link that opens DayDo directly into quick-add compose.
+/// Header "+" link that opens DayDo directly into quick-add compose, on list `projectId` when given.
 struct WidgetComposeLink: View {
     var accent: WidgetAccent
     var size: CGFloat = 22
+    var projectId: String?
 
     var body: some View {
-        Link(destination: WidgetDeepLink.compose.url) {
+        Link(destination: (projectId.map(WidgetDeepLink.composeInList) ?? .compose).url) {
             Image(systemName: "plus")
                 .font(.system(size: size * 0.54, weight: .bold))
                 .foregroundStyle(accent.text)

@@ -86,6 +86,7 @@
 		BA3665B45AB6639B842BBA89 /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769FB898F8CB816D3209FD16 /* WidgetSnapshotTests.swift */; };
 		BA526A6B810BD3379EC9BA14 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6984AFAE49745EDDDFF3BDB4 /* AppModel.swift */; };
 		BABF96BD75248ED5E02BEC1C /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35063E5639F4810CDFBA25C0 /* AppearanceSettingsView.swift */; };
+		BAC312B2C943E526426691BD /* ListWidgetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66E1976EE237B1772D4069E4 /* ListWidgetIntent.swift */; };
 		BACB767BA637B44B59A7980E /* PadSearchColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */; };
 		BB1CD23D9FED202B89B77553 /* SwipeActionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A415DB028120E8A2A1F89E5 /* SwipeActionRow.swift */; };
 		BC5594FC32F4382FEE4F72FC /* RegularSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C038E45BB88A3510D7E5246F /* RegularSplitView.swift */; };
@@ -188,6 +189,7 @@
 		59FA4506A4FC81585D9DA674 /* AppLifecycleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLifecycleCoordinator.swift; sourceTree = "<group>"; };
 		6133FAA132BD71F91058784C /* MacIconRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIconRail.swift; sourceTree = "<group>"; };
 		615E31EA2D033F846C07B08E /* DayDoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayDoApp.swift; sourceTree = "<group>"; };
+		66E1976EE237B1772D4069E4 /* ListWidgetIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListWidgetIntent.swift; sourceTree = "<group>"; };
 		6797E97CCA68C6FB31E5196E /* DebugAvatar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatar.png; sourceTree = "<group>"; };
 		6984AFAE49745EDDDFF3BDB4 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		6A51AA0A1C2D956AC2F3DAD3 /* BottomNav.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomNav.swift; sourceTree = "<group>"; };
@@ -323,6 +325,7 @@
 				804D37B4E777C0B7FFBAECAA /* DayDoWidgets.entitlements */,
 				6D30F5C2B4335B32BA231501 /* DayDoWidgetsBundle.swift */,
 				B23F152D25AD641F8B905F41 /* Info.plist */,
+				66E1976EE237B1772D4069E4 /* ListWidgetIntent.swift */,
 				ACF5068A4449D13A2D304958 /* Views */,
 			);
 			path = DayDoWidgets;
@@ -760,6 +763,7 @@
 			files = (
 				55991F44D5F3CCFA3301D173 /* CalendarWidgetView.swift in Sources */,
 				D5B392650E0271184B023696 /* DayDoWidgetsBundle.swift in Sources */,
+				BAC312B2C943E526426691BD /* ListWidgetIntent.swift in Sources */,
 				16104A169093F72131F10770 /* MonthAgendaWidgetView.swift in Sources */,
 				F22D59FD9BEA7AC96C0306A0 /* NextWidgetView.swift in Sources */,
 				4E565EC09FF1975BFCD1A6FC /* QuickAddControlIntent.swift in Sources */,

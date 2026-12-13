@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 import DayDoCore
 
-private enum WidgetStoreReader {
+enum WidgetStoreReader {
     static func openAPI(clock: Clock = .system) -> (any DayDoAPI)? {
         try? DayDoStorage.openReadOnly(in: WidgetStorage.directory(), clock: clock)
     }
@@ -201,6 +201,120 @@ struct DayDoTodayByListWidget: Widget {
         .configurationDisplayName("今日（依清單）")
         .description("依清單分格顯示今天的任務，可直接勾選完成。")
         .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
+        .contentMarginsDisabled()
+    }
+}
+
+// MARK: - 清單（可設定）
+
+struct ListEntry: TimelineEntry {
+    let date: Date
+    let data: WidgetTodayData?
+    let title: String
+    let scope: TaskScope
+    let canCompose: Bool
+    let accent: WidgetAccent
+    let appearance: AppAppearance
+}
+
+struct ListProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> ListEntry {
+        let today = LocalDay(date: Date(), in: .current)
+        return ListEntry(
+            date: Date(),
+            data: WidgetTodayData(today: today, overdueItems: [], todayItems: []),
+            title: ListWidgetEntity.today.name,
+            scope: .smart(.today),
+            canCompose: true,
+            accent: WidgetAccent.fromSharedDefaults(),
+            appearance: WidgetAppearance.fromSharedDefaults()
+        )
+    }
+
+    func snapshot(for configuration: ListWidgetIntent, in context: Context) async -> ListEntry {
+        await entries(for: configuration, now: Date(), timeZone: .current)[0]
+    }
+
+    func timeline(for configuration: ListWidgetIntent, in context: Context) async -> Timeline<ListEntry> {
+        let now = Date()
+        let tz = TimeZone.current
+        let entries = await entries(for: configuration, now: now, timeZone: tz)
+        if entries.count > 1 {
+            return Timeline(entries: entries, policy: .atEnd)
+        }
+        let nextRefresh = LocalDay(date: now, in: tz).adding(days: 1).date(minute: 0, in: tz)
+        return Timeline(entries: entries, policy: .after(nextRefresh))
+    }
+
+    /// Today plus the midnight rollover; a single unavailable entry when the DB or the configured list is gone.
+    private func entries(for configuration: ListWidgetIntent, now: Date, timeZone: TimeZone) async -> [ListEntry] {
+        let list = configuration.list ?? .today
+        let accent = WidgetAccent.fromSharedDefaults()
+        let appearance = WidgetAppearance.fromSharedDefaults()
+        func entry(_ date: Date, _ data: WidgetTodayData?, title: String, canCompose: Bool) -> ListEntry {
+            ListEntry(date: date, data: data, title: title, scope: list.scope, canCompose: canCompose, accent: accent, appearance: appearance)
+        }
+        guard let api = WidgetStoreReader.openAPI(),
+              let projects = try? await api.listProjects(includeArchived: false) else {
+            return [entry(now, nil, title: list.name, canCompose: false)]
+        }
+        var title = list.name
+        var canCompose = true
+        if case .project(let id) = list.scope {
+            // Live name and role: the stored entity keeps the name it had when configured.
+            guard let project = projects.first(where: { $0.id == id }) else {
+                return [entry(now, nil, title: list.name, canCompose: false)]
+            }
+            title = project.name
+            canCompose = !project.isViewer
+        }
+        guard let snapshots = try? await WidgetTodayData.loadTimeline(
+            from: api,
+            now: now,
+            timeZone: timeZone,
+            projects: projects,
+            scope: list.scope
+        ) else {
+            return [entry(now, nil, title: title, canCompose: false)]
+        }
+        return snapshots.map { entry($0.date, $0.data, title: title, canCompose: canCompose) }
+    }
+}
+
+private struct ListEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    var entry: ListEntry
+
+    var body: some View {
+        let projectId: String? = if case .project(let id) = entry.scope { id } else { nil }
+        // TODO: smart lists other than 今天 have no deep link yet, so their background tap opens 今天.
+        TodayWidgetView(
+            data: entry.data,
+            family: family,
+            accent: entry.accent,
+            title: entry.title,
+            link: projectId.map(WidgetDeepLink.project) ?? .today,
+            composeProjectId: projectId,
+            canCompose: entry.canCompose
+        )
+        .widgetAppearance(entry.appearance)
+        .containerBackground(for: .widget) {
+            WidgetPalette.background
+                .widgetAppearance(entry.appearance)
+        }
+    }
+}
+
+struct DayDoListWidget: Widget {
+    let kind = "DayDoListWidget"
+
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: kind, intent: ListWidgetIntent.self, provider: ListProvider()) { entry in
+            ListEntryView(entry: entry)
+        }
+        .configurationDisplayName("清單")
+        .description("選一個清單或今天、明天、最近7天、指派給我，可直接勾選完成。")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
 }
@@ -559,6 +673,7 @@ struct DayDoWidgetsBundle: WidgetBundle {
     var body: some Widget {
         DayDoTodayWidget()
         DayDoTodayByListWidget()
+        DayDoListWidget()
         DayDoNextWidget()
         DayDoCalendarWidget()
         DayDoMonthAgendaWidget()

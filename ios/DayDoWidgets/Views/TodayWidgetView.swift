@@ -137,6 +137,14 @@ struct TodayWidgetView: View {
     var data: WidgetTodayData?
     var family: WidgetFamily
     var accent: WidgetAccent
+    /// Header and empty-state name: "今天", or the configured list in the 清單 widget.
+    var title: String = "今天"
+    /// Background tap target.
+    var link: WidgetDeepLink = .today
+    /// List the "+" composes into (nil = default list).
+    var composeProjectId: String?
+    /// Viewer lists hide "+".
+    var canCompose: Bool = true
 
     @ViewBuilder
     var body: some View {
@@ -182,7 +190,7 @@ struct TodayWidgetView: View {
                 }
             } else {
                 WidgetUnavailableView(
-                    title: "今天",
+                    title: title,
                     message: "開啟 DayDo 以顯示任務",
                     accent: accent
                 )
@@ -190,7 +198,14 @@ struct TodayWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(WidgetDeepLink.today.url)
+        .widgetURL(link.url)
+    }
+
+    @ViewBuilder
+    private func composeLink(size: CGFloat) -> some View {
+        if canCompose {
+            WidgetComposeLink(accent: accent, size: size, projectId: composeProjectId)
+        }
     }
 
 #if os(iOS) && !targetEnvironment(macCatalyst)
@@ -274,8 +289,9 @@ struct TodayWidgetView: View {
         let extra = max(0, data.totalCount - visibleActiveCount)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
-                Text("今天")
+                Text(title)
                     .font(.system(size: 13, weight: .bold))
+                    .lineLimit(1)
                     .foregroundStyle(accent.text)
                 Spacer(minLength: 4)
                 Text("\(data.totalCount)")
@@ -286,7 +302,7 @@ struct TodayWidgetView: View {
 
             if items.isEmpty {
                 Spacer(minLength: 0)
-                Text("今天沒有待辦")
+                Text("\(title)沒有待辦")
                     .font(.system(size: 12))
                     .foregroundStyle(WidgetPalette.textTertiary)
                 Spacer(minLength: 0)
@@ -345,17 +361,18 @@ struct TodayWidgetView: View {
 
             VStack(alignment: .leading, spacing: m.headerGap) {
                 HStack(alignment: .center, spacing: 4) {
-                    Text("今天")
+                    Text(title)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(accent.text)
+                        .lineLimit(1)
                     Spacer(minLength: 4)
-                    WidgetComposeLink(accent: accent, size: m.composeButtonSize)
+                    composeLink(size: m.composeButtonSize)
                 }
                 .frame(height: m.headerHeight)
 
                 if items.isEmpty {
                     Spacer(minLength: 0)
-                    Text("今天沒有待辦")
+                    Text("\(title)沒有待辦")
                         .font(.system(size: 13))
                         .foregroundStyle(WidgetPalette.textTertiary)
                     Spacer(minLength: 0)
@@ -421,9 +438,10 @@ struct TodayWidgetView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("今天")
+                    Text(title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(accent.text)
+                        .lineLimit(1)
                     Text("\(data.today.month) 月 \(data.today.day) 日 週\(LocalDay.weekdaySymbols[data.today.weekday])・\(data.totalCount) 項")
                         .font(.system(size: 12))
                         .monospacedDigit()
@@ -431,12 +449,12 @@ struct TodayWidgetView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                WidgetComposeLink(accent: accent, size: 22)
+                composeLink(size: 22)
             }
 
             if visibleOverdue.isEmpty && visibleToday.isEmpty && visibleCompleted.isEmpty {
                 Spacer(minLength: 0)
-                Text("今天沒有待辦")
+                Text("\(title)沒有待辦")
                     .font(.system(size: 13))
                     .foregroundStyle(WidgetPalette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -446,7 +464,8 @@ struct TodayWidgetView: View {
                     largeGroup(title: "已逾期", titleColor: WidgetPalette.overdue, items: visibleOverdue)
                 }
                 if !visibleToday.isEmpty {
-                    largeGroup(title: "今天", titleColor: WidgetPalette.textSection, items: visibleToday)
+                    // Other scopes' rows span several dates (each row carries its date label).
+                    largeGroup(title: title == "今天" ? "今天" : "待辦", titleColor: WidgetPalette.textSection, items: visibleToday)
                 }
                 if !visibleCompleted.isEmpty {
                     largeGroup(title: "已完成", titleColor: WidgetPalette.textTertiary, items: visibleCompleted)
