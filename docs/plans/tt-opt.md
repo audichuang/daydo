@@ -243,7 +243,7 @@ W3: WidgetTodayData.completedItems comes from the .completed section of listSect
 - 邏輯位置：Smart-list rule only in LocalDayDoAPI.listSections + TaskGrouping.sections; widget data shaping in Domain/WidgetData.swift; views only render.
 - 驗收：cd DayDoCore && swift test --filter WidgetDataTests && swift test --filter APITests && swift test; ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoTests/WidgetSnapshotTests; ios/scripts/uitest.sh mac; ArchitectureTests guard: WidgetData.swift contains no `showInSmart == "all"` or its own TaskGrouping.sections(for: .smart(.today) call
 - UI 測試：DayDoTests/WidgetSnapshotTests (extend testRenderAllNineWidgetLayoutsWithDemoData with completed-today rows). Mac has no widgets; compile only.
-- 進度：未開始
+- 進度：已完成（a33fd71）；偏離／規格未明定決策：`WidgetTheme.swift` 不在本票檔案清單內，已完成核取方塊改以 `TodayTaskCheckboxButton` 放於 `TodayWidgetView.swift`（保留 `isViewer` 唯讀護欄與 `ToggleTaskCompletionIntent`，未完成列委派回 `WidgetTaskCheckboxButton`，標記 TODO）；`LocalDayDoAPI.completedToday(_:on:)` 補上 `< nextDay 00:00` 上界避免查詢過去日期漏出後續完成列；`WidgetTodayByListData.build` 將只有今日完成任務的清單排在有未完成任務的清單之後且不計入 `+N 清單`（標記 TODO）；`TodayWidgetView.large` 以「已完成」分段呈現今日完成列。驗收：DayDoCore 全套（332/332，含 `WidgetDataTests` 18/18、`APITests`、`ArchitectureTests` 新增 W6/W3 護欄）、`uitest.sh build`、`uitest.sh iphone -only-testing:DayDoTests/WidgetSnapshotTests`（3/3，截圖存於 `.agent-work/tt-opt/u1-shots/` 並目視檢查深淺色無裁切）、`uitest.sh mac` 全數通過。
 
 ### U2 可設定的「清單」Widget（AppIntentConfiguration）＋ daydo://project/<id> 深連結
 - 項目：W1
