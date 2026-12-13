@@ -561,23 +561,26 @@ final class AppModel {
     }
 
     func refreshSelectedTask() async {
-        guard !isSignOutLocked, let id = selectedTaskId else {
+        guard let id = selectedTaskId else {
             if selectedTask != nil { selectedTask = nil }
             return
         }
+        // Keep the cached task while locked or when the read fails so the menu does not stay disabled.
+        guard !isSignOutLocked else { return }
         let generation = selectedTaskGeneration
         let fetched = try? await api.getTask(id: id)
         guard !Task.isCancelled,
               !isSignOutLocked,
               selectedTaskGeneration == generation,
-              selectedTaskId == id else { return }
+              selectedTaskId == id,
+              let fetched else { return }
         if selectedTask != fetched {
             selectedTask = fetched
         }
     }
 
     /// Selected Tasks-tab task eligible for the Mac 「任務」 menu bar actions.
-    /// Nil when signed out, locked for sign-out, a root sheet is active, outside the
+    /// Nil when signed out, locked for sign-out, a root sheet is active, the inline date/subpage is open, outside the
     /// Tasks tab, in Trash, nothing is selected, the task is soft-deleted, or the list
     /// is view-only.
     var selectedTaskForMenu: TodoTask? {
@@ -586,7 +589,8 @@ final class AppModel {
               !hasActiveRootSheet,
               tab == .tasks,
               scope != .smart(.trash),
-              let id = selectedTaskId else {
+              let id = selectedTaskId,
+              inlineDetailSubpageTaskId != id else {
             return nil
         }
         if case .project(let projectId) = scope, isViewer(projectId: projectId) {
@@ -601,16 +605,10 @@ final class AppModel {
         return task
     }
 
-    var canActOnSelectedTask: Bool {
-        selectedTaskForMenu != nil
-    }
-
     func toggleSelectedTaskCompletion(id: String) {
         guard scope != .smart(.trash) else { return }
         Task {
-            guard let task = try? await api.getTask(id: id),
-                  task.deletedAt == nil,
-                  !isViewer(projectId: task.projectId) else { return }
+            guard let task = await editableTask(id: id) else { return }
             toggleComplete(task)
         }
     }
@@ -1162,6 +1160,7 @@ final class AppModel {
 
     func cancelSignOutConfirmation() {
         isConfirmingSignOut = false
+        Task { await refreshSelectedTask() }
     }
 
     func cancelAndWaitPendingOptimisticWrites() async {
@@ -1224,16 +1223,22 @@ final class AppModel {
         }
     }
 
+    /// Fresh task for quick actions; nil when locked for sign-out, missing, soft-deleted or view-only.
+    private func editableTask(id: String) async -> TodoTask? {
+        guard !isSignOutLocked,
+              let task = try? await api.getTask(id: id),
+              !isSignOutLocked,
+              task.deletedAt == nil,
+              !isViewer(projectId: task.projectId) else { return nil }
+        return task
+    }
+
     /// Moves a task to `day`, preserving any existing time/duration (or creating an all-day schedule).
     /// Shared by `TaskContextMenu` and the Mac 「任務」 menu bar.
     @discardableResult
     func setTaskDay(id: String, _ day: LocalDay) -> Task<Void, Never> {
         Task {
-            guard !isSignOutLocked,
-                  let task = try? await api.getTask(id: id),
-                  !isSignOutLocked,
-                  task.deletedAt == nil,
-                  !isViewer(projectId: task.projectId) else { return }
+            guard let task = await editableTask(id: id) else { return }
             let schedule = Schedule.moved(task.schedule, to: day)
             await moveTask(task, to: schedule)
         }
@@ -1244,11 +1249,7 @@ final class AppModel {
     @discardableResult
     func clearTaskDate(id: String) -> Task<Void, Never> {
         Task {
-            guard !isSignOutLocked,
-                  let task = try? await api.getTask(id: id),
-                  !isSignOutLocked,
-                  task.deletedAt == nil,
-                  !isViewer(projectId: task.projectId) else { return }
+            guard await editableTask(id: id) != nil else { return }
             var input = UpdateTaskInput(taskId: id)
             input.schedule = .clear
             let request = input
@@ -1260,11 +1261,7 @@ final class AppModel {
     @discardableResult
     func setTaskPriority(id: String, _ priority: Priority) -> Task<Void, Never> {
         Task {
-            guard !isSignOutLocked,
-                  let task = try? await api.getTask(id: id),
-                  !isSignOutLocked,
-                  task.deletedAt == nil,
-                  !isViewer(projectId: task.projectId) else { return }
+            guard await editableTask(id: id) != nil else { return }
             var input = UpdateTaskInput(taskId: id)
             input.priority = priority
             let request = input

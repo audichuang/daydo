@@ -269,7 +269,6 @@ struct DayDoApp: App {
                     let canAct = selectedTask != nil
                     let isDone = selectedTask.map { model.displaysCompleted($0) } ?? false
                     // Space/Return/Delete remain owned by SelectionShortcutBridge (respecting text input and Zhuyin IME).
-                    // TODO: add non-conflicting shortcuts for date/priority items if desired (Cmd-1..4 and Cmd-T belong to 前往).
                     Button(isDone ? "取消完成" : "完成") {
                         guard let id = model.selectedTaskForMenu?.id else { return }
                         model.toggleSelectedTaskCompletion(id: id)
@@ -303,7 +302,6 @@ struct DayDoApp: App {
                                 guard let id = model.selectedTaskForMenu?.id else { return }
                                 model.setTaskPriority(id: id, priority)
                             }
-                            .disabled(!canAct)
                         }
                     }
                     .disabled(!canAct)

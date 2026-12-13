@@ -2881,40 +2881,52 @@ final class AppModelTests: XCTestCase {
         model.scope = .smart(.today)
 
         // 1. Nothing selected -> disabled.
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
         XCTAssertNil(model.selectedTaskForMenu)
 
         // 2. Select editable task -> enabled.
         model.openTask(editableTask.id)
         await model.refreshSelectedTask()
-        XCTAssertTrue(model.canActOnSelectedTask)
+        XCTAssertNotNil(model.selectedTaskForMenu)
         XCTAssertEqual(model.selectedTaskForMenu?.id, editableTask.id)
+
+        // 2b. Date subpage open: menu actions would be overwritten by the stale date draft -> disabled.
+        model.setInlineDetailSubpage(true, taskId: editableTask.id)
+        XCTAssertNil(model.selectedTaskForMenu)
+        model.setInlineDetailSubpage(false, taskId: editableTask.id)
+        XCTAssertNotNil(model.selectedTaskForMenu)
+
+        // 2c. Reload during the sign-out lock must not drop the selected task, even after cancel.
+        _ = await model.prepareSignOutConfirmation()
+        await model.reloadData()
+        model.cancelSignOutConfirmation()
+        XCTAssertNotNil(model.selectedTaskForMenu)
 
         // 3. Signed out -> disabled.
         model.isSignedIn = false
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
         model.isSignedIn = true
-        XCTAssertTrue(model.canActOnSelectedTask)
+        XCTAssertNotNil(model.selectedTaskForMenu)
 
         // 4. Active root sheet -> disabled.
         model.openComposer(ComposeRequest())
         XCTAssertTrue(model.hasActiveRootSheet)
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
         model.composing = nil
-        XCTAssertTrue(model.canActOnSelectedTask)
+        XCTAssertNotNil(model.selectedTaskForMenu)
 
         // 5. Other tabs (Calendar / Search / Settings) -> disabled so menu never mutates hidden selection.
         for otherTab in [MainTab.calendar, .search, .settings] {
             model.tab = otherTab
-            XCTAssertFalse(model.canActOnSelectedTask, "Menu must be disabled on tab \(otherTab)")
+            XCTAssertNil(model.selectedTaskForMenu, "Menu must be disabled on tab \(otherTab)")
         }
         model.tab = .tasks
-        XCTAssertTrue(model.canActOnSelectedTask)
+        XCTAssertNotNil(model.selectedTaskForMenu)
 
         // 6. Viewer task selected inside Today smart list -> disabled, and quick actions no-op.
         model.openTask(viewerTaskId)
         await model.refreshSelectedTask()
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
         await model.setTaskDay(id: viewerTaskId, model.tomorrow).value
         await model.clearTaskDate(id: viewerTaskId).value
         await model.setTaskPriority(id: viewerTaskId, .high).value
@@ -2926,19 +2938,19 @@ final class AppModelTests: XCTestCase {
         model.scope = .project(viewerProjectId)
         model.openTask(viewerTaskId)
         await model.refreshSelectedTask()
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
 
         // 8. Trash scope -> disabled even when a trashed task is selected.
         model.scope = .smart(.trash)
         model.openTask(trashedTask.id)
         await model.refreshSelectedTask()
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
 
         // 9. Back to Today with editable task -> toggle completion and delete both work and update selection state.
         model.scope = .smart(.today)
         model.openTask(editableTask.id)
         await model.refreshSelectedTask()
-        XCTAssertTrue(model.canActOnSelectedTask)
+        XCTAssertNotNil(model.selectedTaskForMenu)
 
         model.toggleSelectedTaskCompletion(id: editableTask.id)
         await testClock.waitForSleeper()
@@ -2954,7 +2966,7 @@ final class AppModelTests: XCTestCase {
         }
         XCTAssertNil(model.selectedTaskId)
         XCTAssertNil(model.selectedTask)
-        XCTAssertFalse(model.canActOnSelectedTask)
+        XCTAssertNil(model.selectedTaskForMenu)
     }
 }
 

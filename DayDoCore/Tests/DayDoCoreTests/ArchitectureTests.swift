@@ -4052,6 +4052,9 @@ private let guards: [Guard] = [
         let modelCheck: (String) -> Bool = { src in
             src.contains("private(set) var selectedTask: TodoTask?")
                 && src.contains("var selectedTaskForMenu: TodoTask?")
+                && src.contains("inlineDetailSubpageTaskId != id")
+                && src.contains("private func editableTask(id: String)")
+                && src.components(separatedBy: "task.deletedAt == nil,\n              !isViewer(projectId: task.projectId) else { return nil }").count == 2
                 && src.contains("func setTaskDay(id: String, _ day: LocalDay)")
                 && src.contains("func clearTaskDate(id: String)")
                 && src.contains("func setTaskPriority(id: String, _ priority: Priority)")
@@ -4059,6 +4062,7 @@ private let guards: [Guard] = [
         #expect(modelCheck(appModelCode), "AppModel must be the single home for task quick actions and menu selection state")
         #expect(!modelCheck(appModelCode.replacingOccurrences(of: "private(set) var selectedTask: TodoTask?", with: "var selectedTask: TodoTask?")))
         #expect(!modelCheck(appModelCode.replacingOccurrences(of: "func clearTaskDate(id: String)", with: "")))
+        #expect(!modelCheck(appModelCode.replacingOccurrences(of: "inlineDetailSubpageTaskId != id", with: "true")))
     }
 
     private func propertyBody(named name: String, in code: String) throws -> String {
