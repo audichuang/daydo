@@ -290,7 +290,7 @@ In TodayByListWidgetView, the group title and its +N link to .project(id). In th
 - 邏輯位置：AppModel task actions are the single home for set day, clear date and priority.
 - 驗收：ios/scripts/uitest.sh mac; ios/scripts/uitest.sh build; ios/scripts/uitest.sh iphone -only-testing:DayDoTests/AppModelTests; cd DayDoCore && swift test --filter ArchitectureTests
 - UI 測試：Mac: manual via ios:verify (select a task, run each item, screenshot). iPhone/iPad: context-menu refactor only, covered by AppModelTests.
-- 進度：未開始
+- 進度：已完成（a84e60f，計畫更新見其後 commit）；無檔案偏離（`SelectionShortcutBridge.swift` 未改，Space／Return／Delete 維持單一歸屬於 `SelectionShortcutBridge` 以保護文字輸入與注音組字）。規格未明定決策：`CommandMenu("任務")` 各項目目前不掛 `.keyboardShortcut`（避免與「前往」的 `⌘1..4`／`⌘T` 及 `SelectionShortcutBridge` 的 Space／Return／Delete 衝突，已標記 TODO）；`selectedTaskForMenu` 額外要求 `tab == .tasks`（避免在日曆／搜尋／設定頁誤動背景任務分頁留存的 `selectedTaskId`）並以快取的 `selectedTask` 檢查任務自身 `deletedAt == nil` 與 `!isViewer(projectId: task.projectId)`（涵蓋智慧清單中選到檢視者清單任務的情況）；選到已完成任務時第一項動態顯示「取消完成」（對齊 `TaskContextMenu`）。驗收：`DayDoCore` `ArchitectureTests`（40/40，含新增 `macTaskCommandMenuAndSharedTaskActions` 護欄）、`uitest.sh mac`、`uitest.sh build`、`uitest.sh iphone -only-testing:DayDoTests/AppModelTests`（44/44，含新增 `testTaskQuickActionsSetDayClearDateAndPriority` 與 `testSelectedTaskMenuAvailabilityAndViewerGuards`）全數通過；Mac 端實機選單列互動與截圖（`ios:verify`）本回合未實測。
 
 ### U9 日曆與 Widget 顯示重複任務未來的發生日（僅顯示，點擊開原任務）
 - 項目：D2
