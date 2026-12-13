@@ -19,11 +19,15 @@ import {
   type SnapshotRow,
 } from '../src/serverops/snapshot';
 import {
+  addChecklistItemIntent,
+  batchNewTaskIntents,
   checklistIntents,
   completeOccurrence,
   completeTaskIntent,
   createTaskIntent,
+  deleteChecklistItemIntent,
   firstTaskSortKey,
+  lastChecklistSortKey,
   moveTaskIntent,
   newTaskIntents,
   patchTaskIntents,
@@ -31,6 +35,7 @@ import {
   taskListDenial,
   trashTaskIntent,
   uncompleteTaskIntent,
+  updateChecklistItemIntent,
 } from '../src/serverops/taskWrites';
 import { rowSchedule } from '../src/serverops/values';
 import type { MembershipRole } from '../src/sync/entities';
@@ -195,6 +200,69 @@ describe('task intents', () => {
     expect(String(intents[2]!.set.sortKey) < String(intents[3]!.set.sortKey)).toBe(true);
   });
 
+  it('writes assigneeId and repeatFrom on newTaskIntents only when set (and repeatFrom only with repeatRule)', () => {
+    const snap = fakeSnapshot([]);
+    const schedule = { startDay: '2026-12-01', startMinute: null, endDay: null, endMinute: null, timeZone: null };
+    const [withBoth] = newTaskIntents(
+      snap, 'u-a', 'n1',
+      {
+        projectId: 'p1', title: 'Assigned', content: '', priority: 0, reminders: [], tags: [], subtasks: [],
+        schedule, repeatRule: 'RRULE:FREQ=DAILY', repeatFrom: 'completion', assigneeId: 'm-b',
+      },
+      NOW_ISH,
+    );
+    expect(withBoth!.set).toMatchObject({ repeatRule: 'RRULE:FREQ=DAILY', repeatFrom: 'completion', assigneeId: 'm-b' });
+
+    const [noRepeat] = newTaskIntents(
+      snap, 'u-a', 'n2',
+      {
+        projectId: 'p1', title: 'No repeat', content: '', priority: 0, reminders: [], tags: [], subtasks: [],
+        schedule: null, repeatRule: null, repeatFrom: 'completion', assigneeId: null,
+      },
+      NOW_ISH,
+    );
+    expect(noRepeat!.set.repeatFrom).toBeUndefined();
+    expect(noRepeat!.set.assigneeId).toBeUndefined();
+  });
+
+  it('batchNewTaskIntents chains distinct ascending sortKeys per list and dedupes tags across the batch', () => {
+    const snap = fakeSnapshot([
+      ['task', { id: 'existing', projectId: 'p1', sortKey: 'a0' }],
+      ['tag', { name: 'old', label: 'Old', sortKey: 'i', deletedAt: NOW_ISH }],
+    ]);
+    const base = {
+      content: '', priority: 0, reminders: [] as string[], subtasks: [] as string[], schedule: null, repeatRule: null,
+    };
+    const intents = batchNewTaskIntents(
+      snap,
+      'u-a',
+      [
+        { id: 'b1', task: { ...base, projectId: 'p1', title: 'First', tags: normalizeTagLabels(['Alpha', 'Old']) } },
+        { id: 'b2', task: { ...base, projectId: 'p1', title: 'Second', tags: normalizeTagLabels(['alpha', 'Beta']) } },
+        { id: 'b3', task: { ...base, projectId: 'p1', title: 'Third', tags: normalizeTagLabels(['old']) } },
+        { id: 'c1', task: { ...base, projectId: 'p2', title: 'Empty1', tags: [] } },
+        { id: 'c2', task: { ...base, projectId: 'p2', title: 'Empty2', tags: [] } },
+      ],
+      NOW_ISH,
+    );
+
+    const taskIntents = intents.filter((i) => i.entity === 'task');
+    const p1Keys = taskIntents.filter((i) => i.set.projectId === 'p1').map((i) => String(i.set.sortKey));
+    expect(p1Keys).toHaveLength(3);
+    expect(p1Keys[0]! < p1Keys[1]!).toBe(true);
+    expect(p1Keys[1]! < p1Keys[2]!).toBe(true);
+    expect(p1Keys[2]! < 'a0').toBe(true);
+
+    const p2Keys = taskIntents.filter((i) => i.set.projectId === 'p2').map((i) => String(i.set.sortKey));
+    expect(p2Keys).toHaveLength(2);
+    expect(p2Keys[0]! < p2Keys[1]!).toBe(true);
+
+    const tagCreates = intents.filter((i) => i.entity === 'tag');
+    expect(tagCreates.map((i) => i.entityId)).toEqual(['alpha', 'old', 'beta']);
+    expect(tagCreates[1]).toEqual({ entity: 'tag', entityId: 'old', set: { deletedAt: null } });
+    expect(String(tagCreates[0]!.set.sortKey) < String(tagCreates[2]!.set.sortKey)).toBe(true);
+  });
+
   it("creates missing tag rows after the user's last key, revives trashed ones and leaves live ones", () => {
     const snap = fakeSnapshot([
       ['tag', { name: 'old', label: 'Old', sortKey: 'i', deletedAt: NOW_ISH }],
@@ -214,6 +282,51 @@ describe('task intents', () => {
     expect(intents[0]!.entityId).toBe(intents[0]!.set.id);
     expect(intents[0]!.entityId).not.toBe(intents[1]!.entityId);
     expect(String(intents[0]!.set.sortKey) < String(intents[1]!.set.sortKey)).toBe(true);
+  });
+
+  it('finds the largest checklist sortKey for a task including deleted rows, and builds single-item intents', () => {
+    const snap = fakeSnapshot([
+      ['checklistItem', { id: 'c1', taskId: 't1', title: 'a', sortKey: 'i' }],
+      ['checklistItem', { id: 'c2', taskId: 't1', title: 'gone', sortKey: 'r', deletedAt: NOW_ISH }],
+      ['checklistItem', { id: 'c3', taskId: 't1', title: 'blank', sortKey: '' }],
+      ['checklistItem', { id: 'c4', taskId: 't2', title: 'other', sortKey: 'z' }],
+    ]);
+    expect(lastChecklistSortKey(snap, 't1')).toBe('r');
+    expect(lastChecklistSortKey(snap, 't3')).toBeNull();
+
+    expect(addChecklistItemIntent(snap, 't1', 'c-new', 'Added')).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c-new',
+      set: { id: 'c-new', taskId: 't1', title: 'Added', status: 0, sortKey: 'v' },
+    });
+    expect(addChecklistItemIntent(snap, 't3', 'c-first', 'First').set.sortKey).toBe('i');
+
+    expect(updateChecklistItemIntent('c1', { title: 'Renamed' }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { title: 'Renamed' },
+    });
+    expect(updateChecklistItemIntent('c1', { done: true }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { status: 1, completedAt: NOW_ISH },
+    });
+    expect(updateChecklistItemIntent('c1', { done: false }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { status: 0, completedAt: null },
+    });
+    expect(updateChecklistItemIntent('c1', { title: 'Both', done: true }, NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { title: 'Both', status: 1, completedAt: NOW_ISH },
+    });
+    expect(updateChecklistItemIntent('c1', {}, NOW_ISH)).toBeNull();
+    expect(deleteChecklistItemIntent('c1', NOW_ISH)).toEqual({
+      entity: 'checklistItem',
+      entityId: 'c1',
+      set: { deletedAt: NOW_ISH },
+    });
   });
 });
 
@@ -250,11 +363,102 @@ describe('patchTaskIntents', () => {
     expect(patchTaskIntents(snap, 'u-a', dateless, { schedule: null }, NOW_ISH)).toBeNull();
   });
 
-  it('replaces the whole checklist: live items are trashed, new ones appended', () => {
+  it('sets and clears assigneeId and repeatFrom, and drops repeatFrom when no repeatRule remains', () => {
+    const [assigned] = patchTaskIntents(snap, 'u-a', task, { assigneeId: 'm-b', repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(assigned!.set).toEqual({ assigneeId: 'm-b', repeatFrom: 'completion' });
+
+    const [unassigned] = patchTaskIntents(snap, 'u-a', task, { assigneeId: null, repeatFrom: null }, NOW_ISH)!;
+    expect(unassigned!.set).toEqual({ assigneeId: null, repeatFrom: null });
+
+    const [clearedWithRepeat] = patchTaskIntents(snap, 'u-a', task, { repeatRule: null, repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(clearedWithRepeat!.set).toEqual({ repeatRule: null, repeatFrom: null });
+
+    const [noRepeat] = patchTaskIntents(snap, 'u-a', dateless, { repeatFrom: 'completion' }, NOW_ISH)!;
+    expect(noRepeat!.set).toEqual({ repeatFrom: null });
+  });
+
+  it('reconciles the checklist: unmatched live items are trashed, new ones created in order', () => {
     const intents = patchTaskIntents(snap, 'u-a', task, { subtasks: ['new one', 'new two'] }, NOW_ISH)!;
     expect(intents[0]).toEqual({ entity: 'task', entityId: 't1', set: {}, touch: true });
     expect(intents[1]).toEqual({ entity: 'checklistItem', entityId: 'c-old', set: { deletedAt: NOW_ISH } });
     expect(intents.slice(2).map((i) => [i.set.title, i.set.taskId])).toEqual([['new one', 't1'], ['new two', 't1']]);
+  });
+
+  it('matches subtasks by exact title keeping id/status/completedAt, rewriting sortKey only when order changed', () => {
+    const doneAt = NOW_ISH - 10_000;
+    const s = fakeSnapshot([
+      ['task', scheduled],
+      ['checklistItem', { id: 'c1', taskId: 't1', title: 'first', status: 1, completedAt: doneAt, sortKey: 'i' }],
+      ['checklistItem', { id: 'c2', taskId: 't1', title: 'second', status: 0, sortKey: 'r' }],
+      ['checklistItem', { id: 'c3', taskId: 't1', title: 'third', status: 1, completedAt: doneAt + 1, sortKey: 'v' }],
+      ['checklistItem', { id: 'c-gone', taskId: 't1', title: 'deleted', status: 1, completedAt: doneAt, sortKey: 'x', deletedAt: NOW_ISH }],
+    ]);
+    const t = s.findRow('task', 't1')!;
+
+    // Same titles in same order -> a valid request with nothing to write (empty, not null).
+    expect(patchTaskIntents(s, 'u-a', t, { subtasks: ['first', ' ', 'second', 'third'] }, NOW_ISH)).toEqual([]);
+
+    // Delete middle + append new -> c1 and c3 keep sortKey untouched, c2 deleted, new item after c3.
+    const delAndAdd = patchTaskIntents(s, 'u-a', t, { subtasks: ['first', 'third', 'fourth'] }, NOW_ISH)!;
+    expect(delAndAdd).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'c2', set: { deletedAt: NOW_ISH } },
+      expect.objectContaining({
+        entity: 'checklistItem',
+        set: expect.objectContaining({ taskId: 't1', title: 'fourth', status: 0, sortKey: 'x' }),
+      }),
+    ]);
+
+    // Reorder: third before first -> third keeps 'v', first rewrites sortKey to after('v') = 'x', c2 deleted.
+    const reordered = patchTaskIntents(s, 'u-a', t, { subtasks: ['third', 'first'] }, NOW_ISH)!;
+    expect(reordered).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'c2', set: { deletedAt: NOW_ISH } },
+      { entity: 'checklistItem', entityId: 'c1', set: { sortKey: 'x' } },
+    ]);
+
+    // Prepend a new item: new gets 'i', c1/c2/c3 collide and shift via after() while keeping ids.
+    const prepended = patchTaskIntents(s, 'u-a', t, { subtasks: ['zero', 'first', 'second', 'third'] }, NOW_ISH)!;
+    expect(prepended).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      expect.objectContaining({
+        entity: 'checklistItem',
+        set: expect.objectContaining({ taskId: 't1', title: 'zero', status: 0, sortKey: 'i' }),
+      }),
+      { entity: 'checklistItem', entityId: 'c1', set: { sortKey: 'r' } },
+      { entity: 'checklistItem', entityId: 'c2', set: { sortKey: 'v' } },
+      { entity: 'checklistItem', entityId: 'c3', set: { sortKey: 'x' } },
+    ]);
+
+    // Trashed item with matching title is NOT matched; creates a fresh open item.
+    const resurrected = patchTaskIntents(s, 'u-a', t, { subtasks: ['first', 'second', 'third', 'deleted'] }, NOW_ISH)!;
+    expect(resurrected).toHaveLength(2);
+    expect(resurrected[1]!.entityId).not.toBe('c-gone');
+    expect(resurrected[1]!.set).toMatchObject({ title: 'deleted', status: 0, sortKey: 'x' });
+  });
+
+  it('pairs duplicate subtask titles in sortKey order and uses each old item at most once', () => {
+    const s = fakeSnapshot([
+      ['task', scheduled],
+      // Deliberately stored out of sortKey order in snapshot to verify sortKey pairing.
+      ['checklistItem', { id: 'd2', taskId: 't1', title: 'dup', status: 0, sortKey: 'r' }],
+      ['checklistItem', { id: 'd1', taskId: 't1', title: 'dup', status: 1, completedAt: NOW_ISH - 5, sortKey: 'i' }],
+    ]);
+    const t = s.findRow('task', 't1')!;
+
+    // 2 -> 1 keeps the first in sortKey order (d1) and soft-deletes the second (d2).
+    const shrunk = patchTaskIntents(s, 'u-a', t, { subtasks: ['dup'] }, NOW_ISH)!;
+    expect(shrunk).toEqual([
+      { entity: 'task', entityId: 't1', set: {}, touch: true },
+      { entity: 'checklistItem', entityId: 'd2', set: { deletedAt: NOW_ISH } },
+    ]);
+
+    // 2 -> 3 reuses d1 and d2 untouched and creates a third with status 0 after 'r'.
+    const grown = patchTaskIntents(s, 'u-a', t, { subtasks: ['dup', 'dup', 'dup'] }, NOW_ISH)!;
+    expect(grown).toHaveLength(2);
+    expect(grown[1]!.entityId).not.toBe('d1');
+    expect(grown[1]!.entityId).not.toBe('d2');
+    expect(grown[1]!.set).toMatchObject({ title: 'dup', status: 0, sortKey: 'v' });
   });
 
   it('replaces the tags and writes their rows', () => {
@@ -262,10 +466,10 @@ describe('patchTaskIntents', () => {
     expect(intents.map((i) => [i.entity, i.set.tags ?? i.set.name])).toEqual([['task', ['fresh']], ['tag', 'fresh']]);
   });
 
-  it('is null when nothing would be written, an empty checklist on a task without items included', () => {
+  it('is null when no field is given; a given but unchanged checklist is an empty write', () => {
     expect(patchTaskIntents(snap, 'u-a', task, {}, NOW_ISH)).toBeNull();
     const bare = fakeSnapshot([['task', { id: 'bare', projectId: 'p1' }]]);
-    expect(patchTaskIntents(bare, 'u-a', bare.findRow('task', 'bare')!, { subtasks: [] }, NOW_ISH)).toBeNull();
+    expect(patchTaskIntents(bare, 'u-a', bare.findRow('task', 'bare')!, { subtasks: [] }, NOW_ISH)).toEqual([]);
   });
 });
 

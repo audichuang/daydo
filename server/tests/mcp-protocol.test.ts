@@ -8,6 +8,7 @@ import {
   annotationsFor,
   describeTools,
   handleToolCall,
+  HINTS,
   TOOL_DEFS,
   validateArgs,
   type Hint,
@@ -271,6 +272,16 @@ describe('HINTS and annotations', () => {
       run: async () => null,
     };
     expect(() => describeTools([tool], hints, new Set())).toThrow(/no HINTS entry/);
+  });
+
+  it('marks complete_task as write (non-idempotent on repeating tasks)', () => {
+    expect(HINTS.complete_task).toBe('write');
+    expect(annotationsFor('complete_task', HINTS, new Set())).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
   });
 });
 

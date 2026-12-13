@@ -106,7 +106,7 @@ All three require taskIn, requireWritableList, and a live item that belongs to t
 - 呼叫端：patchTaskIntents: tasks.ts:271 (update_task), task-writes.test.ts. checklistIntents: newTaskIntents, patchTaskIntents. liveChecklist: patchTaskIntents, completeOccurrence. HINTS/annotationsFor: registry.ts describeTools, mcp-protocol.test.ts, mcp-projects.test.ts (every tool has a HINT), mcp-tasks-read.test.ts (tool name list). TOOL_DEFS: verify-coverage.test.ts (new tools must be named in the verify feature md). checklistOf: format.ts formatTask.
 - 邏輯位置：Checklist write intents in server/src/serverops/taskWrites.ts; the tool file only parses args, checks list and task, and formats. Reuse taskIn/requireLiveProject (tasksRead.ts), requireWritableList/openWriteSession (toolkit.ts), after() (domain/sortKey), uuidv7 (domain/uuid), and the single-item formatter exported from format.ts.
 - 驗收：cd server && npx vitest run tests/task-writes.test.ts tests/mcp-tasks-write.test.ts tests/mcp-complete.test.ts tests/mcp-protocol.test.ts tests/mcp-checklist.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（5f59b42）；無偏離（細部補充：update_checklist_item 的選填 title 比照 add_checklist_item／update_task 去頭尾空白且拒絕空白字串）
 
 ### S2 MCP 讀取：list_tasks 日期與標籤篩選、讀取上限、get_user_profile、修正讀取工具描述
 - 項目：M1、M5、M4、M6 (read part)
@@ -137,7 +137,7 @@ Move DEFAULT_TIME_ZONE ('Asia/Taipei', now private in tasks.ts:53) and the ctx.s
 - 呼叫端：tasksRead.ts exports used by tasks.ts (idOf, num, PROJECT_ID, requireLiveProject, TASK_ID, taskIn, SEARCH_LIMIT, taskReadTools), projects.ts and S1's checklist.ts. parseLimit is used only in tasksRead.ts. DEFAULT_TIME_ZONE/scheduleContext: tasks.ts only (create_task, update_task, complete_task); grep `DEFAULT_TIME_ZONE|defaultTimeZone` in server/src/mcp after the move. get_project_data: projects.ts. New schedule.ts functions have new callers only.
 - 邏輯位置：Date-range rules in server/src/domain/schedule.ts as a port of DayDoCore Domain/Schedule.swift; today in a zone via the existing wallClockAt; the showInSmart check reads the project row in the snapshot.
 - 驗收：cd server && npx vitest run tests/domain-schedule.test.ts tests/mcp-tasks-read.test.ts tests/mcp-projects.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（b4dd5c8）；無偏離（細部補充：get_completed_tasks 一併接受選填 timezone 供 from/to 指定時區，且 from/to 可各自單邊作為上下界；list_tasks 單獨傳 to 而缺 from 時報錯；list_tasks 以 when 併 include_completed=true 時不把已完成任務當逾期，對齊 Swift TaskGrouping.isOverdue；非空白但正規化後為空的 tag 如 ### 拒絕；get_user_profile 在無同步 member 列時 name 回傳 null）
 
 ### S3 MCP 成員與批次：任務輸出 assignee/owner/comment_count、list_project_members、指派、repeat_from 輸入、batch_add_tasks、complete_tasks
 - 項目：M2、M3、M6 (write part)、D1 (MCP repeat_from input, left unowned by C2)
@@ -157,7 +157,7 @@ complete_tasks(task_ids*: 1-20, deduped, hint write) validates all first: live t
 - 呼叫端：formatTask/summarizeTask: format.ts, tools/tasks.ts, tools/tasksRead.ts, tools/projects.ts (grep shows no others). newTaskIntents: only tools/tasks.ts:191 create_task (the ICS engine does NOT call it; earlier plan was wrong). patchTaskIntents: tasks.ts update_task. tagIntents: newTaskIntents, patchTaskIntents. completeOccurrence/completeTaskIntent: tasks.ts complete_task; reuse them in complete_tasks. Check any full-shape toEqual on task output in mcp-*.test.ts.
 - 邏輯位置：Write columns in taskWrites.ts NewTask/TaskPatch; output shape and the owner rule in format.ts (its only consumer); batch tools reuse the extracted create parser and the complete_task occurrence helper.
 - 驗收：cd server && npx vitest run tests/mcp-tasks-write.test.ts tests/mcp-tasks-read.test.ts tests/mcp-projects.test.ts tests/mcp-batch.test.ts tests/task-writes.test.ts tests/verify-coverage.test.ts && npm run check:fast; ticket end: npm run check
-- 進度：未開始
+- 進度：已完成（8324dfb）；偏離：補改 server/src/serverops/snapshot.ts 與 server/tests/snapshot.test.ts（修正 projectMember 以 entityIdFromDbRow 建鍵避免全覆寫到 "undefined"，並將 executeSyncPull 回傳的 res.members 同清單其他成員併入 snapshot 的 member 表，因 member 在 Scope DO 為 owner-only）；另因 src/mcp/tools/tasks.ts 超過 500 行上限，將共用的 create 參數解析與 TASK_FIELDS 抽至新檔 server/src/mcp/tools/taskInput.ts（符合票內允許條件）
 
 ### C3 UI：重複編輯器加「依完成日」與「結束日」，共享清單顯示誰完成
 - 項目：D1 (repeat editor UI)、D3 (who-completed display)

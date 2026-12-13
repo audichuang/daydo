@@ -24,7 +24,7 @@
 不在範圍內：
 - WebSocket 推播（App 仍在下次 pull 才看到 MCP 寫入）
 - habit
-- 資料夾與成員管理工具
+- 資料夾與成員管理（邀請、改角色、移除）；MCP 僅提供唯讀成員列表與任務指派
 - 網頁版 DayDo
 
 ## 2. 架構總覽
@@ -382,7 +382,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 ## 8. MCP 工具
 
 名稱與輸入欄位沿用 REF。
-- 任務的輸出形狀用 `spec/openapi.yaml` 的 `Task`（snake_case）：`id, project_id, title, content, priority, status, start, due, all_day, timezone, reminders, repeat, repeat_from, countdown, tags, items, attachments, completed_at, completed_by, created_at, updated_at, import_note`；其中 `items[]` 含 `id, title, status, sort_key, completed_at`。
+- 任務的輸出形狀用 `spec/openapi.yaml` 的 `Task`（snake_case）：`id, project_id, title, content, priority, status, start, due, all_day, timezone, reminders, repeat, repeat_from, countdown, tags, assignee_id, owner_id, items, attachments, comment_count, completed_at, completed_by, created_at, updated_at, import_note`；其中 `owner_id` 沿用 `LocalDayDoAPI.taskOwnerIds/taskOwnerId` 規則（有指派人時為 `assignee_id`，否則收件匣為 `meMemberId`、其餘取清單上未刪除且角色為 `owner` 的 `projectMember` → `project.ownerId` → `meMemberId`），`comment_count` 為未刪除留言數，`items[]` 含 `id, title, status, sort_key, completed_at`。
 - 清單的輸出多帶 `role` 與 `can_write`，讓 AI 不要一直嘗試寫唯讀清單。
 - 列表型工具輸出摘要：`content` 截成 100 字，`items` 與 `attachments` 改成數量。
 
@@ -390,23 +390,30 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 |---|---|---|
 | `list_projects` | read | 可見清單，收件匣排最前，含 `role`、`can_write` |
 | `get_project` | read | `project_id*` |
-| `get_project_data` | read | `{project, tasks[]}`，只含未完成任務 |
+| `get_project_data` | read | `{project, tasks[], has_more}`，只含未完成任務，最多 200 筆（超過截斷並回 `has_more: true`；已完成任務見 `get_completed_tasks`） |
+| `list_project_members` | read | `project_id*`；從未刪除的 `projectMember` 列關聯 `member`（同清單其他成員取自 pull 的 `members` 目錄），依 `createdAt` 排序，回傳 `[{member_id, name, role, is_me}]` |
+| `get_user_profile` | read | `timezone`（可選 IANA）；回傳 `{name, member_id, inbox_project_id, now, today, timezone}`，`name` 取自 `snapshot.meMemberId` 對應的 `member` 列，未傳 `timezone` 時回傳伺服器 `DEFAULT_TIMEZONE` |
 | `create_project` | write | `name*`、`color`（`#RRGGBB`／`#RGB`）、`view_mode`（list／kanban／timeline）、`kind`（TASK／NOTE） |
 | `update_project` | idempotent-overwrite | `project_id*`、`name`、`color` |
 | `delete_project` | destructive | 只有 owner 能刪，收件匣不能刪。先軟刪除清單內所有未刪除的任務，再設清單的 `deletedAt` |
-| `list_recent_tasks` | read | `project_id*`、`limit`（預設 10）、`active_only`、`tag`；依 `updatedAt` 由新到舊 |
-| `list_tasks` | read | `project_id` 可省略；只含未完成，依 `sortKey` |
+| `list_recent_tasks` | read | `project_id*`、`limit`（預設 10，上限 200）、`active_only`、`tag`；依 `updatedAt` 由新到舊 |
+| `list_tasks` | read | `project_id` 可省略；支援 `when`（`today`＝未完成逾期加今日、`tomorrow`＝明日且 `lastDay >= today`、`next7`＝未完成逾期加 `today..today+6` 重疊；排除無日期與 `showInSmart='none'` 清單，不可與 `from`/`to` 併用）、`from`/`to`（`YYYY-MM-DD` 含首尾排程重疊，`to` 預設等於 `from`，排除無日期且忽略 `showInSmart`）、`tag`（忽略 `showInSmart`）、`include_completed`（預設 false）、`timezone`（可選 IANA，決定 `when` 的「今天」，預設 `DEFAULT_TIMEZONE`）；依 `sortKey` |
 | `search_tasks` | read | `query*`、`active_only`、`include_deleted`（預設 false，含垃圾桶任務並標 `deleted: true`，涵蓋封存清單內已刪除任務，仍排除 purged 與非成員可見範圍）；比對標題、內容、標籤、checklist 標題；先依 status、再依 `updatedAt` 排序，最多 200 筆 |
 | `get_task` | read | `project_id*`、`task_id*`、`include_deleted`（預設 false；true 時可查垃圾桶任務與封存清單裡的任務並標 `deleted: true`／`archived: true`，仍排除 purged 與非成員）；`project_id` 不符就報錯；回完整紀錄（含未刪除附件 `attachments`） |
-| `create_task` | write | `project_id*`、`title*`、`content`、`priority`（none／low／medium／high）、`start`、`due`、`all_day`、`timezone`、`reminder`、`repeat`、`countdown`、`subtasks`、`tags`。有 `reminder` 卻沒有日期時拒絕；`content` 裡字面的 `\n` 轉成真換行；清單必須可寫。描述沿用 REF 的規則，拿掉 TickTick 專屬段落與重述 enum 的優先級條目；「建立前先查」改指向 `search_tasks`，只有未完成的同名任務才改用 `update_task`（它不能重新開啟已完成的任務） |
-| `update_task` | idempotent-overwrite | 同上，加 `task_id*`。`repeat:""` 清除重複；`start:""` 清除排程，同時清 reminders 與 repeat；`subtasks` 整份取代（舊項目軟刪除，以新 id 重建，與 App 相同） |
-| `complete_task` | idempotent-write | 見下 |
+| `create_task` | write | `project_id*`、`title*`、`content`、`priority`（none／low／medium／high）、`start`、`due`、`all_day`、`timezone`、`reminder`、`repeat`、`repeat_from`（`'completion'`｜null，無重複時自動清除）、`assignee_id`（須為清單未刪除成員；收件匣與個人清單僅允許 `meMemberId`，較 App 嚴格）、`countdown`、`subtasks`、`tags`。有 `reminder` 卻沒有日期時拒絕；`content` 裡字面的 `\n` 轉成真換行；清單必須可寫；多筆建立提示改用 `batch_add_tasks`。描述沿用 REF 的規則，拿掉 TickTick 專屬段落與重述 enum 的優先級條目；「建立前先查」改指向 `search_tasks`，只有未完成的同名任務才改用 `update_task`（它不能重新開啟已完成的任務） |
+| `batch_add_tasks` | write | `tasks*`（1–20 筆 `create_task` 輸入）；共用單一參數解析與驗證流程（含拒絕未知欄位），先全部驗證完再單次寫入，錯誤帶 `tasks[i].field` 索引；同清單 `sortKey` 串接遞增且不重複，新標籤跨批去重只建一次；回傳 `formatTask` 陣列 |
+| `update_task` | idempotent-overwrite | 同 `create_task`，加 `task_id*`。`repeat:""` 清除重複並清 `repeat_from`；`repeat_from` 接受 `'completion'` 或 `null`/`""`（無重複時清除）；`assignee_id` 傳 `""` 或 `null` 清除指派，否則須符合同上清單成員規則；`start:""` 清除排程，同時清 reminders、repeat 與 `repeat_from`；`subtasks` 依精確標題對齊既有未刪除項目（同名依 `sortKey` 順序一對一配對，各舊項目至多用一次）：配對者保留 `id`、`status` 與 `completedAt`，僅在順序改變時以 `after()` 重寫 `sortKey`；未配對的舊項目軟刪除，未配對的新標題建 `status=0` 新項目，空白標題略過（刻意不同於 App `LocalDayDoAPI.updateTask` 仍採全刪重建，以免 AI 改項目清單時洗掉勾選狀態；單項編修請用下方三個 checklist 工具） |
+| `complete_task` | write | 見下（重複任務每次呼叫會推進到下一次並建副本，非冪等；多筆完成提示改用 `complete_tasks`） |
+| `complete_tasks` | write | `task_ids*`（1–20 筆，依序去重）；先驗證全部任務皆存在且清單可寫，再執行寫入。已完成者原樣回傳；非重複任務單次批次寫入（含 `completedBy`）；重複任務逐一走與 `complete_task` 共用的重複完成路徑（含超過 `UNTIL` 退回直接完成原任務）；回傳 `[{task_id, result}]` |
 | `uncomplete_task` | idempotent-write | `project_id*`、`task_id*`；任務須在該清單且清單可寫；設 `status=0`、`completedAt=null`、`completedBy=null`。已是未完成時原樣回傳；已完成副本直接重新開啟（不回推原重複任務） |
 | `restore_task` | idempotent-write | `task_id*`、`project_id` 可選；還原軟刪除任務：原清單仍在且可寫則清 `deletedAt`，原清單已刪除或不存在則移至收件匣再清 `deletedAt`；未被刪除時原樣回傳（不因帶原 `project_id` 報錯）；已永久刪除報錯；仍在垃圾桶且帶 `project_id` 不符時報錯 |
 | `delete_task` | destructive | **軟刪除**（`deletedAt`），可以從 App 垃圾桶還原；回 `{deleted:true, task_id, title}`。任務不在該清單時報錯 |
-| `move_task` | idempotent-write | `task_id*`、`from_project_id*`、`to_project_id*`；兩邊都要有寫入權 |
+| `move_task` | idempotent-write | `task_id*`、`from_project_id*`、`to_project_id*`；兩邊都要有寫入權；搬移不清除 `assignee_id` |
 | `move_all` | idempotent-write | 搬移來源清單所有未完成任務 |
-| `get_completed_tasks` | read | `project_id` 可省略；依 `completedAt` 由新到舊 |
+| `add_checklist_item` | write | `project_id*`、`task_id*`、`title*`（去頭尾空白後不得為空）；任務須在該清單且清單可寫；`sortKey` 取 `after(MAX(該任務所有 checklist 列，含已刪除))`；回 `{id, title, status, sort_key, completed_at}` |
+| `update_checklist_item` | idempotent-overwrite | `project_id*`、`task_id*`、`item_id*`、`title`（選填，去頭尾空白後不得為空）、`done`（選填，boolean，對應 `status=1/0` 與 `completedAt=now/null`）；兩者皆省略時報錯；任務須在該清單、清單可寫、項目須未刪除且屬該任務；回 `{id, title, status, sort_key, completed_at}` |
+| `delete_checklist_item` | destructive | `project_id*`、`task_id*`、`item_id*`；任務須在該清單、清單可寫、項目須未刪除且屬該任務；軟刪除（`deletedAt`）；回 `{deleted:true, item_id}` |
+| `get_completed_tasks` | read | `project_id` 可省略；`from`/`to`（`YYYY-MM-DD`，含首尾，依 `timezone` 比對 `completedAt` 所在日）、`limit`（預設 50，上限 200）、`timezone`（可選 IANA，預設 `DEFAULT_TIMEZONE`）；依 `completedAt` 由新到舊 |
 | `upload_attachment` | write | `project_id*`、`task_id*`、`content_base64*`、`filename*`、`content_type`（預設 `application/octet-stream`）；解碼後上限 20 MB。任務必須在該清單且清單可寫；先寫 R2（`att/<taskId>/<attachmentId>`）再寫 `attachment` 資料列，回傳 `{id, file_name, size, mime_type, created_at}` |
 | `get_attachment` | read | `project_id*`、`task_id*`、`attachment_id*`；須能讀該清單、附件屬該任務且未刪除。文字型（`text/*`、`application/json`、`application/xml` 等，依 BOM／`charset` 或 UTF-8 `fatal` 解碼，無法解碼時改回 `content_base64`＋`encoding_note`）≤ 1 MB 回 metadata＋文字；圖片（png/jpeg/gif/webp，含通用 `application/octet-stream` 透過 R2 range 讀前 16 bytes 辨識檔頭者）≤ 3.75 MB（base64 後不超過 Claude 的 5 MB 圖片上限）回 MCP image content＋metadata；HEIC 等其他圖片格式照「其他」處理，AI 看不到圖；其他 ≤ 1 MB 回 metadata＋`content_base64`；超過上限只回 metadata 說明太大；R2 缺檔回 metadata 與 `available: false`（皆非錯誤） |
 | `list_tags` | read | 使用者自己的標籤 |
@@ -438,9 +445,9 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 不搬的工具：
 - habit 四個（`list_habits`、`create_habit`、`delete_habit`、`checkin_habit`）
 - `make_subtask`（DayDo 只有 checklist，沒有父子任務）
-- `get_user_settings`、`get_user_profile`
+- `get_user_settings`
 
-`create_task` 與 `update_task` 不宣告 `kind`：DayDo 沒有對應欄位，送了會被 `validateArgs` 以未知欄位拒絕。openapi 上的其他操作（checklist 單項、資料夾等）之後再加。
+`create_task` 與 `update_task` 不宣告 `kind`：DayDo 沒有對應欄位，送了會被 `validateArgs` 以未知欄位拒絕。openapi 上的其他操作（資料夾等）之後再加。
 
 ## 9. ICS 訂閱同步
 

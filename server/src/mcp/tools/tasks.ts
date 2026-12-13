@@ -7,11 +7,10 @@ import {
   scheduleFromAPI,
   scheduleWithDue,
   type Schedule,
-  type ScheduleContext,
 } from '../../domain/schedule';
 import { normalizeTagLabels } from '../../domain/tags';
 import { uuidv7 } from '../../domain/uuid';
-import { snapshotRole } from '../../serverops/snapshot';
+import { snapshotRole, type SnapshotRow } from '../../serverops/snapshot';
 import {
   completeOccurrence,
   completeTaskIntent,
@@ -25,16 +24,33 @@ import {
 import { isLiveRow, isNil, rowSchedule } from '../../serverops/values';
 import { formatTask, openTasksOf } from '../format';
 import {
+  defaultTimeZoneOf,
   openWriteSession,
+  parseTitle,
   requireStr,
   requireWritableList,
   ToolValidationError,
-  type ToolContext,
   type ToolDef,
+  type WriteSession,
 } from '../toolkit';
+import {
+  NEEDS_DATE,
+  nonBlank,
+  optBoolean,
+  optNullableString,
+  optString,
+  optStringList,
+  parseContent,
+  parseCreateTaskArgs,
+  parsePriority,
+  parseRepeatFrom,
+  scheduleContext,
+  TASK_FIELDS,
+  validateAssignee,
+} from './taskInput';
 import { idOf, num, PROJECT_ID, requireLiveProject, TASK_ID, taskIn } from './tasksRead';
 
-export { SEARCH_LIMIT, taskReadTools } from './tasksRead';
+export { taskReadTools } from './tasksRead';
 
 // MARK: - Write tools
 
@@ -50,93 +66,43 @@ function parseOptionalProjectId(args: Record<string, unknown>): string | undefin
   return raw;
 }
 
-const DEFAULT_TIME_ZONE = 'Asia/Taipei';
-const PRIORITY: Record<string, number> = { none: 0, low: 1, medium: 3, high: 5 };
-
-function optString(args: Record<string, unknown>, field: string): string | undefined {
-  const v = args[field];
-  if (isNil(v)) return undefined;
-  if (typeof v !== 'string') throw new ToolValidationError(field, `Argument '${field}' must be a string`);
-  return v;
+/** Recurrence and schedule of a task that completes by occurrence; null when it completes outright. */
+function repeatingOf(task: SnapshotRow) {
+  const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
+  const schedule = rowSchedule(task.row);
+  return rule !== null && schedule !== null ? { rule, schedule } : null;
 }
 
-/** The string, or undefined when absent or blank. */
-function nonBlank(v: string | undefined): string | undefined {
-  return v === undefined || v.trim() === '' ? undefined : v;
+/** Whether completing this task advances to the next occurrence (complete_task and complete_tasks agree). */
+export function isRepeatingOpen(task: SnapshotRow): boolean {
+  return repeatingOf(task) !== null;
 }
 
-function optBoolean(args: Record<string, unknown>, field: string): boolean | undefined {
-  const v = args[field];
-  if (isNil(v)) return undefined;
-  if (typeof v !== 'boolean') throw new ToolValidationError(field, `Argument '${field}' must be a boolean`);
-  return v;
-}
-
-function optStringList(args: Record<string, unknown>, field: string): string[] | undefined {
-  const v = args[field];
-  if (isNil(v)) return undefined;
-  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) {
-    throw new ToolValidationError(field, `Argument '${field}' must be an array of strings`);
+/**
+ * Completes one open task: repeating tasks go through completeOccurrence (including C1's null ->
+ * completeTaskIntent fallback past UNTIL); non-repeating tasks use completeTaskIntent directly.
+ * Shared by complete_task and complete_tasks.
+ */
+export async function completeSingleOpenTask(
+  session: WriteSession,
+  task: SnapshotRow,
+  defaultTimeZone: string,
+) {
+  const { snapshot, deps, now } = session;
+  const taskId = idOf(task);
+  const repeating = repeatingOf(task);
+  if (repeating !== null) {
+    const { rule, schedule } = repeating;
+    const completed = await completeOccurrence(deps, snapshot, task, rule, schedule, { defaultTimeZone, nowMs: now });
+    if (completed !== null) {
+      const { view, row } = session.readBack('task', completed.copyId, completed.outcomes);
+      return formatTask(view, row);
+    }
   }
-  return v as string[];
+  await session.write([completeTaskIntent(taskId, now, snapshot.meMemberId)]);
+  const { view, row } = session.readBack('task', taskId);
+  return formatTask(view, row);
 }
-
-function parseTitle(raw: string): string {
-  const title = raw.trim();
-  if (title === '') throw new ToolValidationError('title', "Argument 'title' must not be empty");
-  return title;
-}
-
-/** Some clients deliver the two characters `\n` instead of a real line break. */
-function parseContent(args: Record<string, unknown>): string | undefined {
-  return optString(args, 'content')?.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
-}
-
-function parsePriority(args: Record<string, unknown>): number | undefined {
-  const v = nonBlank(optString(args, 'priority'));
-  if (v === undefined) return undefined;
-  const n = PRIORITY[v];
-  if (n === undefined) throw new ToolValidationError('priority', "Argument 'priority' must be none, low, medium or high");
-  return n;
-}
-
-function scheduleContext(ctx: ToolContext, originalTimeZone: string | null = null): ScheduleContext {
-  return { originalTimeZone, defaultTimeZone: ctx.services?.defaultTimeZone ?? DEFAULT_TIME_ZONE };
-}
-
-const NEEDS_DATE = (field: string) =>
-  `\`${field}\` needs a date: set \`start\` or \`due\` in this same call, or omit \`${field}\`.`;
-
-const TASK_FIELDS = {
-  title: { type: 'string', description: 'Task title; surrounding whitespace is trimmed and it must not be empty.' },
-  content: {
-    type: 'string',
-    description:
-      'Notes / description. Use real newline characters for line breaks (a literal \\n is converted to one). The app shows inline links written as [label](https://...), bare URLs and phone numbers as tappable links; other Markdown is displayed as plain text.',
-  },
-  priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'Task priority. Defaults to none on create.' },
-  start: {
-    type: 'string',
-    description: 'ISO 8601 start, e.g. 2026-04-20T13:00:00+08:00 (timed) or 2026-04-20 (all-day). Without an offset or timezone the time floats with the device.',
-  },
-  due: { type: 'string', description: 'ISO 8601 end. For all-day tasks, the last day (inclusive).' },
-  all_day: { type: 'boolean', description: 'Force all-day (dates only). Defaults to all-day when start has no time.' },
-  timezone: { type: 'string', description: 'IANA zone, e.g. Asia/Taipei. Inferred from the offset when omitted.' },
-  reminder: {
-    type: 'string',
-    description: 'One or more triggers, comma-separated, e.g. TRIGGER:-P1D,TRIGGER:-PT30M. Relative to the start (00:00 of the start day for all-day tasks). Each at most a year (366 days) from the start. Needs a date.',
-  },
-  repeat: {
-    type: 'string',
-    description: 'Calendar recurrence (RRULE), e.g. RRULE:FREQ=DAILY. Supported: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL (1-999), BYDAY, BYMONTHDAY. Needs a date. For genuinely repeating commitments only: completing one occurrence does NOT cancel the later ones.',
-  },
-  countdown: {
-    type: 'boolean',
-    description: 'Show a day countdown badge on the task row (only shown when the task has a date). Defaults to false on create.',
-  },
-  subtasks: { type: 'array', items: { type: 'string' }, description: 'Checklist item titles, in order.' },
-  tags: { type: 'array', items: { type: 'string' }, description: 'Tag names; new tags are created.' },
-} as const;
 
 export function taskWriteTools(): ToolDef[] {
   return [
@@ -145,49 +111,24 @@ export function taskWriteTools(): ToolDef[] {
       description:
         'Create a task. Rules:\n' +
         '1. Before creating, look for a task with the same title or intent (search_tasks covers every list, completed tasks included). If an active one exists, change it with update_task instead. update_task cannot reopen a completed task, so a completed match means creating a new task (or asking the user).\n' +
-        '2. Timed items (meetings, classes, workouts, a to-do you want pinged at a set time): set both `start` and `due` in ISO 8601 with an offset, e.g. 2026-04-20T13:00:00+08:00; a timed task needs both.\n' +
+        '2. Timed items (meetings, classes, workouts, a to-do you want pinged at a set time): set both `start` and `due` in ISO 8601 with the appropriate offset (for example 2026-04-20T13:00:00+08:00; call get_user_profile for today and the default timezone); a timed task needs both.\n' +
         '3. All-day items: set `start` to the date (2026-04-20) and, for several days, `due` to the last day. Never combine a time with `all_day`.\n' +
         "4. One piece of work you want reminding about on several days but finish once (chasing a colleague, a follow-up before a deadline): one task with `start` on the last day and relative reminders for the earlier ones, e.g. start Thu 09:00 with reminder 'TRIGGER:-P2D,TRIGGER:-P1D,TRIGGER:PT0S'. Ticking it off then stops the rest; `repeat` or one task per day would keep firing after the work is done. Split into separate tasks only when the clock times themselves differ.\n" +
         "5. Keep times out of the title (not 'Badminton 13:00-14:00'); put them in start/due.\n" +
         '6. Match existing task formatting conventions within the same project (title style, content structure, reminder, tags).\n' +
-        '`reminder` and `repeat` need a date in the same call; the call is rejected without one. The project must be writable (can_write in list_projects).',
+        '`reminder` and `repeat` need a date in the same call; the call is rejected without one. The project must be writable (can_write in list_projects). To create multiple tasks in one call, use batch_add_tasks.',
       inputSchema: {
         type: 'object',
         required: ['project_id', 'title'],
         properties: { project_id: PROJECT_ID, ...TASK_FIELDS },
       },
       run: async (args, ctx) => {
-        const projectId = requireStr(args, 'project_id');
-        const title = parseTitle(requireStr(args, 'title'));
-        const content = parseContent(args) ?? '';
-        const priority = parsePriority(args) ?? 0;
-        const reminder = nonBlank(optString(args, 'reminder'));
-        const repeat = nonBlank(optString(args, 'repeat'));
-        const countdown = optBoolean(args, 'countdown');
-        const subtasks = optStringList(args, 'subtasks') ?? [];
-        const tags = normalizeTagLabels(optStringList(args, 'tags') ?? []);
-        const schedule = scheduleFromAPI(
-          {
-            start: nonBlank(optString(args, 'start')) ?? null,
-            due: nonBlank(optString(args, 'due')) ?? null,
-            allDay: optBoolean(args, 'all_day') ?? null,
-            timeZone: nonBlank(optString(args, 'timezone')) ?? null,
-          },
-          scheduleContext(ctx),
-        );
-        if (reminder !== undefined && schedule === null) throw new ToolValidationError('reminder', NEEDS_DATE('reminder'));
-        if (repeat !== undefined && schedule === null) throw new ToolValidationError('repeat', NEEDS_DATE('repeat'));
-        const reminders = reminder === undefined ? [] : parseReminderCsv(reminder);
-        const repeatRule = repeat === undefined ? null : validateRepeat(repeat);
-
+        const task = parseCreateTaskArgs(args, ctx);
         const session = await openWriteSession(ctx);
         const { snapshot, now } = session;
-        requireWritableList(snapshot, projectId);
+        requireWritableList(snapshot, task.projectId);
+        if (task.assigneeId) validateAssignee(snapshot, task.projectId, task.assigneeId);
         const id = uuidv7(now);
-        const task = {
-          projectId, title, content, priority, reminders, tags, subtasks, schedule, repeatRule,
-          ...(countdown !== undefined && { countdown }),
-        };
         await session.write(newTaskIntents(snapshot, ctx.userId, id, task, now));
         const { view, row } = session.readBack('task', id);
         return formatTask(view, row);
@@ -199,8 +140,9 @@ export function taskWriteTools(): ToolDef[] {
         'Update fields of an existing task. Pass only the fields you want to change; omitted fields are kept.\n' +
         '- The schedule is rebuilt only when `start` or `due` is given. `start` alone removes the end; send both to keep a duration. `due` alone keeps the current start. `timezone` alone moves the task to that zone at the same wall-clock time. `all_day` needs `start` or `due`.\n' +
         '- `start: ""` removes the date, together with its reminders and repeat. `due: ""` removes only the end.\n' +
-        '- `repeat: ""` stops repeating. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
-        '- `subtasks` replaces the WHOLE checklist with this list (omit to leave items untouched). `tags` replaces all tags.\n' +
+        '- `repeat: ""` stops repeating (and clears `repeat_from`). `repeat_from: "completion"` repeats from the completion date; `""` or `null` resets to the scheduled due date. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
+        '- `assignee_id` assigns the task to a project member (`""` or `null` clears it; on inbox or personal lists only your own member_id is allowed).\n' +
+        '- `subtasks` reconciles the checklist to this ordered title list (omit to leave items untouched): items matching an existing exact title keep their id and checked state (duplicates pair in order), unmatched old items are deleted, and unmatched new titles are added unchecked. Prefer add_checklist_item, update_checklist_item, or delete_checklist_item for single-item changes or toggling checked state. `tags` replaces all tags.\n' +
         '- `project_id` must be the task\'s current project; use move_task to move it.',
       inputSchema: {
         type: 'object',
@@ -210,7 +152,11 @@ export function taskWriteTools(): ToolDef[] {
           task_id: TASK_ID,
           ...TASK_FIELDS,
           priority: { ...TASK_FIELDS.priority, description: 'Task priority; omit to keep the current one.' },
-          subtasks: { ...TASK_FIELDS.subtasks, description: 'Replaces the whole checklist.' },
+          subtasks: {
+            ...TASK_FIELDS.subtasks,
+            description:
+              'Reconciles the checklist to this ordered list of titles: exact-title matches keep id and checked state (duplicates pair in order), unmatched old items are deleted, new titles are added unchecked. Use add_checklist_item, update_checklist_item, or delete_checklist_item for single-item edits.',
+          },
         },
       },
       run: async (args, ctx) => {
@@ -226,6 +172,8 @@ export function taskWriteTools(): ToolDef[] {
         const timezone = nonBlank(optString(args, 'timezone'));
         const reminder = optString(args, 'reminder');
         const repeat = optString(args, 'repeat');
+        const repeatFrom = parseRepeatFrom(args);
+        const assigneeId = optNullableString(args, 'assignee_id');
         const countdown = optBoolean(args, 'countdown');
         const subtasks = optStringList(args, 'subtasks');
         const rawTags = optStringList(args, 'tags');
@@ -239,6 +187,7 @@ export function taskWriteTools(): ToolDef[] {
         const { snapshot, now } = session;
         const task = taskIn(snapshot, taskId, projectId);
         requireWritableList(snapshot, projectId);
+        if (assigneeId) validateAssignee(snapshot, projectId, assigneeId);
         const cur = rowSchedule(task.row);
         const sctx = scheduleContext(ctx, cur?.timeZone ?? null);
 
@@ -267,10 +216,12 @@ export function taskWriteTools(): ToolDef[] {
         }
 
         const tags = rawTags === undefined ? undefined : normalizeTagLabels(rawTags);
-        const patch = { title, content, priority, schedule: next, reminders, repeatRule, countdown, tags, subtasks };
+        const patch = {
+          title, content, priority, schedule: next, reminders, repeatRule, repeatFrom, assigneeId, countdown, tags, subtasks,
+        };
         const intents = patchTaskIntents(snapshot, ctx.userId, task, patch, now);
         if (intents === null) throw new Error('Nothing to update: give at least one field to change');
-        await session.write(intents);
+        if (intents.length > 0) await session.write(intents);
         const { view, row } = session.readBack('task', taskId);
         return formatTask(view, row);
       },
@@ -278,7 +229,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'complete_task',
       description:
-        'Mark a task completed. For a repeating task, the current occurrence is recorded as a separate completed task (returned, with a copy of the checklist) and the task itself moves to its next occurrence on or after today, with its checklist reopened; later occurrences are not cancelled. Completing an already completed task returns it unchanged. Errors when the task is not in that project; the project must be writable.',
+        'Mark a task completed. For a repeating task, the current occurrence is recorded as a separate completed task (returned, with a copy of the checklist) and the task itself moves to its next occurrence on or after today, with its checklist reopened; later occurrences are not cancelled. Completing an already completed task returns it unchanged. Errors when the task is not in that project; the project must be writable. To complete multiple tasks in one call, use complete_tasks.',
       inputSchema: {
         type: 'object',
         required: ['project_id', 'task_id'],
@@ -288,23 +239,11 @@ export function taskWriteTools(): ToolDef[] {
         const projectId = requireStr(args, 'project_id');
         const taskId = requireStr(args, 'task_id');
         const session = await openWriteSession(ctx);
-        const { snapshot, deps, now } = session;
+        const { snapshot } = session;
         const task = taskIn(snapshot, taskId, projectId);
         requireWritableList(snapshot, projectId);
         if (num(task, 'status') === 2) return formatTask(snapshot, task);
-        const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
-        const schedule = rowSchedule(task.row);
-        if (rule !== null && schedule !== null) {
-          const options = { defaultTimeZone: scheduleContext(ctx).defaultTimeZone, nowMs: now };
-          const completed = await completeOccurrence(deps, snapshot, task, rule, schedule, options);
-          if (completed !== null) {
-            const { view, row } = session.readBack('task', completed.copyId, completed.outcomes);
-            return formatTask(view, row);
-          }
-        }
-        await session.write([completeTaskIntent(taskId, now, snapshot.meMemberId)]);
-        const { view, row } = session.readBack('task', taskId);
-        return formatTask(view, row);
+        return completeSingleOpenTask(session, task, defaultTimeZoneOf(ctx));
       },
     },
     {

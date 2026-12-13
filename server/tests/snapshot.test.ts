@@ -158,6 +158,56 @@ describe('M9a loadSnapshot', () => {
     expect(a.canWrite('p-shared')).toBe(true);
   });
 
+  it('keeps distinct projectMember rows keyed by projectId:memberId and ingests co-members from pull', async () => {
+    const h = createHarness();
+    await h.db.insert(schema.user).values([
+      { id: 'u-a', name: 'Alice', initial: 'A', color: '#007AFF', avatarUrl: null, meMemberId: 'm-a', createdAt: 1_700_000_000_000 },
+      { id: 'u-b', name: 'Bob', initial: 'B', color: '#34C759', avatarUrl: null, meMemberId: 'm-b', createdAt: 1_700_000_000_000 },
+    ]);
+    await h.push('u-a', [
+      {
+        opId: `op-me-a-${h.hlc()}`, hlc: h.hlc(), entity: 'member', entityId: 'm-a', op: 'upsert',
+        fields: ['id', 'name', 'initial', 'color', 'createdAt', 'updatedAt'],
+        row: { id: 'm-a', name: 'Alice Local', initial: 'A', color: '#007AFF', createdAt: 1000, updatedAt: 1000 },
+      },
+      projectOp(h, 'p-shared'),
+    ]);
+    await h.push('u-b', [
+      {
+        opId: `op-me-b-${h.hlc()}`, hlc: h.hlc(), entity: 'member', entityId: 'm-b', op: 'upsert',
+        fields: ['id', 'name', 'initial', 'color', 'createdAt', 'updatedAt'],
+        row: { id: 'm-b', name: 'Bob Local', initial: 'B', color: '#34C759', createdAt: 1000, updatedAt: 1000 },
+      },
+    ]);
+    const invite = await createInvite(h.db, {
+      userId: 'u-a', projectId: 'p-shared', role: 'editor', nowMs: 1_700_000_100_000,
+    });
+    await acceptInvite(h.db, {
+      code: invite.code, userId: 'u-b', getScopeStub: h.getScopeStub, nowMs: 1_700_000_100_001,
+    });
+
+    const snapA = await loadSnapshot(h.db, 'u-a', h.getScopeStub);
+    const pmsA = snapA.rows('projectMember').filter((r) => r.row.projectId === 'p-shared');
+    expect(pmsA.map((r) => [r.row.memberId, r.row.role]).sort()).toEqual([
+      ['m-a', 'owner'],
+      ['m-b', 'editor'],
+    ]);
+    expect(snapA.findRow('projectMember', 'p-shared:m-a')?.row.role).toBe('owner');
+    expect(snapA.findRow('projectMember', 'p-shared:m-b')?.row.role).toBe('editor');
+    expect(snapA.findRow('member', 'm-a')?.row.name).toBe('Alice Local');
+    // Co-member's profile arrives via executeSyncPull's `members` directory (D1 user table synced on member push).
+    expect(snapA.findRow('member', 'm-b')?.row.name).toBe('Bob Local');
+
+    const snapB = await loadSnapshot(h.db, 'u-b', h.getScopeStub);
+    const pmsB = snapB.rows('projectMember').filter((r) => r.row.projectId === 'p-shared');
+    expect(pmsB.map((r) => [r.row.memberId, r.row.role]).sort()).toEqual([
+      ['m-a', 'owner'],
+      ['m-b', 'editor'],
+    ]);
+    expect(snapB.findRow('member', 'm-a')?.row.name).toBe('Alice Local');
+    expect(snapB.findRow('member', 'm-b')?.row.name).toBe('Bob Local');
+  });
+
   it('pages past the page limit within one scope and returns every row', async () => {
     const h = createHarness();
     await seedUsers(h, ['u-a']);

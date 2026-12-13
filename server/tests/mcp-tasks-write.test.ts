@@ -73,6 +73,16 @@ describe('M11b registry', () => {
       expect(Object.keys(def!.inputSchema.properties)).not.toContain('kind');
     }
     expect(TOOL_DEFS.find((t) => t.name === 'delete_task')!.description).toMatch(/trash/i);
+    const updateDef = TOOL_DEFS.find((t) => t.name === 'update_task')!;
+    expect(updateDef.description).toContain('add_checklist_item');
+    expect(updateDef.description).toContain('update_checklist_item');
+    expect(updateDef.description).toContain('delete_checklist_item');
+    expect(updateDef.inputSchema.properties.subtasks!.description).toContain('update_checklist_item');
+    const createDef = TOOL_DEFS.find((t) => t.name === 'create_task')!;
+    expect(createDef.inputSchema.properties.subtasks!.description).toContain('add_checklist_item');
+    expect(createDef.description).toContain('batch_add_tasks');
+    const completeDef = TOOL_DEFS.find((t) => t.name === 'complete_task')!;
+    expect(completeDef.description).toContain('complete_tasks');
   });
 
   it('rejects kind as an unknown argument without pushing', async () => {
@@ -344,18 +354,47 @@ describe('M11b update_task', () => {
     expect(h.calls).toEqual([]);
   });
 
-  it('replaces the whole checklist: old items are soft-deleted, new ones get new ids', async () => {
+  it('reconciles the checklist by exact title: matched items keep id, status and completed_at, unmatched old items are soft-deleted', async () => {
     const h = createHarness();
     await seedBasic(h);
+    const doneAt = NOW_ISH - 5_000;
     await h.devicePush('u-a', [
-      deviceOp(h, 'checklistItem', { id: 'c-old', taskId: 't1', title: 'old', status: 1, sortKey: 'i', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+      deviceOp(h, 'checklistItem', { id: 'c-done', taskId: 't1', title: 'keep', status: 1, completedAt: doneAt, sortKey: 'i', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
+      deviceOp(h, 'checklistItem', { id: 'c-old', taskId: 't1', title: 'drop', status: 0, sortKey: 'r', createdAt: NOW_ISH, updatedAt: NOW_ISH }),
     ]);
-    const r = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['new one', 'new two'] });
+    h.calls.length = 0;
+
+    // Keep 'keep' in place, drop 'drop', add 'added': c-done is untouched, c-old is soft-deleted, added is created.
+    const r = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['keep', 'added'] });
     expect(r.isError, r.text).toBe(false);
-    expect(r.json.items.map((i: any) => i.title)).toEqual(['new one', 'new two']);
-    expect(r.json.items.map((i: any) => i.id)).not.toContain('c-old');
+    expect(r.json.items.map((i: any) => [i.id, i.title, i.status, i.completed_at])).toEqual([
+      ['c-done', 'keep', 1, doneAt],
+      [expect.any(String), 'added', 0, null],
+    ]);
+    expect(r.json.items[0].sort_key).toBe('i');
+    expect(r.json.items[0].sort_key < r.json.items[1].sort_key).toBe(true);
+    // c-done was not rewritten because its order did not change.
+    expect(mcpOps(h).some((o) => o.entityId === 'c-done')).toBe(false);
+
     const res = await h.pull('u-a');
     expect(pulled(res, 'checklistItem', 'c-old')?.deletedAt).toBeTypeOf('number');
+    expect(pulled(res, 'checklistItem', 'c-done')).toMatchObject({ status: 1, completedAt: doneAt, sortKey: 'i' });
+
+    // Reorder: 'added' before 'keep' preserves c-done's id, status and completed_at while rewriting its sort_key.
+    const addedId = r.json.items[1].id;
+    const reordered = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['added', 'keep'] });
+    expect(reordered.isError, reordered.text).toBe(false);
+    expect(reordered.json.items.map((i: any) => [i.id, i.title, i.status, i.completed_at])).toEqual([
+      [addedId, 'added', 0, null],
+      ['c-done', 'keep', 1, doneAt],
+    ]);
+    expect(reordered.json.items[0].sort_key < reordered.json.items[1].sort_key).toBe(true);
+
+    // Resending the same list (a client retry) is a successful no-op, not "Nothing to update".
+    const again = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: ['added', 'keep'] });
+    expect(again.isError, again.text).toBe(false);
+    expect(again.json.items.map((i: any) => i.id)).toEqual([addedId, 'c-done']);
+
     const cleared = await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', subtasks: [] });
     expect(cleared.json.items).toEqual([]);
   });
@@ -732,5 +771,179 @@ describe('M11b countdown', () => {
     const ops = mcpOps(h);
     expect(ops).toHaveLength(1);
     expect(ops[0]!.fields).toEqual(['countdown', 'updatedAt']);
+  });
+});
+
+describe('S3 assignee_id and repeat_from on create_task / update_task / move_task', () => {
+  // Strict clients validate arguments against the published tools/list schema before calling.
+  it('publishes a schema that accepts the clear values ("" and null) update_task documents', () => {
+    const jsonType = (v: unknown) => (v === null ? 'null' : typeof v);
+    const conforms = (p: { type?: string | readonly string[]; enum?: readonly unknown[] }, v: unknown) =>
+      (p.type === undefined || [p.type].flat().includes(jsonType(v))) && (p.enum === undefined || p.enum.includes(v));
+    const props = TOOL_DEFS.find((t) => t.name === 'update_task')!.inputSchema.properties;
+    for (const field of ['repeat_from', 'assignee_id']) {
+      for (const clear of ['', null]) expect(conforms(props[field]!, clear), `${field}=${JSON.stringify(clear)}`).toBe(true);
+    }
+    expect(conforms(props.repeat_from!, 'completion')).toBe(true);
+    expect(conforms(props.repeat_from!, 'due')).toBe(false);
+  });
+
+  it('assigns valid members on shared lists, enforces me-only on inbox/personal lists, clears with empty or null, and keeps assignee on move_task', async () => {
+    const h = createHarness();
+    await seedShared(h, 'editor');
+    await h.devicePush('u-a', [deviceOp(h, 'project', projectRow('p-personal'))]);
+
+    // Shared list: owner creates assigned to editor; editor updates to owner; clearing with '' and null both work.
+    const created = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'Shared task',
+      assignee_id: 'm-b',
+    });
+    expect(created.isError, created.text).toBe(false);
+    expect(created.json).toMatchObject({ assignee_id: 'm-b', owner_id: 'm-b' });
+
+    const reassigned = await call(h, 'u-b', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: 'm-a',
+    });
+    expect(reassigned.isError, reassigned.text).toBe(false);
+    expect(reassigned.json).toMatchObject({ assignee_id: 'm-a', owner_id: 'm-a' });
+
+    const clearedEmpty = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: '',
+    });
+    expect(clearedEmpty.isError, clearedEmpty.text).toBe(false);
+    expect(clearedEmpty.json).toMatchObject({ assignee_id: null, owner_id: 'm-a' });
+
+    const reAssignedB = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      assignee_id: 'm-b',
+    });
+    expect(reAssignedB.json.assignee_id).toBe('m-b');
+
+    // move_task does NOT clear assignee_id.
+    const moved = await call(h, 'u-a', 'move_task', {
+      task_id: created.json.id,
+      from_project_id: 'p1',
+      to_project_id: 'p-personal',
+    });
+    expect(moved.isError, moved.text).toBe(false);
+    expect(moved.json).toMatchObject({ project_id: 'p-personal', assignee_id: 'm-b', owner_id: 'm-b' });
+
+    // Clear with explicit null.
+    const clearedNull = await call(h, 'u-a', 'update_task', {
+      project_id: 'p-personal',
+      task_id: created.json.id,
+      assignee_id: null,
+    });
+    expect(clearedNull.isError, clearedNull.text).toBe(false);
+    expect(clearedNull.json).toMatchObject({ assignee_id: null, owner_id: 'm-a' });
+
+    // Inbox and personal lists allow meMemberId only.
+    const inboxSelf = await call(h, 'u-a', 'create_task', {
+      project_id: 'inbox-u-a',
+      title: 'Inbox self',
+      assignee_id: 'm-a',
+    });
+    expect(inboxSelf.isError, inboxSelf.text).toBe(false);
+    expect(inboxSelf.json.assignee_id).toBe('m-a');
+
+    const personalSelf = await call(h, 'u-a', 'create_task', {
+      project_id: 'p-personal',
+      title: 'Personal self',
+      assignee_id: 'm-a',
+    });
+    expect(personalSelf.isError, personalSelf.text).toBe(false);
+    expect(personalSelf.json.assignee_id).toBe('m-a');
+
+    h.calls.length = 0;
+    for (const bad of [
+      ['create_task', { project_id: 'inbox-u-a', title: 'bad', assignee_id: 'm-b' }],
+      ['create_task', { project_id: 'p-personal', title: 'bad', assignee_id: 'm-b' }],
+      ['create_task', { project_id: 'p1', title: 'bad', assignee_id: 'm-stranger' }],
+      ['update_task', { project_id: 'p1', task_id: 't1', assignee_id: 'm-stranger' }],
+      ['update_task', { project_id: 'p-personal', task_id: personalSelf.json.id, assignee_id: 'm-b' }],
+    ] as const) {
+      const r = await call(h, 'u-a', bad[0], bad[1]);
+      expect(r.isError, JSON.stringify(bad)).toBe(true);
+      expect(r.text, JSON.stringify(bad)).toContain('assignee_id');
+    }
+    expect(h.calls).toEqual([]);
+  });
+
+  it('accepts repeat_from on create_task and update_task, rejects bad values, and clears when repeat or schedule is cleared', async () => {
+    const h = createHarness();
+    await seedBasic(h);
+
+    const created = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'Water plants',
+      start: '2026-12-01',
+      repeat: 'FREQ=DAILY;INTERVAL=3',
+      repeat_from: 'completion',
+    });
+    expect(created.isError, created.text).toBe(false);
+    expect(created.json).toMatchObject({ repeat: 'RRULE:FREQ=DAILY;INTERVAL=3', repeat_from: 'completion' });
+
+    // Without repeat, repeat_from is cleared to null on create.
+    const noRepeat = await call(h, 'u-a', 'create_task', {
+      project_id: 'p1',
+      title: 'One-off',
+      start: '2026-12-01',
+      repeat_from: 'completion',
+    });
+    expect(noRepeat.isError, noRepeat.text).toBe(false);
+    expect(noRepeat.json).toMatchObject({ repeat: null, repeat_from: null });
+
+    // Clearing repeat_from explicitly with null resets to null while keeping repeat.
+    const resetNull = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat_from: null,
+    });
+    expect(resetNull.isError, resetNull.text).toBe(false);
+    expect(resetNull.json).toMatchObject({ repeat: 'RRULE:FREQ=DAILY;INTERVAL=3', repeat_from: null });
+
+    // Re-enable repeat_from, then clear repeat -> repeat_from is cleared automatically.
+    const reEnabled = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat_from: 'completion',
+    });
+    expect(reEnabled.json.repeat_from).toBe('completion');
+
+    const clearedRepeat = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat: '',
+    });
+    expect(clearedRepeat.isError, clearedRepeat.text).toBe(false);
+    expect(clearedRepeat.json).toMatchObject({ repeat: null, repeat_from: null });
+
+    // Clearing schedule also clears repeat and repeat_from.
+    const restoredRepeat = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      repeat: 'FREQ=WEEKLY',
+      repeat_from: 'completion',
+    });
+    expect(restoredRepeat.json.repeat_from).toBe('completion');
+    const clearedDate = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: created.json.id,
+      start: '',
+    });
+    expect(clearedDate.isError, clearedDate.text).toBe(false);
+    expect(clearedDate.json).toMatchObject({ start: null, repeat: null, repeat_from: null });
+
+    // Rejects invalid repeat_from values without pushing.
+    h.calls.length = 0;
+    expect((await call(h, 'u-a', 'create_task', { project_id: 'p1', title: 'bad', start: '2026-12-01', repeat: 'FREQ=DAILY', repeat_from: 'due' })).isError).toBe(true);
+    expect((await call(h, 'u-a', 'update_task', { project_id: 'p1', task_id: 't1', repeat_from: 'due' })).isError).toBe(true);
+    expect(h.calls).toEqual([]);
   });
 });

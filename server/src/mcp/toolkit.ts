@@ -2,6 +2,7 @@
 // invalid-params error. Tools import this, not the registry, so the registry can import tools.
 
 import { systemNow, type GetNow } from '../clock';
+import { isValidTimeZone } from '../domain/schedule';
 import type { FetchIcsOptions } from '../ics/fetch';
 import type { IcsStore } from '../ics/store';
 import { loadSnapshot, snapshotRole, withCreated, type Snapshot, type SnapshotRow } from '../serverops/snapshot';
@@ -22,7 +23,12 @@ export interface ToolSchema {
   type: 'object';
   properties: Record<
     string,
-    { type?: string; description?: string; enum?: readonly string[]; items?: { type: string } }
+    {
+      type?: string | readonly string[];
+      description?: string;
+      enum?: readonly (string | null)[];
+      items?: { type: string };
+    }
   >;
   required?: readonly string[];
 }
@@ -40,9 +46,31 @@ export interface ToolServices {
   getNow?: GetNow;
 }
 
+export const DEFAULT_TIME_ZONE = 'Asia/Taipei';
+
 /** Business "now" for a tool call: one clock read per call. */
 export function nowOf(ctx: ToolContext): number {
   return (ctx.services?.getNow ?? systemNow)();
+}
+
+/** Server default IANA time zone for a tool call (`DEFAULT_TIMEZONE`, fallback `Asia/Taipei`). */
+export function defaultTimeZoneOf(ctx: ToolContext): string {
+  return ctx.services?.defaultTimeZone ?? DEFAULT_TIME_ZONE;
+}
+
+/** Optional IANA `timezone` argument, falling back to `defaultTimeZoneOf(ctx)`. */
+export function resolveTimeZone(args: Record<string, unknown>, ctx: ToolContext): string {
+  const raw = args.timezone;
+  if (raw === undefined || raw === null) return defaultTimeZoneOf(ctx);
+  if (typeof raw !== 'string') {
+    throw new ToolValidationError('timezone', "Argument 'timezone' must be a string");
+  }
+  const tz = raw.trim();
+  if (tz === '') return defaultTimeZoneOf(ctx);
+  if (!isValidTimeZone(tz)) {
+    throw new ToolValidationError('timezone', `Unknown IANA time zone: ${tz}`);
+  }
+  return tz;
 }
 
 export interface ToolContext {
@@ -101,6 +129,13 @@ export function requireStr(args: Record<string, unknown>, field: string): string
   const v = args[field];
   if (isEmpty(v)) throw new ToolValidationError(field, `Missing required argument '${field}'`);
   return String(v);
+}
+
+/** Trims a title and rejects a blank one. */
+export function parseTitle(raw: string): string {
+  const title = raw.trim();
+  if (title === '') throw new ToolValidationError('title', "Argument 'title' must not be empty");
+  return title;
 }
 
 /** Reads a required integer argument (number or digit string). */

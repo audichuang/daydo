@@ -100,6 +100,14 @@ const ALL = ['src', 'routes', 'crons', 'durable-objects'];
 
 const GUARDS: Guard[] = [
   {
+    // complete_task and complete_tasks must agree on which tasks advance to the next occurrence.
+    name: 'MCP tools decide "repeating" only via isRepeatingOpen in src/mcp/tools/tasks.ts',
+    dirs: ['src/mcp'],
+    pattern: /\bparseRecurrence\(/,
+    allow: ['src/mcp/tools/tasks.ts'],
+    bad: ["const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;"],
+  },
+  {
     name: 'updatedAt bump stays in serverops/writer.ts',
     dirs: ['src'],
     pattern: /Math\.max\((now|nowMs|Date\.now\(\)|systemNow\(\)|nowOf\(ctx\)), *Number\(/,
@@ -580,5 +588,11 @@ describe('architecture guards', () => {
       );
       expect(src, `${rel} must call newRowPreconditionDenial`).toMatch(/\bnewRowPreconditionDenial\(/);
     }
+  });
+});
+
+describe('MCP result cap', () => {
+  it('has a single cap constant (MAX_LIMIT), no second copy of the 200 rule', () => {
+    expect(matchingFiles(['src/mcp'], /\bSEARCH_LIMIT\b/)).toEqual([]);
   });
 });

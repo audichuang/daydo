@@ -13,6 +13,9 @@ import {
   type Schedule,
   ScheduleError,
   scheduleFromAPI,
+  scheduleLastDay,
+  scheduleOccursOn,
+  scheduleOverlaps,
   scheduleToAPI,
   scheduleWithDue,
   wallClockAt,
@@ -358,6 +361,59 @@ describe('movedSchedule', () => {
       sched('2026-12-01', null, '2026-12-04'),
     );
     expect(movedSchedule(sched('2026-11-15', 600), '2026-11-14')).toEqual(sched('2026-11-14', 600));
+  });
+});
+
+describe('scheduleLastDay / scheduleOccursOn / scheduleOverlaps (Swift Schedule vectors)', () => {
+  it('computes lastDay across all-day, timed, cross-midnight and exact-midnight ends', () => {
+    // Single-day all-day and timed point.
+    expect(scheduleLastDay(sched('2026-11-15', null))).toBe('2026-11-15');
+    expect(scheduleLastDay(sched('2026-11-15', 600))).toBe('2026-11-15');
+    // Multi-day all-day (inclusive endDay).
+    expect(scheduleLastDay(sched('2026-11-13', null, '2026-11-16'))).toBe('2026-11-16');
+    // Timed block within one day.
+    expect(scheduleLastDay(sched('2026-11-15', 600, '2026-11-15', 660, 'Asia/Taipei'))).toBe('2026-11-15');
+    // Timed block crossing midnight past 00:00 spills into the next day.
+    expect(scheduleLastDay(sched('2026-11-15', 1410, '2026-11-16', 30, 'Asia/Taipei'))).toBe('2026-11-16');
+    // Timed block ending at exactly 00:00 does NOT spill into endDay (Swift rule).
+    expect(scheduleLastDay(sched('2026-11-15', 1380, '2026-11-16', 0, 'Asia/Taipei'))).toBe('2026-11-15');
+    // Multi-day timed block ending at 00:00 stops on the day before endDay.
+    expect(scheduleLastDay(sched('2026-11-15', 600, '2026-11-17', 0, 'Asia/Taipei'))).toBe('2026-11-16');
+    // Defensive: endDay before startDay clamps to startDay.
+    expect(scheduleLastDay(sched('2026-11-15', null, '2026-11-10'))).toBe('2026-11-15');
+    expect(scheduleLastDay(sched('2026-11-15', 600, '2026-11-10', 0))).toBe('2026-11-15');
+  });
+
+  it('checks occursOn inclusively against [startDay, lastDay]', () => {
+    const multi = sched('2026-11-13', null, '2026-11-15');
+    expect(scheduleOccursOn(multi, '2026-11-12')).toBe(false);
+    expect(scheduleOccursOn(multi, '2026-11-13')).toBe(true);
+    expect(scheduleOccursOn(multi, '2026-11-14')).toBe(true);
+    expect(scheduleOccursOn(multi, '2026-11-15')).toBe(true);
+    expect(scheduleOccursOn(multi, '2026-11-16')).toBe(false);
+
+    const endsAtMidnight = sched('2026-11-15', 1380, '2026-11-16', 0);
+    expect(scheduleOccursOn(endsAtMidnight, '2026-11-15')).toBe(true);
+    expect(scheduleOccursOn(endsAtMidnight, '2026-11-16')).toBe(false);
+
+    const crossesMidnight = sched('2026-11-15', 1410, '2026-11-16', 30);
+    expect(scheduleOccursOn(crossesMidnight, '2026-11-15')).toBe(true);
+    expect(scheduleOccursOn(crossesMidnight, '2026-11-16')).toBe(true);
+    expect(scheduleOccursOn(crossesMidnight, '2026-11-17')).toBe(false);
+  });
+
+  it('checks overlaps inclusively on both range boundaries', () => {
+    const multi = sched('2026-11-13', null, '2026-11-16');
+    expect(scheduleOverlaps(multi, '2026-11-10', '2026-11-12')).toBe(false);
+    expect(scheduleOverlaps(multi, '2026-11-10', '2026-11-13')).toBe(true);
+    expect(scheduleOverlaps(multi, '2026-11-14', '2026-11-15')).toBe(true);
+    expect(scheduleOverlaps(multi, '2026-11-16', '2026-11-20')).toBe(true);
+    expect(scheduleOverlaps(multi, '2026-11-17', '2026-11-20')).toBe(false);
+
+    // Exact midnight end does not overlap the next day.
+    const endsAtMidnight = sched('2026-11-15', 1380, '2026-11-16', 0);
+    expect(scheduleOverlaps(endsAtMidnight, '2026-11-16', '2026-11-20')).toBe(false);
+    expect(scheduleOverlaps(endsAtMidnight, '2026-11-15', '2026-11-15')).toBe(true);
   });
 });
 

@@ -1,9 +1,11 @@
+import { eq } from 'drizzle-orm';
 import {
   describe,
   expect,
   it,
 } from 'vitest';
-import { acceptInvite, createInvite } from '../src/sharing';
+import * as schema from '../db/schema';
+import { acceptInvite, createInvite, removeProjectMember } from '../src/sharing';
 import { executeSyncPush } from '../src/sync/push';
 import {
   HINTS,
@@ -58,11 +60,13 @@ async function seedShared(h: Harness, role: 'viewer' | 'editor') {
 describe('M10 registry', () => {
   it('registers the project and tag tools with hints', () => {
     const names = TOOL_DEFS.map((t) => t.name);
-    for (const n of ['create_project', 'create_tag', 'delete_project', 'get_project', 'get_project_data', 'list_projects', 'list_tags', 'update_project']) {
+    for (const n of ['create_project', 'create_tag', 'delete_project', 'get_project', 'get_project_data', 'list_project_members', 'list_projects', 'list_tags', 'update_project']) {
       expect(names).toContain(n);
     }
     for (const n of names) expect(HINTS[n]).toBeDefined();
+    expect(HINTS.list_project_members).toBe('read');
     expect(HINTS.delete_project).toBe('destructive');
+    expect(TOOL_DEFS.find((t) => t.name === 'get_project_data')!.description).toContain('get_completed_tasks');
   });
 });
 
@@ -112,12 +116,38 @@ describe('M10 list_projects / get_project / get_project_data', () => {
     ]);
     const r = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
     expect(r.json.project.id).toBe('p1');
+    expect(r.json.has_more).toBe(false);
     expect(r.json.tasks.map((t: any) => t.id)).toEqual(['t1', 't3']);
     const t1 = r.json.tasks[0];
     expect(t1).toMatchObject({ start: '2026-11-20T09:00:00+08:00', due: '2026-11-20T10:00:00+08:00', all_day: false, timezone: 'Asia/Taipei' });
     const t3 = r.json.tasks[1];
     expect(t3.content).toBe(`${'x'.repeat(100)}...`);
     expect(t3.items).toBe(1);
+  });
+
+  it('get_project_data truncates open tasks to 200 and reports has_more', async () => {
+    const h = createHarness();
+    await seedBasic(h);
+    // seedBasic already put t1 in p1; add 199 more -> exactly 200 (has_more: false).
+    const batch1 = Array.from({ length: 199 }, (_, i) =>
+      deviceOp(h, 'task', taskRow(`k${String(i).padStart(3, '0')}`, 'p1', { sortKey: `b${String(i).padStart(3, '0')}` })),
+    );
+    for (let i = 0; i < batch1.length; i += 100) await h.devicePush('u-a', batch1.slice(i, i + 100));
+    const exact = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
+    expect(exact.isError, exact.text).toBe(false);
+    expect(exact.json.tasks).toHaveLength(200);
+    expect(exact.json.has_more).toBe(false);
+
+    // Add 5 more open tasks -> 205 total, truncated to 200 with has_more: true.
+    const extra = Array.from({ length: 5 }, (_, i) =>
+      deviceOp(h, 'task', taskRow(`z${i}`, 'p1', { sortKey: `z${i}` })),
+    );
+    await h.devicePush('u-a', extra);
+    const over = await call(h, 'u-a', 'get_project_data', { project_id: 'p1' });
+    expect(over.isError, over.text).toBe(false);
+    expect(over.json.tasks).toHaveLength(200);
+    expect(over.json.has_more).toBe(true);
+    expect(over.json.tasks[0].id).toBe('t1');
   });
 });
 
@@ -315,5 +345,74 @@ describe('M10 tags', () => {
     expect((await call(h, 'u-a', 'create_tag', { name: '###' })).isError).toBe(true);
     expect((await call(h, 'u-a', 'create_tag', { name: 'x', color: 'blue' })).isError).toBe(true);
     expect((await call(h, 'u-a', 'create_tag', { name: 'x', parent: 'y' })).isError).toBe(true);
+  });
+});
+
+describe('S3 list_project_members', () => {
+  it('returns members sorted by createdAt for both owner and editor, hides removed members, and rejects unknown lists', async () => {
+    const h = createHarness();
+    await seedBasic(h);
+    await seedUser(h, 'u-b', 'm-b');
+    await h.db.update(schema.user).set({ name: 'Alice' }).where(eq(schema.user.id, 'u-a'));
+    await h.db.update(schema.user).set({ name: 'Bob' }).where(eq(schema.user.id, 'u-b'));
+    await h.devicePush('u-a', [
+      deviceOp(h, 'member', {
+        id: 'm-a', name: 'Alice', initial: 'A', color: '#007AFF', createdAt: NOW_ISH, updatedAt: NOW_ISH,
+      }),
+    ]);
+    await h.devicePush('u-b', [
+      deviceOp(h, 'member', {
+        id: 'm-b', name: 'Bob', initial: 'B', color: '#34C759', createdAt: NOW_ISH, updatedAt: NOW_ISH,
+      }),
+    ]);
+
+    // Trigger initial pull for u-a so owner's projectMember row is created at wall clock before u-b joins.
+    await h.pull('u-a');
+    const joinNow = Date.now() + 10_000;
+    const invite = await createInvite(h.db, { userId: 'u-a', projectId: 'p1', role: 'editor', nowMs: joinNow });
+    await acceptInvite(h.db, {
+      code: invite.code,
+      userId: 'u-b',
+      getScopeStub: (s) => h.deps('u-b').getScopeStub(s),
+      nowMs: joinNow + 1000,
+    });
+
+    const asOwner = await call(h, 'u-a', 'list_project_members', { project_id: 'p1' });
+    expect(asOwner.isError, asOwner.text).toBe(false);
+    expect(asOwner.json).toEqual([
+      { member_id: 'm-a', name: 'Alice', role: 'owner', is_me: true },
+      { member_id: 'm-b', name: 'Bob', role: 'editor', is_me: false },
+    ]);
+
+    const asEditor = await call(h, 'u-b', 'list_project_members', { project_id: 'p1' });
+    expect(asEditor.isError, asEditor.text).toBe(false);
+    expect(asEditor.json).toEqual([
+      { member_id: 'm-a', name: 'Alice', role: 'owner', is_me: false },
+      { member_id: 'm-b', name: 'Bob', role: 'editor', is_me: true },
+    ]);
+
+    // Personal inbox has only the owner.
+    const inboxMembers = await call(h, 'u-a', 'list_project_members', { project_id: 'inbox-u-a' });
+    expect(inboxMembers.isError, inboxMembers.text).toBe(false);
+    expect(inboxMembers.json).toEqual([
+      { member_id: 'm-a', name: 'Alice', role: 'owner', is_me: true },
+    ]);
+
+    // After removing u-b, m-b is no longer listed as a live member.
+    await removeProjectMember(h.db, {
+      requesterUserId: 'u-a',
+      projectId: 'p1',
+      targetUserId: 'u-b',
+      getScopeStub: h.getScopeStub,
+      nowMs: joinNow + 2000,
+    });
+    const afterRemove = await call(h, 'u-a', 'list_project_members', { project_id: 'p1' });
+    expect(afterRemove.json).toEqual([
+      { member_id: 'm-a', name: 'Alice', role: 'owner', is_me: true },
+    ]);
+
+    // Removed member and unknown project are rejected.
+    expect((await call(h, 'u-b', 'list_project_members', { project_id: 'p1' })).isError).toBe(true);
+    expect((await call(h, 'u-a', 'list_project_members', { project_id: 'nope' })).isError).toBe(true);
   });
 });

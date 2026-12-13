@@ -1,4 +1,4 @@
-// Port of DayDoCore Schedule.swift (fromAPI, API rendering, moved) and the
+// Port of DayDoCore Schedule.swift (fromAPI, API rendering, moved, lastDay/occurs/overlaps) and the
 // LocalDay arithmetic it needs. Days are `YYYY-MM-DD` strings; minutes are
 // minutes from 00:00 of the day. Wall clock is always derived from the zone's
 // Intl date components, never from "midnight plus minutes" (DST days).
@@ -386,4 +386,25 @@ export function scheduleToAPI(s: Schedule): ScheduleAPI {
 export function movedSchedule(s: Schedule, day: string): Schedule {
   const delta = daysBetween(s.startDay, day);
   return { ...s, startDay: day, endDay: s.endDay === null ? null : addDays(s.endDay, delta) };
+}
+
+/**
+ * `Schedule.lastDay`: last day the task occupies. A timed block ending
+ * exactly at 00:00 on a later day does not spill into that day.
+ */
+export function scheduleLastDay(s: Schedule): string {
+  if (s.endDay === null) return s.startDay;
+  if (s.startMinute === null) return s.endDay > s.startDay ? s.endDay : s.startDay;
+  if (s.endMinute === 0 && s.endDay > s.startDay) return addDays(s.endDay, -1);
+  return s.endDay > s.startDay ? s.endDay : s.startDay;
+}
+
+/** `Schedule.occurs(on:)`: true when `day` falls within `[startDay, lastDay]`. */
+export function scheduleOccursOn(s: Schedule, day: string): boolean {
+  return day >= s.startDay && day <= scheduleLastDay(s);
+}
+
+/** `Schedule.overlaps(_:_:)`: true when `[startDay, lastDay]` intersects `[from, to]` (inclusive). */
+export function scheduleOverlaps(s: Schedule, from: string, to: string): boolean {
+  return s.startDay <= to && scheduleLastDay(s) >= from;
 }
