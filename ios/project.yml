@@ -17,7 +17,7 @@ packages:
     path: ../DayDoCore
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
-    exactVersion: 9.2.0
+    exactVersion: 10.1.0
 targets:
   DayDo:
     type: application

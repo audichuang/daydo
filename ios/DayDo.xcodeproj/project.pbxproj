@@ -259,7 +259,7 @@
 		F68BFC5798449FCFE7B82212 /* DayDoCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DayDoCore; path = ../DayDoCore; sourceTree = SOURCE_ROOT; };
 		FAE76EAEE68DFAF65752B9B0 /* PadSearchColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSearchColumns.swift; sourceTree = "<group>"; };
 		FB767846BDBC0D6454107414 /* WeekAgendaGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekAgendaGrid.swift; sourceTree = "<group>"; };
-		"TEMP_9AF4B40D-82B6-4C85-91E4-C4D5114095D0" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_69C6DEA6-3373-4078-8558-16D1C2172579" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -568,10 +568,10 @@
 			path = DayDoUITests;
 			sourceTree = "<group>";
 		};
-		"TEMP_2841F8FB-F813-40AE-BBDA-5B66005B515C" /* ios */ = {
+		"TEMP_0CFA6485-9226-4D6D-AC71-002FDB4A2316" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_9AF4B40D-82B6-4C85-91E4-C4D5114095D0" /* Config.xcconfig */,
+				"TEMP_69C6DEA6-3373-4078-8558-16D1C2172579" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -932,7 +932,7 @@
 		};
 		739B74DBC48851785BC9AAA2 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_9AF4B40D-82B6-4C85-91E4-C4D5114095D0" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_69C6DEA6-3373-4078-8558-16D1C2172579" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -1051,7 +1051,7 @@
 		};
 		B97B517B54A6D8DCCD7DFE92 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_9AF4B40D-82B6-4C85-91E4-C4D5114095D0" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_69C6DEA6-3373-4078-8558-16D1C2172579" /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DayDo/DayDo.entitlements;
@@ -1224,7 +1224,7 @@
 			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
 			requirement = {
 				kind = exactVersion;
-				version = 9.2.0;
+				version = 10.1.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "DayDoCore", targets: ["DayDoCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0"),
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
     ],
     targets: [
         .target(name: "DayDoCore", dependencies: [.product(name: "GRDB", package: "GRDB.swift")]),
