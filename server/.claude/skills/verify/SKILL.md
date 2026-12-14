@@ -73,6 +73,7 @@ Doctor is read-only. Every check prints `ok`, `FAIL` or `info`, and it exits 1 i
 - `op whoami` works (production only).
 - No leftover tmux sessions on socket `daydo-verify`.
 - No Claude Code keychain token exists yet for the MCP URL. The entry is keyed by name and URL, not directory, so an existing token is someone's own `daydo` connection, or a leftover that `cleanup.sh` removes. `mcp-login.mjs` refuses to start in that case too.
+  - When that token is the user's own `daydo` connection, leave it alone: run the whole skill (Doctor through `cleanup.sh`) with `CLAUDE_CONFIG_DIR` pointing at another profile whose Doctor shows no token for the MCP URL. Credentials are per config dir, so that profile's login and logout never touch the user's.
 - It also reports the device session.
 
 Run Doctor first, and again whenever anything looks off.
