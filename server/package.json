@@ -23,15 +23,15 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
-    "oxlint": "1.93.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.0",
-    "void": "1.12.2"
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2",
+    "void": "1.15.0"
   },
   "dependencies": {
     "ical.js": "2.2.1",
-    "jose": "^6.2.17"
+    "jose": "^6.3.1"
   }
 }

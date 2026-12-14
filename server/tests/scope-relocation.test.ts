@@ -1129,7 +1129,7 @@ describe('Scope DO RPC relocation policy coverage', () => {
     ExactEqual<keyof typeof POLICY, keyof (ScopeStub & ScopeRelocationStub)>
   >;
   const _typeProof: [_PolicyMatchesScopeGet, _PolicyMatchesStubs] = [true, true];
-  void _typeProof;
+  expect(_typeProof).toEqual([true, true]);
 
   const CALL: Record<ScopeRpcMethod, (scope: ScopeInstance, ctx: CallContext) => unknown> = {
     push: (scope) =>
