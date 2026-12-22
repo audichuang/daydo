@@ -17,12 +17,14 @@ Environment variables are declared in [`env.ts`](./env.ts). For local developmen
 JWT_SECRET=replace-with-a-dev-secret-at-least-32-bytes
 APPLE_AUDIENCE=com.audichuang.daydo
 GOOGLE_AUDIENCE=your-ios-oauth-client-id.apps.googleusercontent.com
+SIGNUPS=open
 ```
 
 Optional overrides (defaults point to Apple and Google JWKS endpoints):
 
 - `APPLE_JWKS_URL` (default: `https://appleid.apple.com/auth/keys`)
 - `GOOGLE_JWKS_URL` (default: `https://www.googleapis.com/oauth2/v3/certs`)
+- `SIGNUPS` (`open` | `closed`, default: `closed`; when `closed`, sign-in for an unknown identity returns `403 { "error": "registration_closed" }` without creating any rows while existing accounts and `POST /auth/link` keep working)
 - `SYNC_FAULT` (`none` | `split-txn`, default: `none`; dev-only fault switch that splits read/write outside `transactionSync` for concurrency race testing)
 
 ## Database
@@ -49,11 +51,16 @@ Void starts Vite with `workerd` and a local D1 database.
 
 ## Auth Endpoints
 
-- `POST /auth/apple` (`{ identityToken, nonce, deviceId }`) and `POST /auth/google` (`{ idToken, deviceId }`)
-  - Response: `{ accessToken, refreshToken, user: { id }, isNewAccount, hasData, meMemberId, inboxProjectId, avatarUrl }` (where `avatarUrl` is nullable; Google login stores/refreshes verified `https:` `picture` URL on `user.avatarUrl`, Apple login leaves `user.avatarUrl` untouched)
-- `POST /auth/refresh` (`{ refreshToken }`)
+- `POST /auth/apple` (`{ identityToken, nonce, deviceId, deviceName? }`), `POST /auth/google` (`{ idToken, deviceId, deviceName? }`), and `POST /auth/email/verify` (`{ email, code, deviceId, deviceName? }`)
+  - Response: `{ accessToken, refreshToken, user: { id }, isNewAccount, hasData, meMemberId, inboxProjectId, avatarUrl }` (where `avatarUrl` is nullable; Google login stores/refreshes verified `https:` `picture` URL on `user.avatarUrl`, Apple login leaves `user.avatarUrl` untouched). Returns `403 { error: 'registration_closed' }` for unknown identities when `SIGNUPS=closed`.
+  - `deviceName` is trimmed and stored on `device.name` when 1–64 chars; invalid or absent values are ignored without erasing an existing name.
+- `POST /auth/refresh` (`{ refreshToken, deviceName? }`)
   - Response: `{ accessToken, refreshToken, hasData, meMemberId, inboxProjectId, avatarUrl }`
   - Grace rule: retrying a token rotated within 10 minutes whose successor is still unrevoked revokes that unused successor and issues a new token pair; any other reuse revokes the session chain (`401`).
+- `POST /auth/logout` (`{ refreshToken }`, no access token needed)
+  - Revokes the token's entire session chain and returns `204` whether or not the token is known (`400` if `refreshToken` is missing).
+- `GET /me/connections` and `DELETE /me/connections/<url-encoded id>` (requires `Authorization: Bearer <accessToken>`)
+  - `GET` lists live devices (by `deviceId`) and MCP clients (by `clientId`), newest `lastUsedAt` first. `DELETE` atomically revokes the caller's matching `session`, `oauthRefresh`, and unused `oauthCode` rows (`204`, idempotent); access tokens carrying `sid` are rejected at once.
 - `PUT /me/avatar` (`{ avatarUrl }`, requires `Authorization: Bearer <accessToken>`)
   - Validates `avatarUrl` is an `https:` URL whose host ends with `googleusercontent.com` (max 2048 chars; `400` otherwise), stores it in D1 `user.avatarUrl`, and returns `{ avatarUrl }`.
 - `inboxProjectId` is queried from the user's `Scope` Durable Object (`getInboxProjectId`, filtered by active `projectMembership`), `meMemberId` comes from `user.meMemberId`, and `hasData` is `inboxProjectId !== null`.
@@ -148,6 +155,16 @@ npx void connect --platform cloudflare
 ```
 
 Production secrets are already set on the Worker. To change one, use `void secret put <NAME>` (reads stdin) or `void secret sync <file outside the repo> --yes`. Required: `JWT_SECRET`, `GOOGLE_AUDIENCE`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `SCOPE_PHYSICAL_NAMES` once a scope has been relocated (its value is in 1Password vault `Agent`, item "DayDo SCOPE_PHYSICAL_NAMES"; if it goes missing nothing errors, reads still work from the frozen old DO and every write gets HTTP 503).
+
+Sign-ups are closed by default in production (`SIGNUPS` defaults to `closed`). To open sign-ups temporarily for a new family member, set the secret to `open`, then close it again once they have signed in:
+
+```bash
+printf open | npx void secret put SIGNUPS
+# ... family member signs in ...
+printf closed | npx void secret put SIGNUPS
+```
+
+(`npx void secret delete SIGNUPS` also returns to the default `closed`.)
 
 R2 object storage (`STORAGE` binding via `void/storage`) is inferred from `src/deps.ts` and `void.config.ts`. During `npx void deploy --platform cloudflare`, Void automatically creates or adopts the R2 bucket `daydo-api-storage` and records it in `void.lock.json` (only needed when recreating the environment: run `CLOUDFLARE_ACCOUNT_ID=<account_id from void.lock.json> cf r2 buckets create --name daydo-api-storage` from a temp directory). Locally, `vite` / `void dev` runs an in-process R2 simulator.
 

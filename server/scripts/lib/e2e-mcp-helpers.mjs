@@ -162,6 +162,7 @@ export async function startDevServer(extraEnv) {
   const env = {
     ...process.env,
     JWT_SECRET: 'e2e-test-jwt-secret-must-be-at-least-32-bytes',
+    SIGNUPS: 'open',
     ...extraEnv,
   };
 

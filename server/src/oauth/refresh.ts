@@ -24,11 +24,33 @@ export interface NewRefreshFamily {
 }
 
 export type RotateResult =
-  | { ok: true; refreshToken: string; userId: string; clientId: string; scope: string }
+  | { ok: true; refreshToken: string; userId: string; clientId: string; scope: string; familyId: string }
   | { ok: false; description: string };
 
 export async function userExists(database: DatabaseClient, userId: string): Promise<boolean> {
   const row = await database.select({ id: user.id }).from(user).where(eq(user.id, userId)).get();
+  return row !== undefined;
+}
+
+/** Single-query check that the user exists and the refresh family still has a live row. */
+export async function isMcpSessionLive(
+  database: DatabaseClient,
+  params: { userId: string; familyId: string; now: number },
+): Promise<boolean> {
+  const row = await database
+    .select({ id: user.id })
+    .from(oauthRefresh)
+    .innerJoin(user, eq(oauthRefresh.userId, user.id))
+    .where(
+      and(
+        eq(oauthRefresh.familyId, params.familyId),
+        eq(oauthRefresh.userId, params.userId),
+        isNull(oauthRefresh.revokedAt),
+        gt(oauthRefresh.expiresAt, params.now),
+      ),
+    )
+    .limit(1)
+    .get();
   return row !== undefined;
 }
 
@@ -86,6 +108,7 @@ export async function rotateRefreshToken(
     userId: row.userId,
     clientId: row.clientId,
     scope: row.scope,
+    familyId: row.familyId,
   };
 
   if (row.revokedAt === null) {

@@ -30,12 +30,17 @@ export const POST = defineHandler(async (c) => {
 
   return withScopeRelocating503(c, async () => {
     const deps = productionAppDeps(c.env);
-    const result = await createSessionForIdentity(deps.db, {
+    const outcome = await createSessionForIdentity(deps.db, {
       ...verified.identity,
       deviceId,
+      deviceName: body.deviceName,
       jwtSecret: env.JWT_SECRET,
+      signups: env.SIGNUPS,
       getScopeStub: deps.getScopeStub,
     });
-    return c.json(result, 200);
+    if (!outcome.ok) {
+      return c.json({ error: outcome.error }, 403);
+    }
+    return c.json(outcome.session, 200);
   });
 });

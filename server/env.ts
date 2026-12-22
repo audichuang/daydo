@@ -22,4 +22,5 @@ export default defineEnv({
   SCOPE_PHYSICAL_NAMES: string().optional(),
   SCOPE_ADMIN_TOKEN: string().optional(),
   SYNC_FAULT: oneOf(['none', 'split-txn']).default('none'),
+  SIGNUPS: oneOf(['open', 'closed']).default('closed'),
 });

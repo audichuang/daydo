@@ -16,8 +16,15 @@ export function generateRefreshToken(): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function signAccessToken(userId: string, secret: string): Promise<string> {
-  return new SignJWT({})
+export async function signAccessToken(
+  userId: string,
+  secret: string,
+  sid: string,
+): Promise<string> {
+  if (sid.length === 0) {
+    throw new Error('sid is required');
+  }
+  return new SignJWT({ sid })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(userId)
     .setIssuedAt()
@@ -28,7 +35,7 @@ export async function signAccessToken(userId: string, secret: string): Promise<s
 export async function verifyAccessToken(
   token: string,
   secret: string,
-): Promise<{ userId: string }> {
+): Promise<{ userId: string; sid: string | null }> {
   const { payload, protectedHeader } = await jwtVerify(token, encoder.encode(secret), {
     algorithms: ['HS256'],
   });
@@ -41,5 +48,12 @@ export async function verifyAccessToken(
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
     throw new Error('Missing subject');
   }
-  return { userId: payload.sub };
+  let sid: string | null = null;
+  if (payload.sid !== undefined) {
+    if (typeof payload.sid !== 'string' || payload.sid.length === 0) {
+      throw new Error('Invalid sid');
+    }
+    sid = payload.sid;
+  }
+  return { userId: payload.sub, sid };
 }

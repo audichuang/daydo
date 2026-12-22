@@ -2316,6 +2316,7 @@ async function main() {
     APPLE_JWKS_URL: `${jwks.baseUrl}/apple/keys`,
     GOOGLE_AUDIENCE: 'daydo-ios-e2e-client-id',
     GOOGLE_JWKS_URL: `${jwks.baseUrl}/apple/keys`,
+    SIGNUPS: 'open',
   };
 
   let devChild = null;

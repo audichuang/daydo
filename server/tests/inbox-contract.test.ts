@@ -23,10 +23,13 @@ const JWT_SECRET = 'unit-test-jwt-secret-32-bytes-minimum';
 async function loginInbox(h: ServerHarness) {
   const database = h.db as unknown as DatabaseClient;
   await h.db.insert(schema.identity).values({ provider: 'apple', sub: 'sub-a', userId: U, email: null });
-  const login = await createSessionForIdentity(database, {
+  const outcome = await createSessionForIdentity(database, {
     provider: 'apple', sub: 'sub-a', email: null, deviceId: 'dev-login',
-    jwtSecret: JWT_SECRET, getScopeStub: h.getScopeStub,
+    jwtSecret: JWT_SECRET, signups: 'open', getScopeStub: h.getScopeStub,
   });
+  expect(outcome.ok).toBe(true);
+  if (!outcome.ok) throw new Error(outcome.error);
+  const login = outcome.session;
   const refreshed = await rotateRefreshToken(database, {
     refreshToken: login.refreshToken, jwtSecret: JWT_SECRET, getScopeStub: h.getScopeStub,
   });

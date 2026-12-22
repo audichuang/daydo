@@ -18,6 +18,7 @@ export const POST = defineHandler(async (c) => {
     const deps = productionAppDeps(c.env);
     const result = await rotateRefreshToken(deps.db, {
       refreshToken,
+      deviceName: body.deviceName,
       jwtSecret: env.JWT_SECRET,
       getScopeStub: deps.getScopeStub,
     });

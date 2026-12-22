@@ -43,13 +43,14 @@ async function parseBody(request: Request): Promise<URLSearchParams | null> {
 async function grantTokens(
   origin: string,
   secret: string,
-  grant: { userId: string; clientId: string; scope: string; refreshToken: string },
+  grant: { userId: string; clientId: string; scope: string; familyId: string; refreshToken: string },
 ): Promise<Response> {
   const accessToken = await signMcpAccessToken(secret, {
     origin,
     userId: grant.userId,
     scope: grant.scope,
     clientId: grant.clientId,
+    sid: grant.familyId,
   });
   return json(200, {
     access_token: accessToken,
@@ -102,7 +103,13 @@ async function authorizationCodeGrant(
     resource: row.resource,
     now,
   });
-  return grantTokens(origin, deps.secret, { userId: row.userId, clientId: row.clientId, scope: row.scope, refreshToken });
+  return grantTokens(origin, deps.secret, {
+    userId: row.userId,
+    clientId: row.clientId,
+    scope: row.scope,
+    familyId: row.familyId,
+    refreshToken,
+  });
 }
 
 async function refreshTokenGrant(

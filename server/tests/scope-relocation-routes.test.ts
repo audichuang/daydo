@@ -354,16 +354,31 @@ describe('HTTP 503 mapping and frozen invite projection healing', () => {
     const inv = await createInvite(db, { userId: 'u-a', projectId: 'p1', role: 'editor' });
     await acceptInvite(db, { code: inv.code, userId: 'u-b', getScopeStub: world!.getScopeStub });
 
-    const session = await createSessionForIdentity(db as never, {
+    const sessionRes = await createSessionForIdentity(db as never, {
       provider: 'apple',
       sub: 'sub-a',
       email: null,
       deviceId: 'dev-a',
       jwtSecret: SECRET,
+      signups: 'open',
       getScopeStub: world!.getScopeStub,
     });
-    const tokenA = await signAccessToken('u-a', SECRET);
-    const tokenC = await signAccessToken('u-c', SECRET);
+    expect(sessionRes.ok).toBe(true);
+    if (!sessionRes.ok) throw new Error(sessionRes.error);
+    const session = sessionRes.session;
+    await db.insert(schema.session).values({
+      id: 'sess-c-1',
+      userId: 'u-c',
+      deviceId: 'dev-c',
+      chainId: 'chain-c-1',
+      refreshHash: 'hash-c-1',
+      expiresAt: Date.now() + 3_600_000,
+      createdAt: NOW_ISH,
+      revokedAt: null,
+      replacedBy: null,
+    });
+    const tokenA = session.accessToken;
+    const tokenC = await signAccessToken('u-c', SECRET, 'chain-c-1');
     const authA = { Authorization: `Bearer ${tokenA}` };
     const authC = { Authorization: `Bearer ${tokenC}` };
 
@@ -440,7 +455,18 @@ describe('HTTP 503 mapping and frozen invite projection healing', () => {
     await homeStub.setRelocationState({ state: 'frozen', expect: 'live' });
     const beforeDigest = (await homeStub.digest()).tables;
 
-    const tokenC = await signAccessToken('u-c', SECRET);
+    await db.insert(schema.session).values({
+      id: 'sess-c-2',
+      userId: 'u-c',
+      deviceId: 'dev-c',
+      chainId: 'chain-c-2',
+      refreshHash: 'hash-c-2',
+      expiresAt: Date.now() + 3_600_000,
+      createdAt: NOW_ISH,
+      revokedAt: null,
+      replacedBy: null,
+    });
+    const tokenC = await signAccessToken('u-c', SECRET, 'chain-c-2');
     const acceptRes = await (postAcceptInvite as unknown as RouteFn)(
       makeContext({ headers: { Authorization: `Bearer ${tokenC}` }, params: { code: inv.code } }),
     );

@@ -51,10 +51,14 @@ export interface McpAccessClaims {
   userId: string;
   scope: string;
   clientId: string;
+  sid: string;
 }
 
 export async function signMcpAccessToken(secret: string, claims: McpAccessClaims): Promise<string> {
-  return new SignJWT({ scope: claims.scope, client_id: claims.clientId })
+  if (claims.sid.length === 0) {
+    throw new Error('sid is required');
+  }
+  return new SignJWT({ scope: claims.scope, client_id: claims.clientId, sid: claims.sid })
     .setProtectedHeader({ alg: 'HS256', typ: ACCESS_TYP })
     .setIssuer(claims.origin)
     .setAudience(claims.origin)
@@ -68,6 +72,7 @@ export interface VerifiedMcpAccess {
   userId: string;
   clientId: string | null;
   scope: string;
+  sid: string | null;
 }
 
 function audOrigin(aud: string): string | null {
@@ -99,9 +104,17 @@ export async function verifyMcpAccessToken(
   const scope = typeof payload.scope === 'string' ? payload.scope : '';
   if (!scope.split(/\s+/).includes('mcp')) throw new Error('scope missing mcp');
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) throw new Error('Missing subject');
+  let sid: string | null = null;
+  if (payload.sid !== undefined) {
+    if (typeof payload.sid !== 'string' || payload.sid.length === 0) {
+      throw new Error('Invalid sid');
+    }
+    sid = payload.sid;
+  }
   return {
     userId: payload.sub,
     clientId: typeof payload.client_id === 'string' ? payload.client_id : null,
     scope,
+    sid,
   };
 }

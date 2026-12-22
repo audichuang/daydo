@@ -80,6 +80,7 @@ describe('MCP access token sign/verify', () => {
       userId: 'user-1',
       scope: 'mcp offline_access',
       clientId: 'mcp-abc',
+      sid: 'fam-abc',
     });
     const [h, p] = token.split('.');
     const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as Record<string, unknown>;
@@ -91,6 +92,7 @@ describe('MCP access token sign/verify', () => {
       sub: 'user-1',
       scope: 'mcp offline_access',
       client_id: 'mcp-abc',
+      sid: 'fam-abc',
     });
     expect((payload.exp as number) - (payload.iat as number)).toBe(3600);
 
@@ -98,6 +100,7 @@ describe('MCP access token sign/verify', () => {
       userId: 'user-1',
       clientId: 'mcp-abc',
       scope: 'mcp offline_access',
+      sid: 'fam-abc',
     });
   });
 
@@ -143,7 +146,7 @@ describe('MCP access token sign/verify', () => {
   });
 
   it('isolation: an App access token does not pass MCP verification', async () => {
-    const appToken = await signAccessToken('user-1', SECRET);
+    const appToken = await signAccessToken('user-1', SECRET, 'chain-1');
     await expect(verifyMcpAccessToken(appToken, SECRET, ORIGIN)).rejects.toThrow();
   });
 

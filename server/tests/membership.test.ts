@@ -334,6 +334,7 @@ describe('membership D1 batch layout', () => {
         email: null,
         deviceId: 'dev-b2',
         jwtSecret: 'unit-test-jwt-secret-32-bytes-minimum',
+        signups: 'open',
         getScopeStub: h.getScopeStub,
       }),
     );

@@ -22,7 +22,11 @@ export const GET = defineHandler((c) =>
 
 export const POST = defineHandler(async (c) => {
   const deps = productionAppDeps(c.env);
-  const principal = await authenticateMcp(c.req.raw, { database: deps.db, secret: env.JWT_SECRET });
+  const principal = await authenticateMcp(c.req.raw, {
+    database: deps.db,
+    secret: env.JWT_SECRET,
+    now: deps.getNow(),
+  });
   if (principal instanceof Response) return withCors(principal);
   const ctx = { ...principal, services: toolServices(deps, env) };
   return withCors(await handleMcpPost(c.req.raw, ctx, c.req.header('CF-Ray') ?? null));

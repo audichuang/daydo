@@ -33,25 +33,37 @@ async function makeKeyFixture(alg: 'RS256' | 'ES256', kid: string) {
   };
 }
 
+async function createOpenSession(
+  database: DatabaseClient,
+  params: Omit<Parameters<typeof createSessionForIdentity>[1], 'signups'>,
+) {
+  const res = await createSessionForIdentity(database, { ...params, signups: 'open' });
+  expect(res.ok).toBe(true);
+  if (!res.ok) throw new Error(res.error);
+  return res.session;
+}
+
 describe('auth crypto', () => {
   it('signs and verifies HS256 access tokens with 1h expiry', async () => {
     const secret = 'unit-test-jwt-secret-32-bytes-minimum';
-    const token = await signAccessToken('user-123', secret);
+    const token = await signAccessToken('user-123', secret, 'chain-123');
     const verified = await verifyAccessToken(token, secret);
-    expect(verified.userId).toBe('user-123');
+    expect(verified).toEqual({ userId: 'user-123', sid: 'chain-123' });
 
     const [, payloadB64] = token.split('.');
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
       sub: string;
+      sid: string;
       iat: number;
       exp: number;
     };
     expect(payload.sub).toBe('user-123');
+    expect(payload.sid).toBe('chain-123');
     expect(payload.exp - payload.iat).toBe(3600);
   });
 
   it('rejects access tokens signed with a different secret', async () => {
-    const token = await signAccessToken('user-123', 'secret-a-32-bytes-minimum-123456');
+    const token = await signAccessToken('user-123', 'secret-a-32-bytes-minimum-123456', 'chain-1');
     await expect(
       verifyAccessToken(token, 'secret-b-32-bytes-minimum-123456'),
     ).rejects.toThrow();
@@ -85,7 +97,7 @@ describe('auth crypto', () => {
       .setIssuedAt()
       .setExpirationTime('1h')
       .sign(key);
-    await expect(verifyAccessToken(plainTyp, secret)).resolves.toEqual({ userId: 'user-123' });
+    await expect(verifyAccessToken(plainTyp, secret)).resolves.toEqual({ userId: 'user-123', sid: null });
   });
 
   it('rejects MCP access tokens (isolation, spec/mcp.md 4.6)', async () => {
@@ -95,6 +107,7 @@ describe('auth crypto', () => {
       userId: 'user-123',
       scope: 'mcp',
       clientId: 'mcp-abc',
+      sid: 'fam-abc',
     });
     await expect(verifyAccessToken(mcpToken, secret)).rejects.toThrow();
   });
@@ -410,7 +423,7 @@ describe('refresh token rotation & reuse race (Finding 3)', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'race-user-1',
       email: null,
@@ -418,7 +431,7 @@ describe('refresh token rotation & reuse race (Finding 3)', () => {
       jwtSecret,
       now: 1000,
     });
-    const otherChain = await createSessionForIdentity(database, {
+    const otherChain = await createOpenSession(database, {
       provider: 'apple',
       sub: 'race-user-1',
       email: null,
@@ -489,7 +502,7 @@ describe('refresh token rotation & reuse race (Finding 3)', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'race-user-2',
       email: null,
@@ -558,7 +571,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-1',
       email: null,
@@ -596,7 +609,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-consecutive-1',
       email: null,
@@ -656,7 +669,7 @@ describe('refresh token grace window for lost-response retries', () => {
     expect(r4After).toBeNull();
 
     // Original 10-minute deadline from t=2000 must NOT be extended by an earlier grace retry.
-    const initial2 = await createSessionForIdentity(database, {
+    const initial2 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-consecutive-2',
       email: null,
@@ -696,7 +709,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-2',
       email: null,
@@ -740,7 +753,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-3',
       email: null,
@@ -748,7 +761,7 @@ describe('refresh token grace window for lost-response retries', () => {
       jwtSecret,
       now: 1000,
     });
-    const otherChain = await createSessionForIdentity(database, {
+    const otherChain = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-3',
       email: null,
@@ -799,7 +812,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-4',
       email: null,
@@ -834,7 +847,7 @@ describe('refresh token grace window for lost-response retries', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-5',
       email: null,
@@ -891,7 +904,7 @@ describe('refresh token grace window for lost-response retries', () => {
     expect(bResult).toBeNull();
 
     // Also verify parallel Promise.all grace retries on a fresh chain: only one can succeed.
-    const initial2 = await createSessionForIdentity(database, {
+    const initial2 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'grace-user-5b',
       email: null,
@@ -940,7 +953,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     });
 
     // 1. New account -> hasData=false, meMemberId=null, inboxProjectId=null
-    const first = await createSessionForIdentity(database, {
+    const first = await createOpenSession(database, {
       provider: 'apple',
       sub: 'state-user-1',
       email: null,
@@ -971,7 +984,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
       removedAt: null,
     });
 
-    const second = await createSessionForIdentity(database, {
+    const second = await createOpenSession(database, {
       provider: 'apple',
       sub: 'state-user-1',
       email: null,
@@ -1001,7 +1014,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
       removedAt: null,
     });
 
-    const third = await createSessionForIdentity(database, {
+    const third = await createOpenSession(database, {
       provider: 'apple',
       sub: 'state-user-1',
       email: null,
@@ -1053,7 +1066,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     const database = db as unknown as DatabaseClient;
     const inboxId = 'proj-inbox-transient';
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'transient-refresh-user',
       email: null,
@@ -1119,7 +1132,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     const database = db as unknown as DatabaseClient;
     const inboxId = 'proj-inbox-login-transient';
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'transient-login-user',
       email: null,
@@ -1154,6 +1167,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
         email: null,
         deviceId: 'dev-2',
         jwtSecret,
+        signups: 'open',
         now: 2000,
         getScopeStub: failingScopeStub,
       }),
@@ -1162,7 +1176,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     const sessionsAfterFailure = await db.select().from(schema.session);
     expect(sessionsAfterFailure).toHaveLength(1);
 
-    const recovered = await createSessionForIdentity(database, {
+    const recovered = await createOpenSession(database, {
       provider: 'apple',
       sub: 'transient-login-user',
       email: null,
@@ -1186,7 +1200,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     const database = db as unknown as DatabaseClient;
 
     // 1. New Google user with https picture -> stored in D1 and returned on login + refresh
-    const g1 = await createSessionForIdentity(database, {
+    const g1 = await createOpenSession(database, {
       provider: 'google',
       sub: 'g-avatar-1',
       email: 'g1@example.com',
@@ -1208,7 +1222,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     expect(r1?.avatarUrl).toBe('https://lh3.googleusercontent.com/a/v1');
 
     // 2. Subsequent Google login refreshes avatarUrl in D1 and response
-    const g2 = await createSessionForIdentity(database, {
+    const g2 = await createOpenSession(database, {
       provider: 'google',
       sub: 'g-avatar-1',
       email: 'g1@example.com',
@@ -1222,7 +1236,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     expect(uAfterG2.avatarUrl).toBe('https://lh3.googleusercontent.com/a/v2');
 
     // 3. Subsequent Google login with null/non-https avatarUrl clears it
-    const g3 = await createSessionForIdentity(database, {
+    const g3 = await createOpenSession(database, {
       provider: 'google',
       sub: 'g-avatar-1',
       email: 'g1@example.com',
@@ -1236,7 +1250,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
     expect(uAfterG3.avatarUrl).toBeNull();
 
     // 4. Apple login leaves avatarUrl untouched (null for new Apple user; preserves pre-existing D1 avatarUrl)
-    const a1 = await createSessionForIdentity(database, {
+    const a1 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'a-avatar-1',
       email: null,
@@ -1251,7 +1265,7 @@ describe('login and refresh state fields (hasData, meMemberId, inboxProjectId)',
       .set({ avatarUrl: 'https://lh3.googleusercontent.com/a/preserved' })
       .where(eq(schema.user.id, a1.user.id));
 
-    const a2 = await createSessionForIdentity(database, {
+    const a2 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'a-avatar-1',
       email: null,

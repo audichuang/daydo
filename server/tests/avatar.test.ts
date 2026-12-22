@@ -3,7 +3,6 @@ import { drizzle } from 'drizzle-orm/d1';
 import type { CloudContext } from 'void';
 import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../db/schema';
-import { signAccessToken } from '../src/auth/crypto';
 import { createSessionForIdentity, type DatabaseClient } from '../src/auth/session';
 import { createTestD1 } from './sqliteD1';
 
@@ -104,23 +103,29 @@ describe('PUT /me/avatar', () => {
     activeD1 = d1;
     const database = db as unknown as DatabaseClient;
 
-    const caller = await createSessionForIdentity(database, {
+    const callerRes = await createSessionForIdentity(database, {
       provider: 'google',
       sub: 'g-caller-1',
       email: 'caller@example.com',
       deviceId: 'dev-1',
       jwtSecret: TEST_JWT_SECRET,
-      now: 1000,
+      signups: 'open',
     });
-    const other = await createSessionForIdentity(database, {
+    expect(callerRes.ok).toBe(true);
+    if (!callerRes.ok) throw new Error(callerRes.error);
+    const caller = callerRes.session;
+    const otherRes = await createSessionForIdentity(database, {
       provider: 'google',
       sub: 'g-other-1',
       email: 'other@example.com',
       avatarUrl: 'https://lh3.googleusercontent.com/a/other-keep',
       deviceId: 'dev-2',
       jwtSecret: TEST_JWT_SECRET,
-      now: 1001,
+      signups: 'open',
     });
+    expect(otherRes.ok).toBe(true);
+    if (!otherRes.ok) throw new Error(otherRes.error);
+    const other = otherRes.session;
 
     const url = 'https://lh3.googleusercontent.com/a/ACg8ocK-sample=s256-c';
     const res = await putAvatar(
@@ -176,16 +181,19 @@ describe('PUT /me/avatar', () => {
     activeD1 = d1;
     const database = db as unknown as DatabaseClient;
 
-    const caller = await createSessionForIdentity(database, {
+    const callerRes = await createSessionForIdentity(database, {
       provider: 'google',
       sub: 'g-caller-reject',
       email: 'reject@example.com',
       avatarUrl: 'https://lh3.googleusercontent.com/a/initial',
       deviceId: 'dev-1',
       jwtSecret: TEST_JWT_SECRET,
-      now: 1000,
+      signups: 'open',
     });
-    const accessToken = await signAccessToken(caller.user.id, TEST_JWT_SECRET);
+    expect(callerRes.ok).toBe(true);
+    if (!callerRes.ok) throw new Error(callerRes.error);
+    const caller = callerRes.session;
+    const accessToken = caller.accessToken;
 
     const prefix = 'https://lh3.googleusercontent.com/a/';
     const tooLongUrl = prefix + 'x'.repeat(2049 - prefix.length);

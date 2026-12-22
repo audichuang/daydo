@@ -333,6 +333,11 @@ describe('authenticateMcp', () => {
   function setup() {
     const { db, sqlite } = createTestD1();
     sqlite.prepare('INSERT INTO user (id, createdAt) VALUES (?, ?)').run('user-1', 0);
+    sqlite
+      .prepare(
+        'INSERT INTO oauthRefresh (refreshHash, familyId, userId, clientId, scope, resource, createdAt, expiresAt, revokedAt, replacedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+      )
+      .run('hash-1', 'fam-1', 'user-1', 'mcp-test', 'mcp offline_access', ORIGIN, 0, Date.now() + 3_600_000);
     return db as unknown as DatabaseClient;
   }
   const mkReq = (token?: string, url = `${ORIGIN}/`) =>
@@ -340,12 +345,13 @@ describe('authenticateMcp', () => {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-  const mcpToken = (over: { userId?: string; scope?: string; origin?: string } = {}) =>
+  const mcpToken = (over: { userId?: string; scope?: string; origin?: string; sid?: string } = {}) =>
     signMcpAccessToken(SECRET, {
       origin: over.origin ?? ORIGIN,
       userId: over.userId ?? 'user-1',
       scope: over.scope ?? 'mcp offline_access',
       clientId: 'mcp-test',
+      sid: over.sid ?? 'fam-1',
     });
 
   async function expect401(res: unknown) {
@@ -368,7 +374,7 @@ describe('authenticateMcp', () => {
   });
 
   it('rejects an App access token', async () => {
-    const app = await signAccessToken('user-1', SECRET);
+    const app = await signAccessToken('user-1', SECRET, 'chain-1');
     await expect401(await authenticateMcp(mkReq(app), { database: setup(), secret: SECRET }));
   });
 
@@ -387,6 +393,7 @@ describe('authenticateMcp', () => {
       userId: 'user-1',
       scope: 'mcp',
       clientId: 'c',
+      sid: 'fam-1',
     });
     await expect401(await authenticateMcp(mkReq(t), { database: setup(), secret: SECRET }));
   });

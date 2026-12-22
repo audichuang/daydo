@@ -9,9 +9,18 @@ import { sanitizeHttpsAvatarUrl, type IdentityProviderName } from './providers';
 
 const REFRESH_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const REFRESH_GRACE_MS = 10 * 60 * 1000;
+const MAX_DEVICE_NAME_LENGTH = 64;
 
 export type DatabaseClient = typeof db;
 export type ScopeLookup = (scope: string) => Pick<ScopeStub, 'getInboxProjectId'>;
+export type SignupsMode = 'open' | 'closed';
+
+export function sanitizeDeviceName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > MAX_DEVICE_NAME_LENGTH) return undefined;
+  return trimmed;
+}
 
 export interface LoginStateFields {
   hasData: boolean;
@@ -26,6 +35,10 @@ export interface AuthSessionResult extends LoginStateFields {
   user: { id: string };
   isNewAccount: boolean;
 }
+
+export type CreateSessionResult =
+  | { ok: true; session: AuthSessionResult }
+  | { ok: false; error: 'registration_closed' };
 
 export interface RefreshResult extends LoginStateFields {
   accessToken: string;
@@ -68,11 +81,34 @@ async function resolveUserSyncState(
   };
 }
 
+function buildDeviceUpsertStatement(
+  database: DatabaseClient,
+  params: { userId: string; deviceId: string; deviceName?: string; now: number },
+) {
+  return database
+    .insert(device)
+    .values({
+      id: params.deviceId,
+      userId: params.userId,
+      lastSeenAt: params.now,
+      ...(params.deviceName !== undefined ? { name: params.deviceName } : {}),
+    })
+    .onConflictDoUpdate({
+      target: device.id,
+      set: {
+        userId: params.userId,
+        lastSeenAt: params.now,
+        ...(params.deviceName !== undefined ? { name: params.deviceName } : {}),
+      },
+    });
+}
+
 function buildDeviceAndSessionStatements(
   database: DatabaseClient,
   params: {
     userId: string;
     deviceId: string;
+    deviceName?: string;
     chainId: string;
     sessionId: string;
     refreshHash: string;
@@ -80,13 +116,12 @@ function buildDeviceAndSessionStatements(
   },
 ) {
   return [
-    database
-      .insert(device)
-      .values({ id: params.deviceId, userId: params.userId, lastSeenAt: params.now })
-      .onConflictDoUpdate({
-        target: device.id,
-        set: { userId: params.userId, lastSeenAt: params.now },
-      }),
+    buildDeviceUpsertStatement(database, {
+      userId: params.userId,
+      deviceId: params.deviceId,
+      deviceName: params.deviceName,
+      now: params.now,
+    }),
     database.insert(session).values({
       id: params.sessionId,
       userId: params.userId,
@@ -106,6 +141,7 @@ async function issueSessionForExistingUser(
   params: {
     userId: string;
     deviceId: string;
+    deviceName?: string;
     chainId: string;
     sessionId: string;
     refreshToken: string;
@@ -119,13 +155,14 @@ async function issueSessionForExistingUser(
   // Resolve sync state before writing the session row so a transient DO RPC failure
   // does not leave an orphaned session in D1.
   const [accessToken, syncState] = await Promise.all([
-    signAccessToken(params.userId, params.jwtSecret),
+    signAccessToken(params.userId, params.jwtSecret, params.chainId),
     resolveUserSyncState(database, params.userId, params.getScopeStub),
   ]);
   const statements = [
     ...buildDeviceAndSessionStatements(database, {
       userId: params.userId,
       deviceId: params.deviceId,
+      deviceName: params.deviceName,
       chainId: params.chainId,
       sessionId: params.sessionId,
       refreshHash: params.refreshHash,
@@ -159,16 +196,19 @@ export async function createSessionForIdentity(
     email: string | null;
     avatarUrl?: string | null;
     deviceId: string;
+    deviceName?: unknown;
     jwtSecret: string;
+    signups: SignupsMode;
     now?: number;
     getScopeStub?: ScopeLookup;
   },
-): Promise<AuthSessionResult> {
+): Promise<CreateSessionResult> {
   const now = params.now ?? systemNow();
   const refreshToken = generateRefreshToken();
   const refreshHash = await sha256Hex(refreshToken);
   const sessionId = crypto.randomUUID();
   const chainId = crypto.randomUUID();
+  const deviceName = sanitizeDeviceName(params.deviceName);
   const googleAvatarUrl =
     params.provider === 'google' ? sanitizeHttpsAvatarUrl(params.avatarUrl) : undefined;
 
@@ -179,18 +219,26 @@ export async function createSessionForIdentity(
     .get();
 
   if (existing) {
-    return issueSessionForExistingUser(database, {
-      userId: existing.userId,
-      deviceId: params.deviceId,
-      chainId,
-      sessionId,
-      refreshToken,
-      refreshHash,
-      jwtSecret: params.jwtSecret,
-      now,
-      getScopeStub: params.getScopeStub,
-      googleAvatarUrl,
-    });
+    return {
+      ok: true,
+      session: await issueSessionForExistingUser(database, {
+        userId: existing.userId,
+        deviceId: params.deviceId,
+        deviceName,
+        chainId,
+        sessionId,
+        refreshToken,
+        refreshHash,
+        jwtSecret: params.jwtSecret,
+        now,
+        getScopeStub: params.getScopeStub,
+        googleAvatarUrl,
+      }),
+    };
+  }
+
+  if (params.signups === 'closed') {
+    return { ok: false, error: 'registration_closed' };
   }
 
   const newUserId = crypto.randomUUID();
@@ -211,22 +259,26 @@ export async function createSessionForIdentity(
       ...buildDeviceAndSessionStatements(database, {
         userId: newUserId,
         deviceId: params.deviceId,
+        deviceName,
         chainId,
         sessionId,
         refreshHash,
         now,
       }),
     ]);
-    const accessToken = await signAccessToken(newUserId, params.jwtSecret);
+    const accessToken = await signAccessToken(newUserId, params.jwtSecret, chainId);
     return {
-      accessToken,
-      refreshToken,
-      user: { id: newUserId },
-      isNewAccount: true,
-      hasData: false,
-      meMemberId: null,
-      inboxProjectId: null,
-      avatarUrl: googleAvatarUrl ?? null,
+      ok: true,
+      session: {
+        accessToken,
+        refreshToken,
+        user: { id: newUserId },
+        isNewAccount: true,
+        hasData: false,
+        meMemberId: null,
+        inboxProjectId: null,
+        avatarUrl: googleAvatarUrl ?? null,
+      },
     };
   } catch (error) {
     // Handle concurrent first-time login for the same (provider, sub).
@@ -236,19 +288,44 @@ export async function createSessionForIdentity(
       .where(and(eq(identity.provider, params.provider), eq(identity.sub, params.sub)))
       .get();
     if (!raced) throw error;
-    return issueSessionForExistingUser(database, {
-      userId: raced.userId,
-      deviceId: params.deviceId,
-      chainId,
-      sessionId,
-      refreshToken,
-      refreshHash,
-      jwtSecret: params.jwtSecret,
-      now,
-      getScopeStub: params.getScopeStub,
-      googleAvatarUrl,
-    });
+    return {
+      ok: true,
+      session: await issueSessionForExistingUser(database, {
+        userId: raced.userId,
+        deviceId: params.deviceId,
+        deviceName,
+        chainId,
+        sessionId,
+        refreshToken,
+        refreshHash,
+        jwtSecret: params.jwtSecret,
+        now,
+        getScopeStub: params.getScopeStub,
+        googleAvatarUrl,
+      }),
+    };
   }
+}
+
+export async function isSessionChainLive(
+  database: DatabaseClient,
+  params: { userId: string; chainId: string; now?: number },
+): Promise<boolean> {
+  const now = params.now ?? systemNow();
+  const row = await database
+    .select({ id: session.id })
+    .from(session)
+    .where(
+      and(
+        eq(session.chainId, params.chainId),
+        eq(session.userId, params.userId),
+        isNull(session.revokedAt),
+        gt(session.expiresAt, now),
+      ),
+    )
+    .limit(1)
+    .get();
+  return row !== undefined;
 }
 
 async function revokeChain(database: DatabaseClient, chainId: string, now: number): Promise<void> {
@@ -258,16 +335,33 @@ async function revokeChain(database: DatabaseClient, chainId: string, now: numbe
     .where(and(eq(session.chainId, chainId), isNull(session.revokedAt)));
 }
 
+export async function revokeSessionByRefreshToken(
+  database: DatabaseClient,
+  params: { refreshToken: string; now?: number },
+): Promise<void> {
+  const now = params.now ?? systemNow();
+  const tokenHash = await sha256Hex(params.refreshToken);
+  const existing = await database
+    .select({ chainId: session.chainId })
+    .from(session)
+    .where(eq(session.refreshHash, tokenHash))
+    .get();
+  if (!existing) return;
+  await revokeChain(database, existing.chainId, now);
+}
+
 export async function rotateRefreshToken(
   database: DatabaseClient,
   params: {
     refreshToken: string;
+    deviceName?: unknown;
     jwtSecret: string;
     now?: number;
     getScopeStub?: ScopeLookup;
   },
 ): Promise<RefreshResult | null> {
   const now = params.now ?? systemNow();
+  const deviceName = sanitizeDeviceName(params.deviceName);
   const tokenHash = await sha256Hex(params.refreshToken);
 
   const existing = await database
@@ -312,7 +406,7 @@ export async function rotateRefreshToken(
   // Resolve sync state before rotating so a transient Scope DO RPC failure leaves
   // the active token valid and avoids triggering reuse detection on retry.
   const [accessToken, syncState] = await Promise.all([
-    signAccessToken(existing.userId, params.jwtSecret),
+    signAccessToken(existing.userId, params.jwtSecret, existing.chainId),
     resolveUserSyncState(database, existing.userId, params.getScopeStub),
   ]);
 
@@ -334,13 +428,12 @@ export async function rotateRefreshToken(
       .set(isGraceRetry ? { revokedAt: now } : { revokedAt: now, replacedBy: newSessionId })
       .where(and(eq(session.id, target.id), isNull(session.revokedAt), gt(session.expiresAt, now)))
       .returning({ id: session.id }),
-    database
-      .insert(device)
-      .values({ id: existing.deviceId, userId: existing.userId, lastSeenAt: now })
-      .onConflictDoUpdate({
-        target: device.id,
-        set: { userId: existing.userId, lastSeenAt: now },
-      }),
+    buildDeviceUpsertStatement(database, {
+      userId: existing.userId,
+      deviceId: existing.deviceId,
+      deviceName,
+      now,
+    }),
   ] as const;
 
   const [, revoked] = await database.batch(

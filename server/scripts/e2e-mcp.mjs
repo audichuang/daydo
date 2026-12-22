@@ -369,6 +369,29 @@ async function main() {
     }
     console.log('e2e-mcp: no-data account passed');
 
+    // Revoke MCP connection from the API host -> immediate 401 on the MCP host.
+    {
+      const listRes = await fetch(`${apiBase}/me/connections`, {
+        headers: { Authorization: `Bearer ${device2.accessToken}` },
+      });
+      assert.equal(listRes.status, 200);
+      const list = await listRes.json();
+      assert(
+        list.some((c) => c.id === clientId && c.kind === 'mcp' && c.name === 'DayDo MCP e2e'),
+        `MCP client missing from /me/connections: ${JSON.stringify(list)}`,
+      );
+
+      const delRes = await fetch(`${apiBase}/me/connections/${encodeURIComponent(clientId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${device2.accessToken}` },
+      });
+      assert.equal(delRes.status, 204);
+
+      const afterRevoke = await mcpRpc(mcpBase, r2.data.access_token, 'tools/list');
+      assert.equal(afterRevoke.status, 401, `revoked MCP token should get 401, got ${afterRevoke.status}`);
+    }
+    console.log('e2e-mcp: revoke connection -> immediate 401 passed');
+
     console.log('e2e-mcp: all scenarios passed');
   } finally {
     process.off('SIGINT', cleanup);

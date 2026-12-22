@@ -465,7 +465,7 @@ describe('handleEmailStart (POST /auth/email/start)', () => {
     captureLogs();
     const ok = fakeMailer();
     // Existing account.
-    await createSessionForIdentity(database, { provider: 'email', sub: EMAIL, email: EMAIL, deviceId: 'd0', jwtSecret: JWT_SECRET, now: NOW - HOUR * 2 });
+    await createSessionForIdentity(database, { provider: 'email', sub: EMAIL, email: EMAIL, deviceId: 'd0', jwtSecret: JWT_SECRET, signups: 'open', now: NOW - HOUR * 2 });
     const responses = [
       await handleEmailStart(database, { body: { email: EMAIL, deviceId: 'd' }, ip: IP, mailer: ok.mailer, now: NOW }),
       await handleEmailStart(database, { body: { email: 'new@example.com', deviceId: 'd' }, ip: IP, mailer: ok.mailer, now: NOW }),
@@ -484,7 +484,7 @@ describe('handleEmailStart (POST /auth/email/start)', () => {
 describe('handleEmailVerify (POST /auth/email/verify)', () => {
   async function signIn(database: DatabaseClient, mail: ReturnType<typeof fakeMailer>, email: string, deviceId: string, now: number) {
     await handleEmailStart(database, { body: { email, deviceId }, ip: IP, mailer: mail.mailer, now });
-    return handleEmailVerify(database, { body: { email, code: mail.lastCode(), deviceId }, jwtSecret: JWT_SECRET, now: now + 1 });
+    return handleEmailVerify(database, { body: { email, code: mail.lastCode(), deviceId }, jwtSecret: JWT_SECRET, signups: 'open', now: now + 1 });
   }
 
   it('signs up on the first verify and logs the same user in afterwards, with the Google/Apple response shape', async () => {
@@ -511,11 +511,13 @@ describe('handleEmailVerify (POST /auth/email/verify)', () => {
   it('does not merge with a Google account that has the same address', async () => {
     const { database } = setup();
     captureLogs();
-    const google = await createSessionForIdentity(database, { provider: 'google', sub: 'g-1', email: EMAIL, deviceId: 'd', jwtSecret: JWT_SECRET, now: NOW });
+    const googleRes = await createSessionForIdentity(database, { provider: 'google', sub: 'g-1', email: EMAIL, deviceId: 'd', jwtSecret: JWT_SECRET, signups: 'open', now: NOW });
+    expect(googleRes.ok).toBe(true);
+    if (!googleRes.ok) throw new Error(googleRes.error);
     const res = await signIn(database, fakeMailer(), EMAIL, 'd', NOW);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ isNewAccount: true });
-    expect((res.body as { user: { id: string } }).user.id).not.toBe(google.user.id);
+    expect((res.body as { user: { id: string } }).user.id).not.toBe(googleRes.session.user.id);
   });
 
   it('answers the same 401 for a wrong, reused, expired, locked or unknown code', async () => {
@@ -523,7 +525,7 @@ describe('handleEmailVerify (POST /auth/email/verify)', () => {
     captureLogs();
     const mail = fakeMailer();
     const verify = (email: string, code: string, now: number) =>
-      handleEmailVerify(database, { body: { email, code, deviceId: 'd' }, jwtSecret: JWT_SECRET, now });
+      handleEmailVerify(database, { body: { email, code, deviceId: 'd' }, jwtSecret: JWT_SECRET, signups: 'open', now });
 
     const failures = [];
     // No code was ever sent.
@@ -567,7 +569,7 @@ describe('handleEmailVerify (POST /auth/email/verify)', () => {
   it('rejects a malformed body with 400', async () => {
     const { database } = setup();
     for (const body of [null, {}, { email: EMAIL, code: '123456' }, { email: 'bad', code: '123456', deviceId: 'd' }, { email: EMAIL, deviceId: 'd' }]) {
-      const res = await handleEmailVerify(database, { body, jwtSecret: JWT_SECRET, now: NOW });
+      const res = await handleEmailVerify(database, { body, jwtSecret: JWT_SECRET, signups: 'open', now: NOW });
       expect(res.status, JSON.stringify(body)).toBe(400);
     }
   });
@@ -579,8 +581,8 @@ describe('handleEmailVerify (POST /auth/email/verify)', () => {
     await handleEmailStart(database, { body: { email: EMAIL, deviceId: 'd' }, ip: IP, mailer: mail.mailer, now: NOW });
     const code = mail.lastCode();
     const wrong = code === '000000' ? '111111' : '000000';
-    await handleEmailVerify(database, { body: { email: EMAIL, code: wrong, deviceId: 'd' }, jwtSecret: JWT_SECRET, now: NOW + 1 });
-    await handleEmailVerify(database, { body: { email: EMAIL, code, deviceId: 'd' }, jwtSecret: JWT_SECRET, now: NOW + 2 });
+    await handleEmailVerify(database, { body: { email: EMAIL, code: wrong, deviceId: 'd' }, jwtSecret: JWT_SECRET, signups: 'open', now: NOW + 1 });
+    await handleEmailVerify(database, { body: { email: EMAIL, code, deviceId: 'd' }, jwtSecret: JWT_SECRET, signups: 'open', now: NOW + 2 });
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
       expect(line).not.toContain(code);

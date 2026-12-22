@@ -68,7 +68,25 @@ async function seedUserWithInbox() {
     { opId: 'seed-inbox', hlc, entity: 'project', entityId: inbox.id, op: 'upsert', fields: Object.keys(inbox), row: inbox },
   ]);
   expect(res.results[0]?.status).toBe('applied');
-  const token = await signMcpAccessToken(SECRET, { origin: ORIGIN, userId: 'u-a', scope: 'mcp', clientId: 'mcp-test' });
+  await db.insert(schema.oauthRefresh).values({
+    refreshHash: 'route-test-hash',
+    familyId: 'fam-route-1',
+    userId: 'u-a',
+    clientId: 'mcp-test',
+    scope: 'mcp',
+    resource: ORIGIN,
+    createdAt: NOW_ISH,
+    expiresAt: Date.now() + 3_600_000,
+    revokedAt: null,
+    replacedBy: null,
+  });
+  const token = await signMcpAccessToken(SECRET, {
+    origin: ORIGIN,
+    userId: 'u-a',
+    scope: 'mcp',
+    clientId: 'mcp-test',
+    sid: 'fam-route-1',
+  });
   return { d1, token };
 }
 

@@ -2,7 +2,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { signAccessToken } from '../src/auth/crypto';
 import { TOOL_DEFS } from '../src/mcp/registry';
+import { signMcpAccessToken, type McpAccessClaims } from '../src/oauth/tokens';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = path.resolve(__dirname, '..');
@@ -534,6 +536,15 @@ const GUARDS: Guard[] = [
       "export { verifyEmailCode } from './emailCode';",
     ],
   },
+  {
+    // Access JWTs must only be minted by signAccessToken / signMcpAccessToken so sid cannot be bypassed.
+    name: 'SignJWT is called only in src/auth/crypto.ts and src/oauth/tokens.ts',
+    dirs: ['src', 'routes', 'crons', 'middleware', 'durable-objects'],
+    pattern: /\bnew SignJWT\(/,
+    allow: ['src/auth/crypto.ts', 'src/oauth/tokens.ts'],
+    bad: ['const token = await new SignJWT({}).setSubject(userId).sign(key);'],
+    good: ['const token = await signAccessToken(userId, secret, chainId);'],
+  },
 ];
 
 /** Tool names in the first column of the spec/mcp.md section 8 table. */
@@ -594,5 +605,45 @@ describe('architecture guards', () => {
 describe('MCP result cap', () => {
   it('has a single cap constant (MAX_LIMIT), no second copy of the 200 rule', () => {
     expect(matchingFiles(['src/mcp'], /\bSEARCH_LIMIT\b/)).toEqual([]);
+  });
+});
+
+describe('access token sid guarantee', () => {
+  it('requires sid in both TypeScript signatures and rejects empty sid at runtime', async () => {
+    // Compile-time assertions (tsc --noEmit fails if sid becomes optional or is removed).
+    type AssertTrue<T extends true> = T;
+    type AppParams = Parameters<typeof signAccessToken>;
+    type McpClaimsParam = Parameters<typeof signMcpAccessToken>[1];
+    type IsRequiredKey<T, K extends keyof T> = Record<string, never> extends Pick<T, K> ? false : true;
+    const appRequiresSid: AssertTrue<
+      AppParams extends [string, string, string]
+        ? [string, string] extends AppParams
+          ? false
+          : true
+        : false
+    > = true;
+    const mcpRequiresSid: AssertTrue<
+      IsRequiredKey<McpClaimsParam, 'sid'> extends true
+        ? McpClaimsParam['sid'] extends string
+          ? true
+          : false
+        : false
+    > = true;
+    const mcpClaimsExported: AssertTrue<McpAccessClaims extends McpClaimsParam ? true : false> = true;
+    expect(appRequiresSid).toBe(true);
+    expect(mcpRequiresSid).toBe(true);
+    expect(mcpClaimsExported).toBe(true);
+
+    const secret = 'arch-test-jwt-secret-at-least-32-bytes';
+    await expect(signAccessToken('u-1', secret, '')).rejects.toThrow(/sid/);
+    await expect(
+      signMcpAccessToken(secret, {
+        origin: 'https://mcp.daydoapp.com',
+        userId: 'u-1',
+        scope: 'mcp',
+        clientId: 'mcp-1',
+        sid: '',
+      }),
+    ).rejects.toThrow(/sid/);
   });
 });

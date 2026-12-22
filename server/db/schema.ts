@@ -58,6 +58,7 @@ export const device = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     lastSeenAt: integer('lastSeenAt').notNull(),
+    name: text('name'),
   },
   (t) => [index('device_userId_idx').on(t.userId)],
 );

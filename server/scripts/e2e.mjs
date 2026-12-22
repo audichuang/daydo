@@ -138,6 +138,7 @@ async function main() {
     APPLE_JWKS_URL: `${jwks.baseUrl}/apple/keys`,
     GOOGLE_AUDIENCE: 'daydo-ios-e2e-client-id',
     GOOGLE_JWKS_URL: `${jwks.baseUrl}/google/keys`,
+    SIGNUPS: 'open',
   };
 
   let devChild = null;
@@ -300,12 +301,17 @@ async function main() {
     });
     assert.equal(otherChainRefresh.status, 200);
 
-    // 7. Protected test route returns 401 without bearer and 200 with it
+    // 7. Protected test route returns 401 without bearer, 401 for revoked chain, and 200 with live chain
     const unauthRes = await fetch(`${baseUrl}/test/protected`);
     assert.equal(unauthRes.status, 401);
 
-    const authRes = await fetch(`${baseUrl}/test/protected`, {
+    const revokedChainRes = await fetch(`${baseUrl}/test/protected`, {
       headers: { Authorization: `Bearer ${refreshed.data.accessToken}` },
+    });
+    assert.equal(revokedChainRes.status, 401);
+
+    const authRes = await fetch(`${baseUrl}/test/protected`, {
+      headers: { Authorization: `Bearer ${otherChainRefresh.data.accessToken}` },
     });
     assert.equal(authRes.status, 200);
     const authData = await authRes.json();
@@ -466,12 +472,67 @@ async function main() {
     const loginViaLinkedGoogle = await postJson(baseUrl, '/auth/google', {
       idToken: linkedGoogleToken,
       deviceId,
+      deviceName: '  Primary iPhone  ',
     });
     assert.equal(loginViaLinkedGoogle.status, 200);
     assert.equal(loginViaLinkedGoogle.data.isNewAccount, false);
     assert.equal(loginViaLinkedGoogle.data.user.id, appleLogin1.data.user.id);
 
-    console.log('e2e: all 10 auth & session assertions passed');
+    // 11. Connections: list -> revoke -> immediate 401, and POST /auth/logout
+    const secondDeviceId = `dev 2:${randomUUID()}`;
+    const secondDeviceLogin = await postJson(baseUrl, '/auth/google', {
+      idToken: linkedGoogleToken,
+      deviceId: secondDeviceId,
+      deviceName: '  Work Mac  ',
+    });
+    assert.equal(secondDeviceLogin.status, 200);
+
+    const listRes = await fetch(`${baseUrl}/me/connections`, { headers: authHeaders });
+    assert.equal(listRes.status, 200);
+    const connections = await listRes.json();
+    assert.deepEqual(
+      connections.map((c) => ({ id: c.id, kind: c.kind, name: c.name })),
+      [
+        { id: secondDeviceId, kind: 'device', name: 'Work Mac' },
+        { id: deviceId, kind: 'device', name: 'Primary iPhone' },
+      ],
+    );
+
+    const revokeRes = await fetch(
+      `${baseUrl}/me/connections/${encodeURIComponent(secondDeviceId)}`,
+      { method: 'DELETE', headers: authHeaders },
+    );
+    assert.equal(revokeRes.status, 204);
+
+    // Revoked device's access token is rejected immediately (401) and its refresh fails (401).
+    const afterRevokeProtected = await fetch(`${baseUrl}/test/protected`, {
+      headers: { Authorization: `Bearer ${secondDeviceLogin.data.accessToken}` },
+    });
+    assert.equal(afterRevokeProtected.status, 401);
+    const afterRevokeRefresh = await postJson(baseUrl, '/auth/refresh', {
+      refreshToken: secondDeviceLogin.data.refreshToken,
+    });
+    assert.equal(afterRevokeRefresh.status, 401);
+
+    const listAfterRevoke = await (await fetch(`${baseUrl}/me/connections`, { headers: authHeaders })).json();
+    assert.deepEqual(
+      listAfterRevoke.map((c) => c.id),
+      [deviceId],
+    );
+
+    // POST /auth/logout: missing token -> 400, unknown -> 204, known -> 204 + immediate 401.
+    assert.equal((await postJson(baseUrl, '/auth/logout', {})).status, 400);
+    assert.equal((await postJson(baseUrl, '/auth/logout', { refreshToken: 'unknown-rt' })).status, 204);
+    assert.equal(
+      (await postJson(baseUrl, '/auth/logout', { refreshToken: loginViaLinkedGoogle.data.refreshToken })).status,
+      204,
+    );
+    const afterLogoutProtected = await fetch(`${baseUrl}/test/protected`, {
+      headers: { Authorization: `Bearer ${loginViaLinkedGoogle.data.accessToken}` },
+    });
+    assert.equal(afterLogoutProtected.status, 401);
+
+    console.log('e2e: all 11 auth, session & connection assertions passed');
   } finally {
     process.off('SIGINT', cleanup);
     process.off('SIGTERM', cleanup);

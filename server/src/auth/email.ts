@@ -3,9 +3,9 @@ import type { Mailer } from '../mail/mailer';
 import { normalizeEmail, startEmailCode } from './emailCode';
 import {
   createSessionForIdentity,
-  type AuthSessionResult,
   type DatabaseClient,
   type ScopeLookup,
+  type SignupsMode,
 } from './session';
 import { verifyCredential } from './verifyCredential';
 
@@ -24,7 +24,7 @@ export {
 } from './emailCode';
 
 export interface EmailRouteResult {
-  status: 200 | 202 | 400 | 401;
+  status: 200 | 202 | 400 | 401 | 403;
   body: Record<string, unknown>;
 }
 
@@ -52,6 +52,7 @@ export async function handleEmailVerify(
   params: {
     body: Record<string, unknown> | null;
     jwtSecret: string;
+    signups: SignupsMode;
     getScopeStub?: ScopeLookup;
     now?: number;
   },
@@ -79,12 +80,17 @@ export async function handleEmailVerify(
       },
     };
   }
-  const result: AuthSessionResult = await createSessionForIdentity(database, {
+  const outcome = await createSessionForIdentity(database, {
     ...verified.identity,
     deviceId,
+    deviceName: params.body?.deviceName,
     jwtSecret: params.jwtSecret,
+    signups: params.signups,
     now: params.now,
     getScopeStub: params.getScopeStub,
   });
-  return { status: 200, body: { ...result } };
+  if (!outcome.ok) {
+    return { status: 403, body: { error: outcome.error } };
+  }
+  return { status: 200, body: { ...outcome.session } };
 }

@@ -243,7 +243,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 - MCP access token 是 JWT HS256：
   - 簽章金鑰為 `HKDF-SHA256(JWT_SECRET, salt="daydo-mcp", info="mcp-access-v1")`。
   - header `typ:"at+jwt"`。
-  - claims 為 `iss=origin`、`aud=origin`、`sub=userId`、`scope`、`client_id`、`iat`、`exp`。
+  - claims 為 `iss=origin`、`aud=origin`、`sub=userId`、`scope`、`client_id`、`sid=familyId`、`iat`、`exp`。
 - 不需要新 secret：金鑰不同，簽章就互相驗不過。
 - 縱深防禦：App 用的 `verifyAccessToken` 遇到 payload 帶 `aud`，或 header `typ` 是 `at+jwt`，直接拒絕。**不**要求 App token 帶新的 `aud`，因為現有 App token 沒有這個欄位。
 - MCP Bearer 檢查照 REF `serveMcp` 的順序：
@@ -251,7 +251,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
   2. `iss===origin`
   3. `new URL(aud).origin===origin`
   4. scope 含 `mcp`
-  5. 通過後取 `sub` 當 `userId`，並確認 `user` 存在。
+  5. 通過後取 `sub` 當 `userId`：token 帶 `sid` 時，以**單一 D1 查詢**（`oauthRefresh` inner join `user`）同時確認 `user` 存在且該 `familyId` 仍有未撤銷、未過期（`revokedAt IS NULL AND expiresAt > now`）的列，使 App 撤銷連線後立即 401；部署前已發、不帶 `sid` 的舊 token 沿用只確認 `user` 存在至到期。
 - 失敗時回 401，帶 CORS 與 `WWW-Authenticate: Bearer realm="daydo", resource_metadata="<origin>/.well-known/oauth-protected-resource", error="invalid_token"`。
 - 雙向測試：App token 打 `/` 要回 401；MCP token 打 API 主機的 `/sync/pull` 也要回 401。
 

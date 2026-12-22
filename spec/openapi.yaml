@@ -14,13 +14,14 @@ info:
     Model contract of the App's local `DayDoAPI`
     (DayDoCore/Sources/DayDoCore/API/DayDoAPI.swift, implemented by `LocalDayDoAPI`).
     The Cloudflare Worker does not expose these REST paths; its HTTP routes are
-    only `/auth/*`, `/me/avatar`, `/me/identities`, `/sync/*`, `/attachments/{id}/content`,
-    `/invites/*`, `/projects/{id}/members/*`, `/health`, and the MCP/OAuth
-    endpoints (see `server/README.md`). Only operations whose `operationId`
-    matches a tool in `server/src/mcp/registry.ts` (`spec/mcp.md` section 8)
+    only `/auth/*`, `/me/avatar`, `/me/identities`, `/me/connections`, `/me/connections/{id}`,
+    `/sync/*`, `/attachments/{id}/content`, `/invites/*`, `/projects/{id}/members/*`,
+    `/health`, and the MCP/OAuth endpoints (see `server/README.md`). Only operations whose
+    `operationId` matches a tool in `server/src/mcp/registry.ts` (`spec/mcp.md` section 8)
     correspond to MCP tools; all other operations here are local App API only
-    (except `/attachments/{attachment_id}/content`, `/auth/link`, and `/me/identities`,
-    which are Worker HTTP only; Worker auth/sync endpoints use camelCase keys per `spec/sync.md`).
+    (except `/attachments/{attachment_id}/content`, `/auth/*`, `/me/identities`,
+    `/me/connections`, and `/me/connections/{id}`, which are Worker HTTP only;
+    Worker auth/sync endpoints use camelCase keys per `spec/sync.md`).
 
     Conventions
     - JSON keys are snake_case.
@@ -47,6 +48,107 @@ servers:
 security:
   - bearer: []
 paths:
+  /auth/apple:
+    post:
+      operationId: auth_apple
+      security: []
+      description: Sign in with Apple. Worker HTTP only (camelCase keys). Optional `deviceName` is trimmed and stored when 1-64 chars; invalid values are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identityToken, nonce, deviceId]
+              properties:
+                identityToken: { type: string }
+                nonce: { type: string }
+                deviceId: { type: string }
+                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { description: Invalid credential, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /auth/google:
+    post:
+      operationId: auth_google
+      security: []
+      description: Sign in with Google. Worker HTTP only (camelCase keys). Optional `deviceName` is trimmed and stored when 1-64 chars; invalid values are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken, deviceId]
+              properties:
+                idToken: { type: string }
+                deviceId: { type: string }
+                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { description: Invalid credential, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /auth/email/verify:
+    post:
+      operationId: auth_email_verify
+      security: []
+      description: Sign in with a 6-digit email verification code. Worker HTTP only (camelCase keys). Optional `deviceName` is trimmed and stored when 1-64 chars; invalid values are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, deviceId]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string }
+                deviceId: { type: string }
+                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { description: Invalid, expired, used, or locked verification code, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /auth/refresh:
+    post:
+      operationId: auth_refresh
+      security: []
+      description: Rotates a refresh token and issues a new token pair. Worker HTTP only (camelCase keys). Optional `deviceName` is trimmed and stored when 1-64 chars; absent or invalid values leave the stored name unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RefreshSessionResponse" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { description: Invalid, expired, or revoked refresh token, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /auth/logout:
+    post:
+      operationId: auth_logout
+      security: []
+      description: Revokes the entire session chain of the given refresh token. No access token required; returns 204 whether or not the token is known. Worker HTTP only (camelCase keys).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "204": { description: Revoked (or unknown token) }
+        "400": { $ref: "#/components/responses/Invalid" }
   /auth/link:
     post:
       operationId: link_identity
@@ -81,6 +183,28 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LinkedIdentity" } } } }
         "401":
           description: Missing or invalid access token
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /me/connections:
+    get:
+      operationId: list_connections
+      description: Lists live devices (grouped by deviceId) and MCP clients (grouped by clientId) for the caller, newest `lastUsedAt` first. Worker HTTP only (camelCase keys).
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Connection" } } } }
+        "401":
+          description: Missing, invalid, or revoked access token
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /me/connections/{id}:
+    delete:
+      operationId: revoke_connection
+      description: Immediately revokes all of the caller's live sessions for `deviceId = id` and live OAuth refresh tokens / unused authorization codes for `clientId = id`. Idempotent (always 204); revoking the current device is allowed. Worker HTTP only.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: URL-encoded deviceId or OAuth clientId }
+      responses:
+        "204": { description: Revoked }
+        "401":
+          description: Missing, invalid, or revoked access token
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /members:
     get:
@@ -577,6 +701,36 @@ components:
     Error:
       type: object
       properties: { error: { type: string }, message: { type: string } }
+    AuthSessionResponse:
+      type: object
+      required: [accessToken, refreshToken, user, isNewAccount, hasData, meMemberId, inboxProjectId, avatarUrl]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        user: { type: object, required: [id], properties: { id: { type: string } } }
+        isNewAccount: { type: boolean }
+        hasData: { type: boolean }
+        meMemberId: { type: [string, "null"] }
+        inboxProjectId: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"] }
+    RefreshSessionResponse:
+      type: object
+      required: [accessToken, refreshToken, hasData, meMemberId, inboxProjectId, avatarUrl]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        hasData: { type: boolean }
+        meMemberId: { type: [string, "null"] }
+        inboxProjectId: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"] }
+    Connection:
+      type: object
+      required: [id, kind, name, lastUsedAt]
+      properties:
+        id: { type: string, description: Device ID (for kind=device) or OAuth client_id (for kind=mcp). }
+        kind: { type: string, enum: [device, mcp] }
+        name: { type: [string, "null"], description: Device display name or OAuth client_name; null if unset. }
+        lastUsedAt: { type: integer, description: Epoch milliseconds (max createdAt of live session / oauthRefresh rows). }
     LinkedIdentity:
       type: object
       required: [provider, createdAt]

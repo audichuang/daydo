@@ -10,6 +10,7 @@ export const POST = defineHandler(async (c) =>
     const result = await handleEmailVerify(deps.db, {
       body: await readJsonObject(c),
       jwtSecret: env.JWT_SECRET,
+      signups: env.SIGNUPS,
       getScopeStub: deps.getScopeStub,
     });
     return c.json(result.body, result.status);

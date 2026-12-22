@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import type { CloudContext } from 'void';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../db/schema';
-import { sha256Hex, signAccessToken } from '../src/auth/crypto';
+import { sha256Hex } from '../src/auth/crypto';
 import {
   EMAIL_CODE_MAX_ATTEMPTS,
   EMAIL_CODE_TTL_MS,
@@ -55,6 +55,16 @@ const { POST: postLinkRoute } = await import('../routes/auth/link');
 const { GET: getIdentitiesRoute } = await import('../routes/me/identities');
 const callPostLink = postLinkRoute as unknown as (c: CloudContext) => Promise<Response>;
 const callGetIdentities = getIdentitiesRoute as unknown as (c: CloudContext) => Promise<Response>;
+
+async function createOpenSession(
+  database: DatabaseClient,
+  params: Omit<Parameters<typeof createSessionForIdentity>[1], 'signups'>,
+) {
+  const res = await createSessionForIdentity(database, { ...params, signups: 'open' });
+  expect(res.ok).toBe(true);
+  if (!res.ok) throw new Error(res.error);
+  return res.session;
+}
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -142,6 +152,7 @@ describe('GET /me/identities route', () => {
       userId: 'user-1',
       scope: 'mcp',
       clientId: 'mcp-client',
+      sid: 'fam-1',
     });
     const mcpRes = await callGetIdentities(makeRouteContext({ d1, authorization: `Bearer ${mcpToken}` }));
     expect(mcpRes.status).toBe(401);
@@ -152,7 +163,7 @@ describe('GET /me/identities route', () => {
     activeD1 = d1;
     const database = db as unknown as DatabaseClient;
 
-    const alice = await createSessionForIdentity(database, {
+    const alice = await createOpenSession(database, {
       provider: 'apple',
       sub: 'apple-alice',
       email: 'hidden@privaterelay.appleid.com',
@@ -160,7 +171,7 @@ describe('GET /me/identities route', () => {
       jwtSecret: TEST_JWT_SECRET,
       now: NOW,
     });
-    const bob = await createSessionForIdentity(database, {
+    const bob = await createOpenSession(database, {
       provider: 'google',
       sub: 'google-bob',
       email: 'bob@gmail.com',
@@ -192,8 +203,13 @@ describe('GET /me/identities route', () => {
       { provider: 'google', email: 'bob@gmail.com', createdAt: NOW + 100 },
     ]);
 
-    // Deleted/unknown user returns 404.
-    const ghostToken = await signAccessToken('ghost-user', TEST_JWT_SECRET);
+    // Deleted/unknown user with a legacy token (no sid) returns 404.
+    const ghostToken = await new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('ghost-user')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(new TextEncoder().encode(TEST_JWT_SECRET));
     const ghostRes = await callGetIdentities(
       makeRouteContext({ d1, authorization: `Bearer ${ghostToken}` }),
     );
@@ -235,7 +251,7 @@ describe('handleAuthLink', () => {
     const apple = await makeKeyFixture('RS256', 'a-400');
     const google = await makeKeyFixture('RS256', 'g-400');
 
-    const user = await createSessionForIdentity(database, {
+    const user = await createOpenSession(database, {
       provider: 'apple',
       sub: 'apple-400',
       email: 'a@privaterelay.appleid.com',
@@ -279,7 +295,7 @@ describe('handleAuthLink', () => {
     const google = await makeKeyFixture('RS256', 'g-link-1');
     const mail = fakeMailer();
 
-    const initial = await createSessionForIdentity(database, {
+    const initial = await createOpenSession(database, {
       provider: 'apple',
       sub: 'apple-sub-main',
       email: 'relay@privaterelay.appleid.com',
@@ -361,7 +377,7 @@ describe('handleAuthLink', () => {
     expect(replayEmail).toEqual({ status: 401, body: { error: 'Invalid or expired code' } });
 
     // Signing in on Mac with Google or Email resolves to the exact same userId!
-    const macGoogle = await createSessionForIdentity(database, {
+    const macGoogle = await createOpenSession(database, {
       provider: 'google',
       sub: 'google-sub-main',
       email: 'me@gmail.com',
@@ -372,7 +388,7 @@ describe('handleAuthLink', () => {
     expect(macGoogle.user.id).toBe(initial.user.id);
     expect(macGoogle.isNewAccount).toBe(false);
 
-    const macEmail = await createSessionForIdentity(database, {
+    const macEmail = await createOpenSession(database, {
       provider: 'email',
       sub: 'me@example.com',
       email: 'me@example.com',
@@ -391,7 +407,7 @@ describe('handleAuthLink', () => {
     const google = await makeKeyFixture('RS256', 'g-link-2');
     const otherKey = await makeKeyFixture('ES256', 'a-wrong');
 
-    const user = await createSessionForIdentity(database, {
+    const user = await createOpenSession(database, {
       provider: 'google',
       sub: 'google-starter',
       email: 'starter@gmail.com',
@@ -481,7 +497,7 @@ describe('handleAuthLink', () => {
     const google = await makeKeyFixture('RS256', 'g-conflict');
     const mail = fakeMailer();
 
-    const userA = await createSessionForIdentity(database, {
+    const userA = await createOpenSession(database, {
       provider: 'apple',
       sub: 'apple-a',
       email: 'a@privaterelay.appleid.com',
@@ -489,7 +505,7 @@ describe('handleAuthLink', () => {
       jwtSecret: TEST_JWT_SECRET,
       now: NOW,
     });
-    const userB = await createSessionForIdentity(database, {
+    const userB = await createOpenSession(database, {
       provider: 'google',
       sub: 'google-b',
       email: 'b@gmail.com',
@@ -497,7 +513,7 @@ describe('handleAuthLink', () => {
       jwtSecret: TEST_JWT_SECRET,
       now: NOW + 1,
     });
-    const userC = await createSessionForIdentity(database, {
+    const userC = await createOpenSession(database, {
       provider: 'email',
       sub: 'c@example.com',
       email: 'c@example.com',
@@ -555,7 +571,7 @@ describe('handleAuthLink', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mail = fakeMailer();
 
-    const user = await createSessionForIdentity(database, {
+    const user = await createOpenSession(database, {
       provider: 'apple',
       sub: 'apple-email-rules',
       email: null,
@@ -624,7 +640,7 @@ describe('handleAuthLink', () => {
     const { db } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const u1 = await createSessionForIdentity(database, {
+    const u1 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'race-u1',
       email: null,
@@ -632,7 +648,7 @@ describe('handleAuthLink', () => {
       jwtSecret: TEST_JWT_SECRET,
       now: NOW,
     });
-    const u2 = await createSessionForIdentity(database, {
+    const u2 = await createOpenSession(database, {
       provider: 'apple',
       sub: 'race-u2',
       email: null,
@@ -684,7 +700,7 @@ describe('handleAuthLink', () => {
     const { db, trace } = createTestD1();
     const database = db as unknown as DatabaseClient;
 
-    const u = await createSessionForIdentity(database, {
+    const u = await createOpenSession(database, {
       provider: 'apple',
       sub: 'batch-u1',
       email: 'batch@privaterelay.appleid.com',

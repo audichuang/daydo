@@ -155,13 +155,13 @@ describe('authorization_code grant', () => {
     expect(status).toBe(200);
     expectNoStore(res);
     expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'mcp offline_access' });
+    const familyId = (sqlite.prepare('SELECT familyId FROM oauthCode').get() as Json).familyId;
     await expect(verifyMcpAccessToken(body.access_token as string, SECRET, ORIGIN)).resolves.toEqual({
       userId: 'user-1',
       clientId: CLIENT_ID,
       scope: 'mcp offline_access',
+      sid: familyId,
     });
-
-    const familyId = (sqlite.prepare('SELECT familyId FROM oauthCode').get() as Json).familyId;
     expect(await refreshRow(sqlite, body.refresh_token as string)).toMatchObject({
       familyId,
       userId: 'user-1',
@@ -317,6 +317,7 @@ describe('refresh_token grant', () => {
       userId: 'user-1',
       clientId: CLIENT_ID,
       scope: 'mcp',
+      sid: 'family-1',
     });
     expect(await refreshRow(sqlite, rt)).toMatchObject({ revokedAt: later, replacedBy: await sha256Hex(successor) });
     expect(await refreshRow(sqlite, successor)).toMatchObject({

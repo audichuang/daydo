@@ -129,6 +129,7 @@ async function main() {
     APPLE_AUDIENCE,
     GOOGLE_AUDIENCE,
     GOOGLE_JWKS_URL: `${jwks.baseUrl}/google/keys`,
+    SIGNUPS: 'open',
   };
 
   let devChild = null;

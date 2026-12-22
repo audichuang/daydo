@@ -28,9 +28,9 @@ case "${1:-}" in
       (cd "$DIR/server" && npm ci --no-audit --no-fund) || exit 1
     fi
     SECRET="dryrun-local-jwt-secret-$(openssl rand -hex 16)"
-    (cd "$DIR/server" && JWT_SECRET="$SECRET" MCP_HOST=localhost ./node_modules/.bin/void db migrate) || exit 1
+    (cd "$DIR/server" && JWT_SECRET="$SECRET" MCP_HOST=localhost SIGNUPS=open ./node_modules/.bin/void db migrate) || exit 1
     tmux -L "$SOCK" new-session -d -s srv -x 200 -y 50 -c "$DIR/server" \
-      -e JWT_SECRET="$SECRET" -e MCP_HOST=localhost \
+      -e JWT_SECRET="$SECRET" -e MCP_HOST=localhost -e SIGNUPS=open \
       /bin/sh -c "./node_modules/.bin/vite --port $PORT --host 127.0.0.1 --strictPort > $DIR/vite.log 2>&1"
     i=0
     until curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; do
