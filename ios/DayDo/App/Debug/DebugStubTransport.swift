@@ -771,7 +771,7 @@ actor DebugStubTransport: SyncTransport {
         }
 
         if method == "GET" && path == "/invites/slow-ok" {
-            try await Task.sleep(for: .milliseconds(2500))
+            try await Task.sleep(for: Self.slowInviteDelay)
             let expiresAt = EpochMillis(Date().addingTimeInterval(7 * 86400).timeIntervalSince1970 * 1000)
             return try jsonResponse(200, [
                 "projectName": "家庭採買",
@@ -782,17 +782,20 @@ actor DebugStubTransport: SyncTransport {
         }
 
         if method == "GET" && path == "/invites/slow-404" {
-            try await Task.sleep(for: .milliseconds(2500))
+            try await Task.sleep(for: Self.slowInviteDelay)
             return try jsonResponse(404, ["error": "Invite not found"])
         }
 
         if method == "GET" && path == "/invites/slow-500" {
-            try await Task.sleep(for: .milliseconds(2500))
+            try await Task.sleep(for: Self.slowInviteDelay)
             return try jsonResponse(500, ["error": "Server busy"])
         }
 
         return try jsonResponse(404, ["error": "Not found"])
     }
+
+    /// app.open(_:) on the iPad simulator can take over 3 s before a UI test sees the loading state.
+    private static let slowInviteDelay: Duration = .seconds(6)
 
     private func jsonResponse(_ status: Int, _ object: Any) throws -> SyncHTTPResponse {
         let data = try JSONSerialization.data(withJSONObject: object)

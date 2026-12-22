@@ -1013,7 +1013,7 @@ final class DayDoFlowTests: XCTestCase {
         // 1. loading -> loaded updates in place without closing/reopening the sheet.
         app.open(URL(string: "daydo://invite/slow-ok")!)
         XCTAssertTrue(app.staticTexts["正在讀取邀請資訊…"].waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertEqual(app.staticTexts["清單邀請"].value as? String, "appear:1", "Sheet should not dismiss and reopen during loading -> loaded")
         app.buttons["關閉"].tap()
         XCTAssertTrue(app.staticTexts["清單邀請"].waitForNonExistence(timeout: 3))
@@ -1023,7 +1023,7 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["正在讀取邀請資訊…"].waitForExistence(timeout: 3), app.debugDescription)
         app.buttons["關閉"].tap()
         XCTAssertTrue(app.staticTexts["清單邀請"].waitForNonExistence(timeout: 3))
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 6)
         XCTAssertFalse(app.staticTexts["清單邀請"].exists, "Closed invite sheet should not reopen on 404 error")
 
         // 3. Closing during loading suppresses SyncError.retryable (500) from reopening the sheet.
@@ -1031,7 +1031,7 @@ final class DayDoFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["正在讀取邀請資訊…"].waitForExistence(timeout: 3), app.debugDescription)
         app.buttons["關閉"].tap()
         XCTAssertTrue(app.staticTexts["清單邀請"].waitForNonExistence(timeout: 3))
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 6)
         XCTAssertFalse(app.staticTexts["清單邀請"].exists, "Closed invite sheet should not reopen on SyncError.retryable")
     }
 
@@ -1317,7 +1317,7 @@ final class DayDoFlowTests: XCTestCase {
         app.buttons["meProfile.submit"].tap()
 
         XCTAssertTrue(app.staticTexts["你的名字"].waitForNonExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 12), app.debugDescription)
         app.buttons["關閉"].tap()
         XCTAssertTrue(app.staticTexts["清單邀請"].waitForNonExistence(timeout: 3), app.debugDescription)
 
@@ -1337,7 +1337,7 @@ final class DayDoFlowTests: XCTestCase {
         app.buttons["meProfile.submit"].tap()
 
         XCTAssertTrue(app.staticTexts["你的名字"].waitForNonExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["小安 邀請你加入「家庭採買」"].waitForExistence(timeout: 12), app.debugDescription)
     }
 
     @MainActor
