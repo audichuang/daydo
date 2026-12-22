@@ -417,7 +417,7 @@ describe('DELETE /me/connections/:id — immediate cut-off, isolation, oauthCode
     );
     expect(res1.status).toBe(204);
     // Single batch for revoke (after requireUser's single direct liveness check).
-    expect(h.world.trace.batches).toEqual([3]);
+    expect(h.world.trace.batches).toEqual([4]);
 
     const res2 = await deleteConnection(
       makeContext({
@@ -503,6 +503,23 @@ describe('DELETE /me/connections/:id — immediate cut-off, isolation, oauthCode
       familyId: 'fam-1',
       now,
     });
+    // A consent page still open for the same client, and one for another client that must survive.
+    await db.insert(schema.oauthPending).values(
+      ['mcp-tool', 'mcp-other'].map((clientId) => ({
+        id: `pending-${clientId}`,
+        clientId,
+        redirectUri: 'https://example.com/cb',
+        codeChallenge: 'c',
+        scope: 'mcp',
+        bindHash: 'b',
+        provider: 'google',
+        nonce: 'n',
+        userId: alice.user.id,
+        consentTokenHash: 't',
+        createdAt: now,
+        expiresAt: now + 600_000,
+      })),
+    );
     // Also create a fresh unused authorization code for the same client (approved seconds before revoke).
     const verifier = 'verifier-for-revoke-code-check-0123456789abcdef';
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -583,6 +600,9 @@ describe('DELETE /me/connections/:id — immediate cut-off, isolation, oauthCode
       { database: db, secret: SECRET, now: now + 1_000 },
     );
     expect(codeRes.status).toBe(400);
+
+    const pendings = await db.select().from(schema.oauthPending);
+    expect(pendings.filter((row) => row.consumedAt === null).map((row) => row.clientId)).toEqual(['mcp-other']);
   });
 
   it('legacy tokens without sid keep working for both App routes and MCP until expiry', async () => {

@@ -237,7 +237,7 @@ export async function createSessionForIdentity(
     };
   }
 
-  if (params.signups === 'closed') {
+  if (params.signups !== 'open') {
     return { ok: false, error: 'registration_closed' };
   }
 

@@ -1,4 +1,4 @@
-import { device, oauthClient, oauthCode, oauthRefresh, session } from '@schema';
+import { device, oauthClient, oauthCode, oauthPending, oauthRefresh, session } from '@schema';
 import { and, eq, gt, isNull, sql } from 'void/db';
 import { systemNow } from '../clock';
 import type { DatabaseClient } from './session';
@@ -101,6 +101,17 @@ export async function revokeConnection(
           eq(oauthCode.userId, params.userId),
           eq(oauthCode.clientId, params.id),
           isNull(oauthCode.usedAt),
+        ),
+      ),
+    // A consent page left open must not reconnect the client after the revoke.
+    database
+      .update(oauthPending)
+      .set({ consumedAt: now })
+      .where(
+        and(
+          eq(oauthPending.userId, params.userId),
+          eq(oauthPending.clientId, params.id),
+          isNull(oauthPending.consumedAt),
         ),
       ),
   ]);

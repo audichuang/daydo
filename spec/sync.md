@@ -74,7 +74,8 @@
 - 「全部」與日曆的成員篩選按「指派人，沒指派就看清單擁有者」算歸屬，收件匣一律算自己的：收件匣不能共享，所以對方的收件匣不會同步過來；若異常 client 共享了收件匣，裡面的任務會被算成自己的。
 - 把成員移出清單不會清掉他在那份清單的指派，那些任務仍算他的。成員篩選只列「自己＋還跟你共用未封存清單的人」，所以把對方移出最後一份共享清單後，整排篩選會消失，「全部」會連同仍指派給他的任務一起顯示；要再分得出來，先把那些任務改指派或取消指派。
 - 同信箱不會與 Google／Apple 帳號自動合併，兩個既有帳號也無法合併（要共用同一個帳號，需先登入其中一個並在設定頁透過 `POST /auth/link` 連結另一種登入方式，不能先各自建立再合併）；亦不提供解除綁定登入方式。
-- 對方若取得仍有效的 access token（且能通過 Cloudflare Access），可透過 `POST /auth/link` 留下持續有效的登入方式；目前沒有解除綁定。
+- 對方若取得仍有效的 access token（且能通過 Cloudflare Access），可透過 `POST /auth/link` 留下持續有效的登入方式；目前沒有解除綁定。撤銷裝置不會移除那台裝置期間新連結的登入方式：遺失的手機若可能已被解鎖，撤銷後要再看設定頁的「登入方式」有沒有陌生項目。
+- 撤銷 AI 連線的瞬間，該工具剛好在換取第一組 token（用掉授權碼與寫入 refresh 之間的毫秒空檔），這次授權會留下來；它仍列在連線清單，再撤銷一次即可。
 - Email 登入或連結時伺服器已消耗驗證碼但回應遺失：重按會看到驗證碼錯誤，實際上可能已成功（連結的情況 App 遇到 5xx 或回應遺失會先查 `GET /me/identities` 確認）。
 - 寄送 Email 驗證碼（`POST /auth/email/start`）一律回 202，超過限速或鎖定時畫面仍顯示已寄出。
 - Mac 版沒有 Apple 登入：只綁了 Apple 的帳號要先在 iPhone／iPad 的設定頁連結 Google 或 Email，才能在 Mac 登入。
@@ -193,7 +194,7 @@
   - 過期的 `emailCode` 列由既有的每小時 OAuth 清理一併刪除，保留到過期後 24 小時，跨碼鎖定要加總的列都還在。
 - 帳號用 `(provider, sub)` 識別，不用 email 自動合併帳號：Apple 可能給隱藏的轉寄 email。要讓多種登入方式共用同一個帳號，登入後在設定頁呼叫 `POST /auth/link`（需帶登入的 access token），以與登入相同的規則驗證第二種憑證（Apple／Google token 驗簽、信箱驗證碼沿用相同消耗與猜錯鎖定規則）；該 `(provider, sub)` 已屬目前帳號時回 200（冪等），屬於別的帳號回 409 `{error:"identity_in_use"}`（不合併、不轉移），其餘新增 `identity` 列綁到目前帳號並回 200，成功一律回傳目前帳號的身分清單。`GET /me/identities` 回傳 `[{provider, email?, createdAt}]`（`email` 只回該身分登入或連結時取得的位址，Apple 隱藏轉寄信箱照原樣）。不提供解除綁定，兩個既有帳號亦無法合併。
 - Worker 自己發 token：access token 為 JWT，1 小時，帶 `sid`（session 的 `chainId`）；`requireUser` 驗簽後若 token 帶 `sid`，會查 D1 確認該鏈仍有未撤銷且未過期的 `session` 列，撤銷裝置或登出立即回 401（部署前已發、不帶 `sid` 的舊 token 有效至到期）。refresh token 90 天，每次使用就換一組新的，D1 只存雜湊值。
-- **裝置名稱與連線撤銷**：`/auth/apple`、`/auth/google`、`/auth/email/verify`、`/auth/refresh` 皆可選帶 `deviceName`（去頭尾空白後 1–64 字元才寫入 `device.name`，無效或省略時靜默略過、不清除既有值）。`GET /me/connections` 回傳使用者所有仍有效的裝置（依 `deviceId` 分組，`lastUsedAt` 為有效 session 的最大 `createdAt`）與 MCP 應用（依 `clientId` 分組，`name` 為 `oauthClient.clientName`，`lastUsedAt` 為有效 `oauthRefresh` 的最大 `createdAt`），依 `lastUsedAt` 新到舊排序。`DELETE /me/connections/<id>` 在單一 D1 batch 內撤銷呼叫者在該 `deviceId` 的未撤銷 `session`、該 `clientId` 的未撤銷 `oauthRefresh`、並把該 `clientId` 未使用的 `oauthCode` 標成已用，一律回 204（冪等，允許撤銷目前裝置）。`POST /auth/logout` 帶 `{refreshToken}`（不需 access token）撤銷該 token 整條 session 鏈，無論 token 是否存在皆回 204（缺 `refreshToken` 回 400）。
+- **裝置名稱與連線撤銷**：`/auth/apple`、`/auth/google`、`/auth/email/verify`、`/auth/refresh` 皆可選帶 `deviceName`（去頭尾空白後 1–64 字元才寫入 `device.name`，無效或省略時靜默略過、不清除既有值）。`GET /me/connections` 回傳使用者所有仍有效的裝置（依 `deviceId` 分組，`lastUsedAt` 為有效 session 的最大 `createdAt`）與 MCP 應用（依 `clientId` 分組，`name` 為 `oauthClient.clientName`，`lastUsedAt` 為有效 `oauthRefresh` 的最大 `createdAt`），依 `lastUsedAt` 新到舊排序。`DELETE /me/connections/<id>` 在單一 D1 batch 內撤銷呼叫者在該 `deviceId` 的未撤銷 `session`、該 `clientId` 的未撤銷 `oauthRefresh`、並把該 `clientId` 未使用的 `oauthCode` 與還開著的授權頁（`oauthPending`）標成已用，一律回 204（冪等，允許撤銷目前裝置）。`POST /auth/logout` 帶 `{refreshToken}`（不需 access token）撤銷該 token 整條 session 鏈，無論 token 是否存在皆回 204（缺 `refreshToken` 回 400）。
 - **註冊預設關閉（`SIGNUPS`）**：環境變數 `SIGNUPS` 為 `open` | `closed`，預設 `closed`。關閉時，三個登入端點遇到未知 `(provider, sub)` 不建立任何資料列，直接回 403 `{error:"registration_closed"}`；既有帳號登入與 `POST /auth/link` 照常運作，`/auth/email/start` 行為不變。
 - **refresh 寬限期**：正常換發後 10 分鐘內且後繼 token 尚未被使用時，以舊 refresh token 重試視為遺失回應重試，撤銷該未使用的後繼 token 並換發新的一組；其餘重複使用撤銷整條 session 鏈並回 401。
 - 登入與 refresh 回應另帶 `hasData`（伺服器上已經有這個使用者的收件匣，等同 `inboxProjectId` 不是 null）、`meMemberId`（綁定的「我」，還沒有就是 null）、`inboxProjectId`（收件匣的定義：自己範圍裡 `isInbox` 為真、沒有 `deletedAt` 也沒有 `purgedAt` 的清單；有多個時取 `serverSeq` 最小的；沒有就是 null。MCP／ICS 的 snapshot 沿用同一個定義）、`avatarUrl`（D1 `user.avatarUrl`，可為 null）。App 依「已定的決策」的第一次登入規則處理。
@@ -214,7 +215,7 @@
 | PUT | `/me/avatar` | `{avatarUrl}`（限 `https:` 且 host 為 `googleusercontent.com`、最多 2048 字元）→ `{avatarUrl}`，更新 D1 `user.avatarUrl` |
 | GET | `/me/identities` | 需登入；回傳目前帳號已連結的登入方式清單 `[{provider, email?, createdAt}]`（`email` 只回該身分登入／連結時拿到的信箱，Apple 隱藏轉寄信箱照原樣） |
 | GET | `/me/connections` | 需登入；回傳目前帳號仍有效的裝置與 MCP 連線 `[{id, kind: "device" \| "mcp", name, lastUsedAt}]`，依 `lastUsedAt` 新到舊排序 |
-| DELETE | `/me/connections/<id>` | 需登入；URL-encoded `deviceId` 或 OAuth `clientId`，在單一 batch 撤銷呼叫者自己的 `session`、`oauthRefresh` 與未用 `oauthCode`，一律 204（冪等，可撤銷目前裝置） |
+| DELETE | `/me/connections/<id>` | 需登入；URL-encoded `deviceId` 或 OAuth `clientId`，在單一 batch 撤銷呼叫者自己的 `session`、`oauthRefresh`、未用 `oauthCode` 與開著的 `oauthPending`，一律 204（冪等，可撤銷目前裝置） |
 | POST | `/auth/link` | 需登入；body 擇一 `{provider:"apple", identityToken, nonce}`、`{provider:"google", idToken}`、`{provider:"email", email, code}`，以與登入相同的驗證規則驗憑證。已屬自己回 200（冪等）；屬他人回 409 `{error:"identity_in_use"}`（不合併、不轉移）；否則新增 `identity` 列回 200。成功回傳目前帳號的身分清單 `[{provider, email?, createdAt}]`（不做解除綁定） |
 | DELETE | `/account` | 刪除帳號與所有資料（之後做，上架前必須有） |
 | POST | `/sync/push` | `{deviceId, ops: [{opId, hlc, entity, entityId, op, fields, row}]}`（最多 200）→ `{results: [{opId, status, reason?, row, clocks}], serverTime}`，`results` 與 `ops` 同順序；`serverTime` 是 HLC 字串（`<ms>:<counter>:server`） |
