@@ -10,10 +10,7 @@ declare module 'void' {
   }
 }
 
-export async function requireUser(
-  c: CloudContext,
-  options?: { now?: number },
-): Promise<string | Response> {
+export async function requireUser(c: CloudContext): Promise<string | Response> {
   const header = c.req.header('Authorization');
   if (!header) {
     return c.json({ error: 'Unauthorized' }, 401);
@@ -33,7 +30,7 @@ export async function requireUser(
     const live = await isSessionChainLive(deps.db, {
       userId: verified.userId,
       chainId: verified.sid,
-      now: options?.now ?? deps.getNow(),
+      now: deps.getNow(),
     });
     if (!live) {
       return c.json({ error: 'Unauthorized' }, 401);

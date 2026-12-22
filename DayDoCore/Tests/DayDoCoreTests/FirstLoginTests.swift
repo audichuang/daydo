@@ -40,8 +40,8 @@ private let firstLoginEnabled = firstLoginBaseURL != nil && firstLoginGoogleIdTo
         let transport = HTTPSyncTransport(baseURL: baseURL)
         let tokensA = InMemorySyncTokenStore()
         let tokensB = InMemorySyncTokenStore()
-        let syncA = SyncEngine(database: dbA, transport: transport, tokenStore: tokensA, clock: clockA.clock)
-        let syncB = SyncEngine(database: dbB, transport: transport, tokenStore: tokensB, clock: clockB.clock)
+        let syncA = SyncEngine(database: dbA, transport: transport, tokenStore: tokensA, clock: clockA.clock, deviceName: "iPhone")
+        let syncB = SyncEngine(database: dbB, transport: transport, tokenStore: tokensB, clock: clockB.clock, deviceName: "iPad")
 
         // Phone A bootstraps locally and creates tasks in inbox and 工作 before signing in.
         try await apiA.bootstrap()
@@ -129,5 +129,30 @@ private let firstLoginEnabled = firstLoginBaseURL != nil && firstLoginGoogleIdTo
 
         let serverSnap = try await fetchServerSnapshot(transport: transport, accessToken: try #require(tokensA.accessToken))
         #expect(snapA == serverSnap)
+
+        // Phone A cuts phone B off: B's unexpired access token stops working at once, A keeps going.
+        let connections = try await syncA.listConnections()
+        #expect(connections.filter(\.isCurrentDevice).map(\.name) == ["iPhone"])
+        let deviceB = try #require(connections.first { !$0.isCurrentDevice })
+        #expect(deviceB.kind == .device && deviceB.name == "iPad")
+        try await syncA.revokeConnection(id: deviceB.id)
+        #expect(try await syncA.listConnections().map(\.name) == ["iPhone"])
+        await #expect(throws: SyncError.signedOut) { try await syncB.syncNow() }
+        _ = try await syncA.syncNow()
+
+        // Signing out also ends the server session, so a copied token is useless afterwards.
+        let copiedAccessToken = try #require(tokensA.accessToken)
+        try await syncA.signOut()
+        var status = 0
+        for _ in 0 ..< 50 where status != 401 {
+            try await Task.sleep(for: .milliseconds(100))
+            status = try await transport.send(
+                method: "GET",
+                path: "/me/connections",
+                headers: ["Authorization": "Bearer \(copiedAccessToken)"],
+                body: nil
+            ).status
+        }
+        #expect(status == 401)
     }
 }
