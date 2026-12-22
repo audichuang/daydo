@@ -75,6 +75,9 @@ final class AppModel {
     var isLoadingIdentities = false
     var identitiesLoaded = false
     private var identitiesGeneration: UInt64 = 0
+    var connections: [AccountConnection] = []
+    var connectionsLoaded = false
+    private var connectionsGeneration: UInt64 = 0
     private(set) var isConfirmingSignOut = false
     private var isSigningOut = false
     /// Blocks new local mutations while sign-out confirmation or sign-out is active so
@@ -929,7 +932,8 @@ final class AppModel {
         let engine = store.makeSyncEngine(
             transport: resolvedTransport,
             tokenStore: syncEnabled ? tokenStore : InMemorySyncTokenStore(),
-            attachToAPI: syncEnabled
+            attachToAPI: syncEnabled,
+            deviceName: isMac ? "Mac" : UIDevice.current.model
         )
         self.syncEngine = engine
         self.sharing = syncEnabled
@@ -1415,6 +1419,42 @@ final class AppModel {
         }
     }
 
+    @discardableResult
+    func loadConnections() async throws -> [AccountConnection] {
+        guard syncEnabled, isSignedIn else { return [] }
+        connectionsGeneration &+= 1
+        let generation = connectionsGeneration
+        do {
+            let list = try await syncEngine.listConnections()
+            guard connectionsGeneration == generation, isSignedIn else {
+                return connections
+            }
+            connections = list
+            connectionsLoaded = true
+            return list
+        } catch {
+            _ = await handleErrorIfSignedOut(error)
+            guard connectionsGeneration == generation else {
+                return connections
+            }
+            throw error
+        }
+    }
+
+    func revokeConnection(id: String) async throws {
+        guard syncEnabled, isSignedIn else { return }
+        do {
+            try await syncEngine.revokeConnection(id: id)
+        } catch {
+            _ = await handleErrorIfSignedOut(error)
+            throw error
+        }
+        // Drop the row here instead of reloading, so a failed reload is not reported as a failed revoke.
+        // The bump discards a list that was requested before the revoke.
+        connectionsGeneration &+= 1
+        connections.removeAll { $0.id == id }
+    }
+
     func signIn(with credential: SyncAuthCredential, displayName: String? = nil, avatarUrl: String? = nil) async throws {
         try await runSignInFlow(credential: credential, displayName: displayName, avatarUrl: avatarUrl) {
             try await self.syncEngine.signIn(with: credential)
@@ -1432,6 +1472,7 @@ final class AppModel {
         startSyncObservers()
         do {
             _ = try await perform()
+            connectionsGeneration &+= 1
             recordSignedInProvider(for: credential)
             isSignedIn = true
             await reloadData()
@@ -1444,6 +1485,7 @@ final class AppModel {
             if !stillSignedIn {
                 stopSyncObservers()
             } else if let syncError = error as? SyncError, case .retryable = syncError {
+                connectionsGeneration &+= 1
                 recordSignedInProvider(for: credential)
                 isSignedIn = true
                 await reloadData()
@@ -1647,6 +1689,9 @@ final class AppModel {
         linkedIdentities = []
         isLoadingIdentities = false
         identitiesLoaded = false
+        connectionsGeneration &+= 1
+        connections = []
+        connectionsLoaded = false
         isSignedIn = false
         revision += 1
         scheduleWidgetReload()

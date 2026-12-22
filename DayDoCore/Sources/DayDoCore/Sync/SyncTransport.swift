@@ -201,6 +201,7 @@ public enum SharingError: Error, LocalizedError, Sendable, Equatable {
 public enum AuthError: Error, LocalizedError, Sendable, Equatable {
     case identityInUse
     case invalidCode
+    case registrationClosed
     case invalidCredentials(String)
     case badRequest(String)
     case differentAccount(AuthLoginResponse)
@@ -212,6 +213,8 @@ public enum AuthError: Error, LocalizedError, Sendable, Equatable {
             return "這個登入方式已經屬於另一個 DayDo 帳號"
         case .invalidCode:
             return "驗證碼錯誤或已過期，請再試一次"
+        case .registrationClosed:
+            return "目前不開放新帳號，請用原本的登入方式登入"
         case .invalidCredentials, .badRequest:
             return "驗證失敗，請再試一次"
         case .differentAccount:

@@ -42,11 +42,12 @@ private func jsonHTTP(_ status: Int, _ object: Any) -> SyncHTTPResponse {
 @Suite struct AuthAccountLinkTests {
     private func makeEngine(
         tokenStore: InMemorySyncTokenStore = InMemorySyncTokenStore(accessToken: "acc-1", refreshToken: "ref-1"),
+        deviceName: String? = nil,
         handler: @escaping @Sendable (RecordingAuthTransport.RecordedRequest) async throws -> SyncHTTPResponse
     ) throws -> (SyncEngine, RecordingAuthTransport, InMemorySyncTokenStore) {
         let db = try AppDatabase.inMemory()
         let transport = RecordingAuthTransport(handler: handler)
-        let engine = SyncEngine(database: db, transport: transport, tokenStore: tokenStore)
+        let engine = SyncEngine(database: db, transport: transport, tokenStore: tokenStore, deviceName: deviceName)
         return (engine, transport, tokenStore)
     }
 
@@ -464,5 +465,287 @@ private func jsonHTTP(_ status: Int, _ object: Any) -> SyncHTTPResponse {
         #expect(AuthError.invalidCode.errorDescription == "驗證碼錯誤或已過期，請再試一次")
         #expect(AuthError.identityInUse.errorDescription == "這個登入方式已經屬於另一個 DayDo 帳號")
         #expect(AuthError.linkUnconfirmed([]).errorDescription == "無法確認是否已連結，請看上方清單")
+        #expect(AuthError.registrationClosed.errorDescription == "目前不開放新帳號，請用原本的登入方式登入")
+    }
+
+    @Test func authAndRefreshRequestsCarryDeviceNameWhenSetAndOmitWhenNil() async throws {
+        func makeHandler() -> @Sendable (RecordingAuthTransport.RecordedRequest) async throws -> SyncHTTPResponse {
+            return { req in
+                switch (req.method, req.path) {
+                case ("POST", "/auth/google"), ("POST", "/auth/apple"), ("POST", "/auth/email/verify"):
+                    return jsonHTTP(200, [
+                        "accessToken": "acc-1",
+                        "refreshToken": "ref-1",
+                        "user": ["id": "u-1"],
+                        "isNewAccount": true,
+                        "hasData": false,
+                        "meMemberId": NSNull(),
+                        "inboxProjectId": NSNull(),
+                        "avatarUrl": NSNull(),
+                    ])
+                case ("POST", "/auth/refresh"):
+                    return jsonHTTP(200, [
+                        "accessToken": "acc-2",
+                        "refreshToken": "ref-2",
+                        "hasData": false,
+                        "meMemberId": NSNull(),
+                        "inboxProjectId": NSNull(),
+                        "avatarUrl": NSNull(),
+                    ])
+                case ("POST", "/sync/push"):
+                    var results: [[String: Any]] = []
+                    if case let .array(ops) = req.bodyJSON?["ops"] {
+                        for op in ops {
+                            if case let .object(dict) = op, let opId = dict["opId"]?.stringValue {
+                                results.append(["opId": opId, "status": "applied"])
+                            }
+                        }
+                    }
+                    return jsonHTTP(200, ["results": results, "serverTime": "0000000001000:0000:srv"])
+                case ("POST", "/sync/pull"):
+                    return jsonHTTP(200, ["scopes": [], "members": []])
+                case ("GET", "/me/identities"):
+                    if req.headers["Authorization"] == "Bearer acc-1" {
+                        return jsonHTTP(401, ["error": "Unauthorized"])
+                    }
+                    return jsonHTTP(200, [])
+                default:
+                    return jsonHTTP(204, [:])
+                }
+            }
+        }
+
+        // 1. With deviceName set via DeviceStore.makeSyncEngine
+        let storeNamed = try DeviceStore.inMemory()
+        let transportNamed = RecordingAuthTransport(handler: makeHandler())
+        let engineNamed = storeNamed.makeSyncEngine(
+            transport: transportNamed,
+            tokenStore: InMemorySyncTokenStore(),
+            attachToAPI: false,
+            deviceName: "Mac"
+        )
+        _ = try await engineNamed.signIn(with: .google(idToken: "g-1"))
+        _ = try await engineNamed.signIn(with: .apple(identityToken: "a-1", nonce: "n-1"))
+        _ = try await engineNamed.signIn(with: .email(email: "a@example.com", code: "123456"))
+        // Refresh path #1: performTokenRefresh (triggered by 401 on authorized request)
+        _ = try await engineNamed.listIdentities()
+        // Refresh path #2: refreshLoginState
+        _ = try await engineNamed.refreshLoginState(for: AuthLoginResponse(
+            accessToken: "acc-p",
+            refreshToken: "ref-p",
+            user: AuthLoginUser(id: "u-2"),
+            isNewAccount: false,
+            hasData: false,
+            meMemberId: nil,
+            inboxProjectId: nil,
+            avatarUrl: nil
+        ))
+
+        let namedReqs = await transportNamed.allRequests()
+        for path in ["/auth/google", "/auth/apple", "/auth/email/verify"] {
+            let req = try #require(namedReqs.first { $0.path == path })
+            #expect(req.bodyJSON?["deviceName"]?.stringValue == "Mac")
+        }
+        let namedRefreshes = namedReqs.filter { $0.path == "/auth/refresh" }
+        #expect(namedRefreshes.count == 2)
+        for req in namedRefreshes {
+            #expect(req.bodyJSON?["deviceName"]?.stringValue == "Mac")
+        }
+
+        // 2. With deviceName nil -> key must be omitted from JSON
+        let storeNil = try DeviceStore.inMemory()
+        let transportNil = RecordingAuthTransport(handler: makeHandler())
+        let engineNil = storeNil.makeSyncEngine(
+            transport: transportNil,
+            tokenStore: InMemorySyncTokenStore(),
+            attachToAPI: false
+        )
+        _ = try await engineNil.signIn(with: .google(idToken: "g-1"))
+        _ = try await engineNil.listIdentities()
+        _ = try await engineNil.refreshLoginState(for: AuthLoginResponse(
+            accessToken: "acc-p",
+            refreshToken: "ref-p",
+            user: AuthLoginUser(id: "u-2"),
+            isNewAccount: false,
+            hasData: false,
+            meMemberId: nil,
+            inboxProjectId: nil,
+            avatarUrl: nil
+        ))
+
+        let nilReqs = await transportNil.allRequests()
+        let googleNil = try #require(nilReqs.first { $0.path == "/auth/google" })
+        #expect(googleNil.bodyJSON?["deviceName"] == nil)
+        let nilRefreshes = nilReqs.filter { $0.path == "/auth/refresh" }
+        #expect(nilRefreshes.count == 2)
+        for req in nilRefreshes {
+            #expect(req.bodyJSON?["deviceName"] == nil)
+        }
+    }
+
+    @Test func listConnectionsDecodesSkipsUnknownKindAndMarksCurrentDeviceLocally() async throws {
+        let db = try AppDatabase.inMemory()
+        let localDeviceId = try await db.writer.write { db in
+            try HLC.ensureDeviceId(in: db)
+        }
+        let transport = RecordingAuthTransport { req in
+            switch (req.method, req.path) {
+            case ("GET", "/me/connections"):
+                return jsonHTTP(200, [
+                    [
+                        "id": "other-ipad",
+                        "kind": "device",
+                        "name": "iPad",
+                        "lastUsedAt": 5000,
+                        // Must be ignored (client computes isCurrentDevice from localDeviceId)
+                        "isCurrentDevice": true,
+                    ],
+                    [
+                        "id": localDeviceId.uppercased(),
+                        "kind": "device",
+                        "name": NSNull(),
+                        "lastUsedAt": 4000,
+                        "isCurrentDevice": false,
+                    ],
+                    [
+                        "id": "future-1",
+                        "kind": "webhook_v2",
+                        "extraField": 123,
+                    ],
+                    [
+                        "id": "mcp-claude",
+                        "kind": "mcp",
+                        "name": "Claude",
+                        "lastUsedAt": 3000,
+                    ],
+                    [
+                        "id": localDeviceId,
+                        "kind": "mcp",
+                        "name": NSNull(),
+                        "lastUsedAt": 2000,
+                    ],
+                ])
+            default:
+                return jsonHTTP(404, ["error": "Not found"])
+            }
+        }
+        let engine = SyncEngine(
+            database: db,
+            transport: transport,
+            tokenStore: InMemorySyncTokenStore(accessToken: "acc-1", refreshToken: "ref-1")
+        )
+
+        let list = try await engine.listConnections()
+        #expect(list == [
+            AccountConnection(id: "other-ipad", kind: .device, name: "iPad", lastUsedAt: 5000, isCurrentDevice: false),
+            AccountConnection(id: localDeviceId.uppercased(), kind: .device, name: nil, lastUsedAt: 4000, isCurrentDevice: true),
+            AccountConnection(id: "mcp-claude", kind: .mcp, name: "Claude", lastUsedAt: 3000, isCurrentDevice: false),
+            AccountConnection(id: localDeviceId, kind: .mcp, name: nil, lastUsedAt: 2000, isCurrentDevice: false),
+        ])
+    }
+
+    @Test func revokeConnectionPercentEncodesPathComponent() async throws {
+        let (engine, transport, _) = try makeEngine { req in
+            switch req.method {
+            case "DELETE":
+                return SyncHTTPResponse(status: 204, body: Data())
+            default:
+                return jsonHTTP(404, ["error": "Not found"])
+            }
+        }
+
+        try await engine.revokeConnection(id: "client/a b?c#d+e")
+        let reqs = await transport.allRequests()
+        #expect(reqs.count == 1)
+        #expect(reqs[0].method == "DELETE")
+        #expect(reqs[0].path == "/me/connections/client%2Fa%20b%3Fc%23d%2Be")
+        #expect(reqs[0].headers["Authorization"] == "Bearer acc-1")
+    }
+
+    @Test func signOutSendsLogoutWithCapturedRefreshTokenEvenWhenTransportHangs() async throws {
+        actor LogoutGate {
+            private var receivedBody: [String: SyncJSONValue]?
+            private var receivedHeaders: [String: String]?
+            private var arrivalWaiter: CheckedContinuation<Void, Never>?
+            private var hangContinuation: CheckedContinuation<Void, Never>?
+
+            func recordAndHang(headers: [String: String], body: [String: SyncJSONValue]?) async {
+                receivedHeaders = headers
+                receivedBody = body
+                arrivalWaiter?.resume()
+                arrivalWaiter = nil
+                await withCheckedContinuation { cont in
+                    hangContinuation = cont
+                }
+            }
+
+            func waitForArrival() async {
+                if receivedBody != nil { return }
+                await withCheckedContinuation { cont in
+                    arrivalWaiter = cont
+                }
+            }
+
+            func release() {
+                hangContinuation?.resume()
+                hangContinuation = nil
+            }
+
+            func snapshot() -> ([String: String]?, [String: SyncJSONValue]?) {
+                (receivedHeaders, receivedBody)
+            }
+        }
+
+        let gate = LogoutGate()
+        let (engine, _, tokens) = try makeEngine(
+            tokenStore: InMemorySyncTokenStore(accessToken: "acc-old", refreshToken: "ref-old")
+        ) { req in
+            if req.method == "POST" && req.path == "/auth/logout" {
+                await gate.recordAndHang(headers: req.headers, body: req.bodyJSON)
+                return SyncHTTPResponse(status: 204, body: Data())
+            }
+            return jsonHTTP(404, ["error": "Not found"])
+        }
+
+        // Must return promptly even while POST /auth/logout is hanging indefinitely.
+        try await engine.signOut()
+        #expect(tokens.accessToken == nil)
+        #expect(tokens.refreshToken == nil)
+
+        await gate.waitForArrival()
+        let (headers, body) = await gate.snapshot()
+        #expect(headers?["Authorization"] == nil)
+        #expect(body?["refreshToken"]?.stringValue == "ref-old")
+
+        await gate.release()
+    }
+
+    @Test func registrationClosedMaps403OnlyForRegistrationClosedError() async throws {
+        let (engineClosed, _, _) = try makeEngine(tokenStore: InMemorySyncTokenStore()) { _ in
+            jsonHTTP(403, ["error": "registration_closed"])
+        }
+
+        await #expect(throws: AuthError.registrationClosed) {
+            try await engineClosed.signIn(with: .google(idToken: "new-user-google"))
+        }
+        await #expect(throws: AuthError.registrationClosed) {
+            try await engineClosed.signIn(with: .apple(identityToken: "new-user-apple", nonce: "n"))
+        }
+        await #expect(throws: AuthError.registrationClosed) {
+            try await engineClosed.signIn(with: .email(email: "new@example.com", code: "123456"))
+        }
+
+        let (engineOther403, _, _) = try makeEngine(tokenStore: InMemorySyncTokenStore()) { _ in
+            jsonHTTP(403, ["error": "account_suspended"])
+        }
+
+        var caughtProtocolError = false
+        do {
+            _ = try await engineOther403.signIn(with: .google(idToken: "suspended"))
+            Issue.record("Expected SyncError.protocolError for non-registration_closed 403")
+        } catch SyncError.protocolError {
+            caughtProtocolError = true
+        }
+        #expect(caughtProtocolError)
     }
 }

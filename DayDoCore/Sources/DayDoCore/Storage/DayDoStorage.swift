@@ -49,14 +49,16 @@ public struct DeviceStore: Sendable {
     public func makeSyncEngine(
         transport: any SyncTransport,
         tokenStore: any SyncTokenStore,
-        attachToAPI: Bool = true
+        attachToAPI: Bool = true,
+        deviceName: String? = nil
     ) -> SyncEngine {
         let engine = SyncEngine(
             database: localAPI.database,
             transport: transport,
             tokenStore: tokenStore,
             clock: localAPI.clock,
-            attachmentsDirectory: localAPI.attachmentsDirectory
+            attachmentsDirectory: localAPI.attachmentsDirectory,
+            deviceName: deviceName
         )
         if attachToAPI {
             localAPI.setSyncEngine(engine)

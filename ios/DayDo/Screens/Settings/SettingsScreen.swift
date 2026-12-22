@@ -3,12 +3,14 @@ import DayDoCore
 
 enum SettingsRoute: Hashable {
     case appearance
+    case connections
     case archivedProjects
     case data
 
     var title: String {
         switch self {
         case .appearance: "外觀"
+        case .connections: "裝置與 AI 連線"
         case .archivedProjects: "已封存的清單"
         case .data: "資料"
         }
@@ -54,6 +56,7 @@ struct SettingsScreen: View {
     private func routeView(_ route: SettingsRoute) -> some View {
         switch route {
         case .appearance: AppearanceSettingsView()
+        case .connections: ConnectionsSettingsView()
         case .archivedProjects: ArchivedProjectsView()
         case .data: DataSettingsView()
         }
@@ -238,6 +241,16 @@ struct SettingsScreen: View {
                             }
                             .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
                             .hoverEffect(.highlight)
+
+                            if showLoginMethodsSection {
+                                divider
+                                NavigationLink(value: SettingsRoute.connections) {
+                                    row(icon: "laptopcomputer.and.iphone", title: SettingsRoute.connections.title)
+                                }
+                                .buttonStyle(.press(scale: 0.985, opacity: 0.92, highlight: Palette.pressHighlight))
+                                .hoverEffect(.highlight)
+                                .accessibilityIdentifier("settings.connections")
+                            }
 
                             if !archivedProjects.isEmpty {
                                 divider

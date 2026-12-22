@@ -436,6 +436,63 @@ final class DayDoIPadTests: XCTestCase {
     }
 
     @MainActor
+    func testIPadSettingsConnectionsListFailOnceAndRevokeAI() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["-DayDoReset", "-DayDoDebugStub", "-DayDoDebugRevokeFailOnce", "-DayDoScreen", "settings"]
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["允許"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+
+        let connectionsEntry = app.buttons["settings.connections"]
+        XCTAssertTrue(connectionsEntry.waitForExistence(timeout: 5), app.debugDescription)
+        connectionsEntry.tap()
+
+        let thisDeviceLabel = app.staticTexts["這台裝置"]
+        XCTAssertTrue(thisDeviceLabel.waitForExistence(timeout: 5), app.debugDescription)
+
+        let ipadRow = app.descendants(matching: .any)["connections.row.debug-device-ipad"]
+        XCTAssertTrue(ipadRow.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(
+            thisDeviceLabel.frame.minY,
+            ipadRow.frame.minY,
+            "Current device must be listed first in the 裝置 group"
+        )
+        XCTAssertTrue(app.buttons["connections.revoke.debug-device-ipad"].exists, app.debugDescription)
+
+        let claudeRow = app.descendants(matching: .any)["connections.row.debug-mcp-claude"]
+        let chatgptRow = app.descendants(matching: .any)["connections.row.debug-mcp-chatgpt"]
+        XCTAssertTrue(claudeRow.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(chatgptRow.exists, app.debugDescription)
+        // Left column stays visible in two-column settings layout.
+        XCTAssertTrue(connectionsEntry.exists, app.debugDescription)
+        shot("ipad-settings-connections")
+
+        let revokeClaude = app.buttons["connections.revoke.debug-mcp-claude"]
+        XCTAssertTrue(revokeClaude.exists, app.debugDescription)
+        revokeClaude.tap()
+
+        let confirmAlertTitle = app.staticTexts["中斷「Claude」？"]
+        XCTAssertTrue(confirmAlertTitle.waitForExistence(timeout: 3), app.debugDescription)
+        shot("ipad-settings-connections-alert")
+        app.alerts.buttons["中斷"].tap()
+
+        let errorBanner = app.staticTexts["connections.error"]
+        XCTAssertTrue(errorBanner.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(claudeRow.exists, "Failed revoke must keep the row")
+
+        revokeClaude.tap()
+        XCTAssertTrue(confirmAlertTitle.waitForExistence(timeout: 3), app.debugDescription)
+        app.alerts.buttons["中斷"].tap()
+
+        XCTAssertTrue(claudeRow.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(errorBanner.exists, app.debugDescription)
+        XCTAssertTrue(chatgptRow.exists, app.debugDescription)
+        shot("ipad-settings-connections-after")
+    }
+
+    @MainActor
     func testIPadShellRailSidebarCollapseAndDetailClose() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
         launchDemo(orientation: .landscapeLeft)

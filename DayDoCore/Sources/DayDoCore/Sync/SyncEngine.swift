@@ -40,6 +40,7 @@ public actor SyncEngine {
     private let baseBackoffSeconds: TimeInterval
     private let maxBackoffSeconds: TimeInterval
     private let attachmentsDirectory: URL?
+    private let deviceName: String?
 
     private var inFlightSync: Task<SyncSummary, Error>?
     private var rerunRequested: Bool = false
@@ -70,7 +71,8 @@ public actor SyncEngine {
         pullLimit: Int = 500,
         baseBackoffSeconds: TimeInterval = 1.0,
         maxBackoffSeconds: TimeInterval = 300.0,
-        attachmentsDirectory: URL? = nil
+        attachmentsDirectory: URL? = nil,
+        deviceName: String? = nil
     ) {
         self.database = database
         self.transport = transport
@@ -81,6 +83,7 @@ public actor SyncEngine {
         self.baseBackoffSeconds = max(0.1, baseBackoffSeconds)
         self.maxBackoffSeconds = max(self.baseBackoffSeconds, maxBackoffSeconds)
         self.attachmentsDirectory = attachmentsDirectory
+        self.deviceName = deviceName
     }
 
     /// Emits a `SyncSummary` whenever a sync cycle changes local data.
@@ -167,13 +170,13 @@ public actor SyncEngine {
         switch credential {
         case let .google(idToken):
             path = "/auth/google"
-            requestBody = try encoder.encode(AuthGoogleRequest(idToken: idToken, deviceId: deviceId))
+            requestBody = try encoder.encode(AuthGoogleRequest(idToken: idToken, deviceId: deviceId, deviceName: deviceName))
         case let .apple(identityToken, nonce):
             path = "/auth/apple"
-            requestBody = try encoder.encode(AuthAppleRequest(identityToken: identityToken, nonce: nonce, deviceId: deviceId))
+            requestBody = try encoder.encode(AuthAppleRequest(identityToken: identityToken, nonce: nonce, deviceId: deviceId, deviceName: deviceName))
         case let .email(email, code):
             path = "/auth/email/verify"
-            requestBody = try encoder.encode(AuthEmailVerifyRequest(email: email, code: code, deviceId: deviceId))
+            requestBody = try encoder.encode(AuthEmailVerifyRequest(email: email, code: code, deviceId: deviceId, deviceName: deviceName))
         }
 
         let response = try await sendWithNetworkRetryable(
@@ -191,6 +194,11 @@ public actor SyncEngine {
         if response.status == 400 {
             throw AuthError.badRequest(parseErrorMessage(from: response))
         }
+        if response.status == 403,
+           let parsed = try? decoder.decode(AuthErrorBody.self, from: response.body),
+           parsed.error == "registration_closed" {
+            throw AuthError.registrationClosed
+        }
         let data = try validateHTTPResponse(response)
         let auth = try decode(AuthLoginResponse.self, from: data)
         return try await finishSignIn(with: auth, generation: generation)
@@ -199,7 +207,7 @@ public actor SyncEngine {
     /// Calls `POST /auth/refresh` using a pending `AuthLoginResponse`'s refresh token to fetch fresh
     /// tokens and latest `hasData`/`meMemberId`/`inboxProjectId` without touching local DB or `tokenStore`.
     public func refreshLoginState(for auth: AuthLoginResponse) async throws -> AuthLoginResponse {
-        let requestBody = try encoder.encode(AuthRefreshRequest(refreshToken: auth.refreshToken))
+        let requestBody = try encoder.encode(AuthRefreshRequest(refreshToken: auth.refreshToken, deviceName: deviceName))
         let response = try await sendWithNetworkRetryable(
             method: "POST",
             path: "/auth/refresh",
@@ -310,9 +318,14 @@ public actor SyncEngine {
         attachmentUploadGeneration = nil
         attachmentUploadWakeRequested = false
         recentTemporaryUploadFailureIds.removeAll()
+        let capturedRefreshToken = tokenStore.refreshToken
         tokenStore.accessToken = nil
         tokenStore.refreshToken = nil
         consecutiveRetryableFailures = 0
+
+        if let capturedRefreshToken, !capturedRefreshToken.isEmpty {
+            sendLogoutBestEffort(refreshToken: capturedRefreshToken)
+        }
 
         try await database.writer.write { db in
             try db.execute(sql: "PRAGMA defer_foreign_keys = ON")
@@ -381,6 +394,56 @@ public actor SyncEngine {
         let generation = sessionGeneration
         let data = try await sendAuthorized(method: "GET", path: "/me/identities", body: nil, generation: generation)
         return try decode([LinkedIdentity].self, from: data)
+    }
+
+    /// Fetches active signed-in devices and connected MCP tools (`GET /me/connections`).
+    public func listConnections() async throws -> [AccountConnection] {
+        let generation = sessionGeneration
+        let data = try await sendAuthorized(method: "GET", path: "/me/connections", body: nil, generation: generation)
+        let entries = try decode([DecodableAccountConnectionEntry].self, from: data)
+        guard generation == sessionGeneration else {
+            throw SyncError.signedOut
+        }
+        let localDeviceId = try await database.writer.write { db in
+            try HLC.ensureDeviceId(in: db)
+        }
+        let normalizedLocalId = localDeviceId.lowercased()
+        return entries.compactMap(\.connection).map { conn in
+            AccountConnection(
+                id: conn.id,
+                kind: conn.kind,
+                name: conn.name,
+                lastUsedAt: conn.lastUsedAt,
+                isCurrentDevice: conn.kind == .device && conn.id.lowercased() == normalizedLocalId
+            )
+        }
+    }
+
+    /// Revokes one device or connected AI tool (`DELETE /me/connections/<id>`).
+    public func revokeConnection(id: String) async throws {
+        let generation = sessionGeneration
+        let encodedId = Self.percentEncodePathComponent(id)
+        _ = try await sendAuthorized(
+            method: "DELETE",
+            path: "/me/connections/\(encodedId)",
+            body: nil,
+            generation: generation
+        )
+    }
+
+    private nonisolated func sendLogoutBestEffort(refreshToken: String) {
+        guard let body = try? Outbox.encoder.encode(AuthLogoutRequest(refreshToken: refreshToken)) else {
+            return
+        }
+        let transport = self.transport
+        Task {
+            _ = try? await transport.send(
+                method: "POST",
+                path: "/auth/logout",
+                headers: [:],
+                body: body
+            )
+        }
     }
 
     /// Links another sign-in provider to the currently signed-in account (`POST /auth/link`)
@@ -1367,7 +1430,7 @@ public actor SyncEngine {
             throw SyncError.signedOut
         }
 
-        let requestBody = try encoder.encode(AuthRefreshRequest(refreshToken: refreshToken))
+        let requestBody = try encoder.encode(AuthRefreshRequest(refreshToken: refreshToken, deviceName: deviceName))
         let response = try await sendWithNetworkRetryable(
             method: "POST",
             path: "/auth/refresh",

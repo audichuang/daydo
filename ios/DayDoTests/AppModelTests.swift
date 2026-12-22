@@ -2627,6 +2627,133 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.identitiesLoaded)
     }
 
+    func testConnectionsClearedOnSignOutAndIgnoresStaleLoad() async throws {
+        actor GatedConnectionsTransport: SyncTransport {
+            private var loadStarted = false
+            private var loadStartedContinuation: CheckedContinuation<Void, Never>?
+            private var releaseLoad: CheckedContinuation<Void, Never>?
+            private var gateLoads = false
+
+            func setGateLoads(_ enabled: Bool) {
+                gateLoads = enabled
+            }
+
+            func waitForLoadStart() async {
+                if loadStarted { return }
+                await withCheckedContinuation { cont in
+                    loadStartedContinuation = cont
+                }
+            }
+
+            func finishLoad() {
+                releaseLoad?.resume()
+                releaseLoad = nil
+            }
+
+            func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {
+                switch (method, path) {
+                case ("GET", "/me/connections"):
+                    if gateLoads {
+                        loadStarted = true
+                        loadStartedContinuation?.resume()
+                        loadStartedContinuation = nil
+                        await withCheckedContinuation { cont in
+                            releaseLoad = cont
+                        }
+                    }
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        ["id": "dev-1", "kind": "device", "name": "iPad", "lastUsedAt": 2000],
+                        ["id": "mcp-1", "kind": "mcp", "name": "Claude", "lastUsedAt": 1000],
+                    ])
+                    return SyncHTTPResponse(status: 200, body: data)
+                case ("POST", "/auth/logout"):
+                    return SyncHTTPResponse(status: 204, body: Data())
+                default:
+                    return SyncHTTPResponse(status: 404, body: Data())
+                }
+            }
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-connections-state-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try DayDoStorage.openForApp(in: dir)
+        let transport = GatedConnectionsTransport()
+        let tokens = InMemorySyncTokenStore(accessToken: "acc", refreshToken: "ref")
+        let suite = "daydo.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = AppModel(
+            store: store,
+            tokenStore: tokens,
+            syncEnabled: true,
+            transport: transport,
+            defaults: defaults,
+            sharedDefaults: nil,
+            arguments: []
+        )
+        model.isSignedIn = true
+
+        let initial = try await model.loadConnections()
+        XCTAssertEqual(initial.map(\.id), ["dev-1", "mcp-1"])
+        XCTAssertTrue(model.connectionsLoaded)
+
+        // Start a slow load, then sign out before it finishes.
+        await transport.setGateLoads(true)
+        let staleTask = Task { try? await model.loadConnections() }
+        await transport.waitForLoadStart()
+
+        await model.signOut()
+        XCTAssertTrue(model.connections.isEmpty)
+        XCTAssertFalse(model.connectionsLoaded)
+        XCTAssertFalse(model.isSignedIn)
+
+        // Release the stale response; it must be discarded.
+        await transport.finishLoad()
+        _ = await staleTask.value
+        XCTAssertTrue(model.connections.isEmpty)
+        XCTAssertFalse(model.connectionsLoaded)
+    }
+
+    func testConnectionsSignedOutTriggersHandleErrorIfSignedOut() async throws {
+        actor UnauthorizedConnectionsTransport: SyncTransport {
+            func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {
+                SyncHTTPResponse(status: 401, body: Data("{\"error\":\"Unauthorized\"}".utf8))
+            }
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-connections-401-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try DayDoStorage.openForApp(in: dir)
+        let tokens = InMemorySyncTokenStore(accessToken: "acc", refreshToken: "ref")
+        let suite = "daydo.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = AppModel(
+            store: store,
+            tokenStore: tokens,
+            syncEnabled: true,
+            transport: UnauthorizedConnectionsTransport(),
+            defaults: defaults,
+            sharedDefaults: nil,
+            arguments: []
+        )
+        model.isSignedIn = true
+
+        do {
+            _ = try await model.loadConnections()
+            XCTFail("Expected SyncError.signedOut")
+        } catch SyncError.signedOut {
+            // expected
+        }
+        XCTAssertFalse(model.isSignedIn)
+    }
+
     func testTaskQuickActionsSetDayClearDateAndPriority() async throws {
         let (model, store) = try await makeModel()
         model.isSignedIn = true

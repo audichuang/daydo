@@ -12,16 +12,71 @@ actor DebugStubTransport: SyncTransport {
     private var sawChecklistPush = false
     private var didPushRemoteContent = false
     private var didFailAttachmentOnce = false
+    private var didFailRevokeOnce = false
     private var pushedMeId: String?
     private var pushedMeColor: String?
+    private var signedInDeviceId: String?
+    private var signedInDeviceName: String?
     private var linkedIdentities: [[String: Any]] = []
+    private var connections: [[String: Any]]?
     private var activeEmailCodes: Set<String> = []
+
+    private func recordDevice(from body: Data?) {
+        guard let body,
+              let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            return
+        }
+        if let deviceId = payload["deviceId"] as? String, !deviceId.isEmpty {
+            signedInDeviceId = deviceId
+        }
+        if let deviceName = payload["deviceName"] as? String, !deviceName.isEmpty {
+            signedInDeviceName = deviceName
+        }
+        connections = nil
+    }
+
+    private func ensureConnections(nowMs: EpochMillis) -> [[String: Any]] {
+        if let existing = connections {
+            return existing
+        }
+        let currentId = signedInDeviceId ?? "debug-device-current"
+        let currentName = signedInDeviceName ?? "iPhone"
+        let seeded: [[String: Any]] = [
+            [
+                "id": "debug-device-ipad",
+                "kind": "device",
+                "name": "iPad",
+                "lastUsedAt": nowMs - 60_000,
+            ],
+            [
+                "id": currentId,
+                "kind": "device",
+                "name": currentName,
+                "lastUsedAt": nowMs - 300_000,
+            ],
+            [
+                "id": "debug-mcp-claude",
+                "kind": "mcp",
+                "name": "Claude",
+                "lastUsedAt": nowMs - 1_800_000,
+            ],
+            [
+                "id": "debug-mcp-chatgpt",
+                "kind": "mcp",
+                "name": "ChatGPT",
+                "lastUsedAt": nowMs - 86_400_000,
+            ],
+        ]
+        connections = seeded
+        return seeded
+    }
 
     func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {
         let nowMs = EpochMillis(Date().timeIntervalSince1970 * 1000)
         let serverHLC = HLC(ms: nowMs, counter: 0, deviceId: "srv").description
 
         if method == "POST" && path == "/auth/apple" {
+            recordDevice(from: body)
             linkedIdentities = [
                 ["provider": "apple", "email": "test@privaterelay.appleid.com", "createdAt": nowMs],
             ]
@@ -37,6 +92,7 @@ actor DebugStubTransport: SyncTransport {
         }
 
         if method == "POST" && path == "/auth/google" {
+            recordDevice(from: body)
             linkedIdentities = [
                 ["provider": "google", "email": "tester@gmail.com", "createdAt": nowMs],
             ]
@@ -77,6 +133,7 @@ actor DebugStubTransport: SyncTransport {
                   activeEmailCodes.remove(email) != nil else {
                 return try jsonResponse(401, ["error": "Invalid or expired code"])
             }
+            recordDevice(from: body)
             linkedIdentities = [
                 ["provider": "email", "email": email, "createdAt": nowMs],
             ]
@@ -100,6 +157,34 @@ actor DebugStubTransport: SyncTransport {
                 "inboxProjectId": NSNull(),
                 "avatarUrl": NSNull(),
             ])
+        }
+
+        if method == "POST" && path == "/auth/logout" {
+            guard let body,
+                  let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let refreshToken = payload["refreshToken"] as? String,
+                  !refreshToken.isEmpty else {
+                return try jsonResponse(400, ["error": "refreshToken is required"])
+            }
+            return SyncHTTPResponse(status: 204, body: Data())
+        }
+
+        if method == "GET" && path == "/me/connections" {
+            return try jsonResponse(200, ensureConnections(nowMs: nowMs))
+        }
+
+        if method == "DELETE" && path.hasPrefix("/me/connections/") {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-DayDoDebugRevokeFailOnce") && !didFailRevokeOnce {
+                didFailRevokeOnce = true
+                return try jsonResponse(500, ["error": "Temporary failure"])
+            }
+            let encodedId = String(path.dropFirst("/me/connections/".count))
+            let targetId = encodedId.removingPercentEncoding ?? encodedId
+            var current = ensureConnections(nowMs: nowMs)
+            current.removeAll { ($0["id"] as? String) == targetId }
+            connections = current
+            return SyncHTTPResponse(status: 204, body: Data())
         }
 
         if method == "GET" && path == "/me/identities" {

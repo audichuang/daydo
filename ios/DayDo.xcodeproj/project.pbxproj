@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		03C1AF17D50B43DA7B59E9F5 /* ShareListSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E77D7DE04212613A85FC8CC /* ShareListSheet.swift */; };
 		045317EF60CE505DE0087807 /* DayDoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 68A14B5281718AB2C97AE41F /* DayDoCore */; };
+		0512F99868FFDBCA5A26664C /* ConnectionsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47FE5ABE00C6688A5E1E2359 /* ConnectionsSettingsView.swift */; };
 		05358EC4577074CBAA6B680A /* PadTaskColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7212AB56F396C297AD484AC1 /* PadTaskColumns.swift */; };
 		05AD7C11A1CA46BA8B80C189 /* SectionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE5DFFA632F54EA2EE00CC5 /* SectionCard.swift */; };
 		074E2338332C52DE29C99FAE /* MacWindowCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9431C1F7D8BA7FC9DFA13287 /* MacWindowCoordinator.swift */; };
@@ -183,6 +184,7 @@
 		3AC93921B8246DF3D1A2F32B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		41454F9766D50CA52E79A11C /* CalendarMacSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarMacSidebar.swift; sourceTree = "<group>"; };
 		44682041F8BDAD03BA5CD1FC /* DatabaseSuspensionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseSuspensionCoordinator.swift; sourceTree = "<group>"; };
+		47FE5ABE00C6688A5E1E2359 /* ConnectionsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsSettingsView.swift; sourceTree = "<group>"; };
 		4977F811E6EBE5878C8AC687 /* NextWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NextWidgetView.swift; sourceTree = "<group>"; };
 		4A415DB028120E8A2A1F89E5 /* SwipeActionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeActionRow.swift; sourceTree = "<group>"; };
 		547B607BAF9308107711D110 /* MonthAgendaWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthAgendaWidgetView.swift; sourceTree = "<group>"; };
@@ -552,6 +554,7 @@
 			children = (
 				35063E5639F4810CDFBA25C0 /* AppearanceSettingsView.swift */,
 				017750DEA1F2AA0128DDD6C1 /* ArchivedProjectsView.swift */,
+				47FE5ABE00C6688A5E1E2359 /* ConnectionsSettingsView.swift */,
 				97A90D02BCBCF71D04D4C5C8 /* DataSettingsView.swift */,
 				20564CA28580951EFAB4F71D /* SettingsScreen.swift */,
 			);
@@ -802,6 +805,7 @@
 				63B2EFBBF12C03FD2604F4CA /* CalendarYear.swift in Sources */,
 				EF57A429289CCBCFF71EB323 /* Components.swift in Sources */,
 				BFF09BE6812E50910B5D6829 /* ComposerSheet.swift in Sources */,
+				0512F99868FFDBCA5A26664C /* ConnectionsSettingsView.swift in Sources */,
 				0CF57854367538CB7E9D633C /* DataSettingsView.swift in Sources */,
 				1A6AC27137E1223A7775270A /* DatabaseSuspensionCoordinator.swift in Sources */,
 				376F6CA19E297F44B1202DA0 /* DatePanel.swift in Sources */,

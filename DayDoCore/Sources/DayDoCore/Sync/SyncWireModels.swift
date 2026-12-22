@@ -137,6 +137,16 @@ struct SyncPullMembership: Decodable, Sendable {
 
 struct AuthRefreshRequest: Encodable, Sendable {
     let refreshToken: String
+    let deviceName: String?
+
+    init(refreshToken: String, deviceName: String? = nil) {
+        self.refreshToken = refreshToken
+        self.deviceName = deviceName
+    }
+}
+
+struct AuthLogoutRequest: Encodable, Sendable {
+    let refreshToken: String
 }
 
 struct AuthRefreshResponse: Decodable, Sendable {
@@ -165,10 +175,12 @@ public enum SyncAuthCredential: Sendable, Equatable {
 public struct AuthGoogleRequest: Codable, Sendable {
     public let idToken: String
     public let deviceId: String
+    public let deviceName: String?
 
-    public init(idToken: String, deviceId: String) {
+    public init(idToken: String, deviceId: String, deviceName: String? = nil) {
         self.idToken = idToken
         self.deviceId = deviceId
+        self.deviceName = deviceName
     }
 }
 
@@ -176,11 +188,13 @@ public struct AuthAppleRequest: Codable, Sendable {
     public let identityToken: String
     public let nonce: String
     public let deviceId: String
+    public let deviceName: String?
 
-    public init(identityToken: String, nonce: String, deviceId: String) {
+    public init(identityToken: String, nonce: String, deviceId: String, deviceName: String? = nil) {
         self.identityToken = identityToken
         self.nonce = nonce
         self.deviceId = deviceId
+        self.deviceName = deviceName
     }
 }
 
@@ -198,11 +212,13 @@ public struct AuthEmailVerifyRequest: Codable, Sendable {
     public let email: String
     public let code: String
     public let deviceId: String
+    public let deviceName: String?
 
-    public init(email: String, code: String, deviceId: String) {
+    public init(email: String, code: String, deviceId: String, deviceName: String? = nil) {
         self.email = email
         self.code = code
         self.deviceId = deviceId
+        self.deviceName = deviceName
     }
 }
 
@@ -223,6 +239,77 @@ public struct LinkedIdentity: Codable, Sendable, Equatable, Identifiable {
         self.provider = provider
         self.email = email
         self.createdAt = createdAt
+    }
+}
+
+public enum AccountConnectionKind: String, Codable, Sendable, Equatable, Hashable {
+    case device
+    case mcp
+}
+
+public struct AccountConnection: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let kind: AccountConnectionKind
+    public let name: String?
+    public let lastUsedAt: EpochMillis
+    public let isCurrentDevice: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case kind
+        case name
+        case lastUsedAt
+    }
+
+    public init(
+        id: String,
+        kind: AccountConnectionKind,
+        name: String? = nil,
+        lastUsedAt: EpochMillis,
+        isCurrentDevice: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.lastUsedAt = lastUsedAt
+        self.isCurrentDevice = isCurrentDevice
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.kind = try container.decode(AccountConnectionKind.self, forKey: .kind)
+        self.name = try container.decodeIfPresent(String.self, forKey: .name)
+        self.lastUsedAt = try container.decode(EpochMillis.self, forKey: .lastUsedAt)
+        self.isCurrentDevice = false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(name, forKey: .name)
+        try container.encode(lastUsedAt, forKey: .lastUsedAt)
+    }
+}
+
+/// Decodes one element of `GET /me/connections`, skipping unknown `kind` values
+/// from a newer server without failing the rest of the list.
+struct DecodableAccountConnectionEntry: Decodable {
+    let connection: AccountConnection?
+
+    private enum KindKey: String, CodingKey {
+        case kind
+    }
+
+    init(from decoder: Decoder) throws {
+        let kindContainer = try decoder.container(keyedBy: KindKey.self)
+        let rawKind = try kindContainer.decode(String.self, forKey: .kind)
+        guard AccountConnectionKind(rawValue: rawKind) != nil else {
+            self.connection = nil
+            return
+        }
+        self.connection = try AccountConnection(from: decoder)
     }
 }
 
