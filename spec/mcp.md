@@ -117,7 +117,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 ### 4.3 DCR `/register`
 
 - 收 `redirect_uris`（1–5 個）與 `client_name`（≤100 字，可省略）。
-- `redirect_uris` 必須是 https，或 hostname 為 `localhost`／`127.0.0.1` 的 http，不得帶 fragment。
+- `redirect_uris` 必須是 https，或 hostname 為 `localhost`／`127.0.0.1` 的 http，不得帶 fragment，每個最長 2048 字元。
 - 持久化後回 201，形狀照 REF：
   - `client_id`
   - `token_endpoint_auth_method:"none"`
@@ -193,7 +193,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
    - 找到時，用條件式 UPDATE（`userId IS NULL AND consumedAt IS NULL`）把 `userId` 寫回 pending，並產生一次性 consent token（D1 存雜湊）。之後 303 到 `GET /authorize?pending=<id>&ct=<consent token>`。
 5. **同意頁（`GET /authorize?pending=…&ct=…`）**
    - 比對 cookie、consent token，並確認 pending 已綁定 `userId`。
-   - 頁面顯示 DayDo 使用者名稱、client 名稱、redirect 主機，以及要求的權限（讀寫任務、清單、標籤與 ICS 訂閱）。
+   - 頁面顯示 DayDo 使用者名稱、client 名稱、redirect 主機，以及要求的權限（讀寫任務與附件、清單、標籤與 ICS 訂閱，讀取共享清單的成員名稱）。
    - 回應標頭：`Content-Security-Policy: frame-ancestors 'none'`、`X-Frame-Options: DENY`、`Cache-Control: no-store`。
 6. **`POST /authorize`（同意或拒絕）**
    - 要求 pending id、consent token、cookie 三者都相符。

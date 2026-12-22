@@ -12,6 +12,7 @@ import { ipRateKey } from '../ipRateKey';
 export const DCR_LIMIT_PER_HOUR = 10;
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_REDIRECT_URIS = 5;
+const MAX_REDIRECT_URI_LENGTH = 2048;
 const MAX_CLIENT_NAME = 100;
 const DEFAULT_CLIENT_NAME = 'mcp-client';
 
@@ -25,7 +26,7 @@ function error(status: 400 | 429, code: string, description: string): RegisterRe
 }
 
 function isAllowedRedirect(value: unknown): value is string {
-  if (typeof value !== 'string' || value.includes('#')) return false;
+  if (typeof value !== 'string' || value.length > MAX_REDIRECT_URI_LENGTH || value.includes('#')) return false;
   let url: URL;
   try {
     url = new URL(value);
@@ -54,7 +55,7 @@ export async function registerClient(
     return error(
       400,
       'invalid_redirect_uri',
-      'redirect_uris must be 1-5 https (or http localhost/127.0.0.1) URIs without fragment',
+      'redirect_uris must be 1-5 https (or http localhost/127.0.0.1) URIs of at most 2048 characters without fragment',
     );
   }
 

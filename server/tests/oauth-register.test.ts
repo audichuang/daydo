@@ -254,6 +254,7 @@ describe('DCR /register (spec/mcp.md 4.3)', () => {
       { redirect_uris: ['http://192.168.1.2/cb'] },
       { redirect_uris: ['https://a.example/cb#frag'] },
       { redirect_uris: ['https://a.example/cb#'] },
+      { redirect_uris: [`https://a.example/${'x'.repeat(2048)}`] },
       { redirect_uris: ['not a url'] },
       { redirect_uris: ['javascript:alert(1)'] },
       { redirect_uris: [42] },

@@ -137,9 +137,10 @@ export function consentPage(params: {
 </div>
 <p>同意後，這個應用程式可以：</p>
 <ul>
-  <li>讀取與修改你的任務</li>
+  <li>讀取與修改你的任務，包含附件</li>
   <li>讀取與修改你的清單與標籤</li>
   <li>管理你的 ICS 行事曆訂閱</li>
+  <li>讀取共享清單的成員名稱</li>
 </ul>
 <form method="post" action="/authorize">
   <input type="hidden" name="pending" value="${esc(params.pendingId)}">
