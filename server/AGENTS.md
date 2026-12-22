@@ -13,6 +13,7 @@
 ## 規則
 
 - push 只能為「重送也不會變」的結果回 `rejected`（資料不合法、權限不足、清單已永久刪除）：App 把 `rejected` 當已確認、永不重送。版本不一致、逾時這類暫時性錯誤回 429／5xx，讓整批重送。
+- 新增能換到登入憑證的資料表或流程時，`src/auth/connections.ts` 的 `revokeConnection` 要在同一個 batch 一併作廢它：曾漏掉還開著的授權頁（`oauthPending`），被中斷的 AI 工具按下舊頁的同意就能連回來。
 - 每位使用者的 `Scope` DO（`u:<userId>`）用自己的 SQLite 存列資料，寫入包在 `transactionSync` 內同步完成；`SYNC_FAULT=split-txn` 是僅開發建置有效的故障開關，並發測試開啟時必須失敗。改 push 路徑或 Scope DO 後要確認 `npm run e2e:fault` 通過（它證明 `split-txn` 故障會被並發測試抓到）。
 - 正式環境前面是 Cloudflare Access（應用程式「DayDo API (iOS app only)」，只放行 service token）。部署、secrets 與部署後的 smoke 照 `README.md` 的 Deploy；service token 與 `JWT_SECRET` 在 1Password `Agent` vault（「DayDo Cloudflare Access service token」「DayDo server JWT_SECRET」）；service token 的 `username` 欄是 `CF_ACCESS_CLIENT_ID`、`credential` 欄是 `CF_ACCESS_CLIENT_SECRET`，用 `op read` 帶進環境變數。
 - 改了 D1 schema 的部署會先套 migration 並留還原點。

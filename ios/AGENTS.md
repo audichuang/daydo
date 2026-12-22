@@ -48,7 +48,7 @@ iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角�
 - 被 `.clipped()` 裁掉的內容仍可能存在於無障礙樹；收合日曆在完全收合時只掛載選取週的日期按鈕，其他週用等高透明格保留幾何（即使加 `accessibilityHidden(true)`，iPad 的 LazyVGrid 仍曾暴露整月按鈕）。
 - 日曆和 Mac 今天時間軸拖放都走 `CalendarScheduleEdits`（pending、寫入、刷新與清除），區間及夏令時間仍由 DayDoCore 計算；各畫面保留自己查詢範圍，避免再寫一套樂觀流程。
 - 深淺色：顏色只走 `Palette`（`UIColor(dynamicProvider:)`），深色值要和改版前一致；外觀只經 `AppearanceApplier` 設視窗的 override；啟動畫面的狀態列靠 `UIStatusBarStyleLightContent` 維持白字。
-- UI 測試不要假設現在的時段（日曆測試曾因此在某些時間失敗），也不要假設通知授權已處理。
+- UI 測試不要假設現在的時段（日曆測試曾因此在某些時間失敗），也不要假設通知授權已處理。要斷言短暫的載入畫面時，假伺服器延遲至少 6 秒：iPad 模擬器上 `app.open(_:)` 之後常過 3 秒才輪到斷言，延遲 2.5 秒時載入畫面早已消失。
 - 手機版任務／日曆／搜尋分頁造訪後常駐（`RootView` 的 `CompactTabContent`，為了切換不重建）：從別的分頁回來時畫面要和新建的一樣（選取日期、篩選、搜尋文字、捲動、鍵盤焦點都回初始），隱藏時不載入資料，查詢條件變了先清掉舊資料。第一版漏了這些，審查指出在日曆換清單後回任務頁會先顯示、也能勾到上一個清單的任務。
 - Mac 工具列不顯示 `ToolbarItem(placement: .principal)`；工具列裡的 SwiftUI `Menu` 會忽略 `.menuIndicator(.hidden)`。UIKit pan recognizer 要設 `allowedScrollTypesMask` 才收觸控板捲動。
 - iPad 的 form sheet 會隨鍵盤上下移動：表單內容放得下就不要包 `ScrollView`（點擊會被捲動吃掉），驗證碼欄位不用 `.numberPad`（iPad 是會擋按鈕的浮動小鍵盤）。

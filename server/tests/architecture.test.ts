@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { signAccessToken } from '../src/auth/crypto';
 import { TOOL_DEFS } from '../src/mcp/registry';
 import { signMcpAccessToken, type McpAccessClaims } from '../src/oauth/tokens';
@@ -645,5 +646,12 @@ describe('access token sid guarantee', () => {
         sid: '',
       }),
     ).rejects.toThrow(/sid/);
+  });
+});
+
+describe('API contract', () => {
+  it('spec/openapi.yaml parses', () => {
+    const spec = parse(readFileSync(path.resolve(serverDir, '../spec/openapi.yaml'), 'utf8'));
+    expect(Object.keys(spec.paths).length).toBeGreaterThan(0);
   });
 });
