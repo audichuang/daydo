@@ -197,7 +197,8 @@ struct ConnectionsSettingsView: View {
             let lower = (connection.name ?? "").lowercased()
             if lower.contains("mac") { return "laptopcomputer" }
             if lower.contains("ipad") { return "ipad" }
-            return "iphone"
+            if lower.contains("iphone") { return "iphone" }
+            return "laptopcomputer.and.iphone"
         case .mcp:
             return "sparkles"
         }

@@ -64,12 +64,12 @@ paths:
                 identityToken: { type: string }
                 nonce: { type: string }
                 deviceId: { type: string }
-                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+                deviceName: { type: string, description: 'Optional display name (trimmed, 1-64 chars; invalid values ignored silently).' }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { description: Invalid credential, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: 'Sign-ups are closed for new accounts (`{"error":"registration_closed"}`)', content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /auth/google:
     post:
       operationId: auth_google
@@ -85,12 +85,12 @@ paths:
               properties:
                 idToken: { type: string }
                 deviceId: { type: string }
-                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+                deviceName: { type: string, description: 'Optional display name (trimmed, 1-64 chars; invalid values ignored silently).' }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { description: Invalid credential, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: 'Sign-ups are closed for new accounts (`{"error":"registration_closed"}`)', content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /auth/email/verify:
     post:
       operationId: auth_email_verify
@@ -107,12 +107,12 @@ paths:
                 email: { type: string, format: email }
                 code: { type: string }
                 deviceId: { type: string }
-                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+                deviceName: { type: string, description: 'Optional display name (trimmed, 1-64 chars; invalid values ignored silently).' }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthSessionResponse" } } } }
         "400": { $ref: "#/components/responses/Invalid" }
-        "401": { description: Invalid, expired, used, or locked verification code, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "403": { description: Sign-ups are closed for new accounts (`{"error":"registration_closed"}`), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: 'Invalid, expired, used, or locked verification code', content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: 'Sign-ups are closed for new accounts (`{"error":"registration_closed"}`)', content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /auth/refresh:
     post:
       operationId: auth_refresh
@@ -127,11 +127,11 @@ paths:
               required: [refreshToken]
               properties:
                 refreshToken: { type: string }
-                deviceName: { type: string, description: Optional display name (trimmed, 1-64 chars; invalid values ignored silently). }
+                deviceName: { type: string, description: 'Optional display name (trimmed, 1-64 chars; invalid values ignored silently).' }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RefreshSessionResponse" } } } }
         "400": { $ref: "#/components/responses/Invalid" }
-        "401": { description: Invalid, expired, or revoked refresh token, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: 'Invalid, expired, or revoked refresh token', content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /auth/logout:
     post:
       operationId: auth_logout

@@ -431,6 +431,12 @@ public actor SyncEngine {
         )
     }
 
+    /// Ends the server session of a sign-in the user declined (canceled account switch), which
+    /// would otherwise stay listed as a signed-in device of that account.
+    public nonisolated func discardPendingSignIn(_ auth: AuthLoginResponse) {
+        sendLogoutBestEffort(refreshToken: auth.refreshToken)
+    }
+
     private nonisolated func sendLogoutBestEffort(refreshToken: String) {
         guard let body = try? Outbox.encoder.encode(AuthLogoutRequest(refreshToken: refreshToken)) else {
             return

@@ -2717,6 +2717,56 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.connectionsLoaded)
     }
 
+    /// The server revoked the row but the response was lost: not a failure, and rows added since the last load appear.
+    func testRevokeConnectionWithLostResponseConfirmsFromServerList() async throws {
+        actor LostResponseTransport: SyncTransport {
+            private var ids = ["mcp-1", "mcp-2"]
+
+            func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {
+                switch (method, path) {
+                case ("GET", "/me/connections"):
+                    let data = try JSONSerialization.data(withJSONObject: ids.map { ["id": $0, "kind": "mcp", "name": $0, "lastUsedAt": 1000] as [String: Any] })
+                    return SyncHTTPResponse(status: 200, body: data)
+                case ("DELETE", "/me/connections/mcp-1"):
+                    ids = ["mcp-2", "mcp-3"]
+                    throw URLError(.networkConnectionLost)
+                case ("DELETE", _):
+                    throw URLError(.notConnectedToInternet)
+                default:
+                    return SyncHTTPResponse(status: 404, body: Data())
+                }
+            }
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daydo-connections-lost-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "daydo.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = AppModel(
+            store: try DayDoStorage.openForApp(in: dir),
+            tokenStore: InMemorySyncTokenStore(accessToken: "acc", refreshToken: "ref"),
+            syncEnabled: true,
+            transport: LostResponseTransport(),
+            defaults: defaults,
+            sharedDefaults: nil,
+            arguments: []
+        )
+        model.isSignedIn = true
+        try await model.loadConnections()
+
+        try await model.revokeConnection(id: "mcp-1")
+        XCTAssertEqual(model.connections.map(\.id), ["mcp-2", "mcp-3"])
+
+        do {
+            try await model.revokeConnection(id: "mcp-2")
+            XCTFail("A revoke the server never applied must be reported")
+        } catch {}
+        XCTAssertEqual(model.connections.map(\.id), ["mcp-2", "mcp-3"])
+    }
+
     func testConnectionsSignedOutTriggersHandleErrorIfSignedOut() async throws {
         actor UnauthorizedConnectionsTransport: SyncTransport {
             func send(method: String, path: String, headers: [String: String], body: Data?) async throws -> SyncHTTPResponse {

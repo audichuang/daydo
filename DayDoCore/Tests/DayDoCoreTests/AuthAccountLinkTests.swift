@@ -720,6 +720,24 @@ private func jsonHTTP(_ status: Int, _ object: Any) -> SyncHTTPResponse {
         await gate.release()
     }
 
+    @Test func discardingADeclinedSignInLogsOutOnlyThatSession() async throws {
+        let (engine, transport, tokens) = try makeEngine { _ in SyncHTTPResponse(status: 204, body: Data()) }
+        let declined = try JSONDecoder().decode(AuthLoginResponse.self, from: jsonHTTP(200, [
+            "accessToken": "acc-b", "refreshToken": "ref-b", "user": ["id": "user-b"],
+            "isNewAccount": false, "hasData": true,
+        ]).body)
+
+        engine.discardPendingSignIn(declined)
+        for _ in 0 ..< 100 where await transport.allRequests().isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let requests = await transport.allRequests()
+        #expect(requests.map(\.path) == ["/auth/logout"])
+        #expect(requests.first?.bodyJSON?["refreshToken"]?.stringValue == "ref-b")
+        #expect(tokens.refreshToken == "ref-1")
+    }
+
     @Test func registrationClosedMaps403OnlyForRegistrationClosedError() async throws {
         let (engineClosed, _, _) = try makeEngine(tokenStore: InMemorySyncTokenStore()) { _ in
             jsonHTTP(403, ["error": "registration_closed"])

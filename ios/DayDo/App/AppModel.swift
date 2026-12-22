@@ -1446,13 +1446,16 @@ final class AppModel {
         do {
             try await syncEngine.revokeConnection(id: id)
         } catch {
-            _ = await handleErrorIfSignedOut(error)
-            throw error
+            if await handleErrorIfSignedOut(error) { throw error }
+            // The response may have been lost after the server revoked it, so ask before reporting a failure.
+            guard let list = try? await loadConnections(), !list.contains(where: { $0.id == id }) else { throw error }
+            return
         }
-        // Drop the row here instead of reloading, so a failed reload is not reported as a failed revoke.
+        // Drop the row before reloading, so a failed reload is not reported as a failed revoke.
         // The bump discards a list that was requested before the revoke.
         connectionsGeneration &+= 1
         connections.removeAll { $0.id == id }
+        _ = try? await loadConnections()
     }
 
     func signIn(with credential: SyncAuthCredential, displayName: String? = nil, avatarUrl: String? = nil) async throws {

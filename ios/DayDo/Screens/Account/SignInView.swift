@@ -94,6 +94,9 @@ struct SignInView: View {
         .alert("切換帳號？", isPresented: $confirmSwitchAccount) {
             Button("取消", role: .cancel) {
                 let canceledCredential = pendingSwitch?.credential
+                if let pendingSwitch {
+                    model.syncEngine.discardPendingSignIn(pendingSwitch.auth)
+                }
                 pendingSwitch = nil
                 if Platform.isMac,
                    case .email = canceledCredential,

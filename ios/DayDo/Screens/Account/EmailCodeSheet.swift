@@ -136,10 +136,11 @@ final class EmailCodeFlow {
     }
 
     private static func isRejectedCodeError(_ error: Error) -> Bool {
-        if let authError = error as? AuthError, case .invalidCode = authError {
-            return true
+        // registrationClosed also consumed the code, so sending it again can only fail.
+        switch error as? AuthError {
+        case .invalidCode, .registrationClosed: return true
+        default: return false
         }
-        return false
     }
 }
 

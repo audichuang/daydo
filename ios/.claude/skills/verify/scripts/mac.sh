@@ -60,6 +60,9 @@ case "${1:-}" in
     before="$(pgrep -f "$app/Contents/MacOS/DayDo" || true)"
     if [ "$screen" = signin ]; then
       args=(-DayDoReset)
+    elif [ -n "${DAYDO_MAC_STUB:-}" ]; then
+      args=(-DayDoReset -DayDoDebugStub)
+      [ -n "$screen" ] && args+=(-DayDoScreen "$screen")
     else
       args=(-DayDoReset -DayDoSkipLogin -DayDoDemo)
       [ -n "$screen" ] && args+=(-DayDoScreen "$screen")

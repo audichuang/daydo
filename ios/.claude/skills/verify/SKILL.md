@@ -37,6 +37,7 @@ $S/mac.sh launch [calendar|events|week|day|search|settings|detail|...] [1400x900
 - Screen names come from the `-DayDoScreen` switch in `ios/DayDo/App/Debug/DebugLaunch.swift`.
 - Window sizes that matter: `1400x900` (wide), `900x640` (narrow); for calendar multi-pane changes use the breakpoint journey in [features/mac-calendar.md](features/mac-calendar.md).
 - `launch signin` starts on the sign-in page (only `-DayDoReset`, no skip-login, no demo data).
+- `DAYDO_MAC_STUB=1 $S/mac.sh launch settings` signs in to the fake sync server, for pages that only show while signed in (account, sign-in methods, 裝置與 AI 連線).
 - Only one DayDo Debug build may run on the machine: every worktree's Debug build shares `~/Library/Application Support/DayDo-Debug` and one preference suite, so `-DayDoReset` would wipe the other one. `launch` refuses while another runs.
 
 iPhone/iPad: `ios/scripts/uitest.sh [iphone|ipad] [-only-testing:DayDoUITests/<Class>/<method>]` (root AGENTS.md「模擬器」covers locks and leases). For manual simulator checks take a UDID with `ios/scripts/uitest.sh up [iphone|ipad]` and give it back with `down`.
