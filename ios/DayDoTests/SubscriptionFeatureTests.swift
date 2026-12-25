@@ -192,11 +192,12 @@ final class SubscriptionFeatureTests: XCTestCase {
         slide.drag(by: 10, from: jan)
         slide.drag(by: 50, from: jan)
         XCTAssertEqual(slide.position, CGFloat(at) + 0.4, accuracy: 0.0001)
+        slide.drag(by: 390, from: jan)
+        XCTAssertEqual(slide.position, CGFloat(at), "One swipe goes back one month at most")
         slide.cancel()
 
         // Months gone by drop out while swipes follow each other.
-        slide.step(from: dec, to: jan)
-        slide.step(from: jan, to: feb)
+        slide.step(from: dec, to: feb)
         slide.drawn = CGFloat(at + 1) + 0.5
         slide.drag(by: -10, from: feb)
         XCTAssertEqual(slide.pages, (at + 1)...(at + 3))

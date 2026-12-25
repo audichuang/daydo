@@ -49,7 +49,8 @@ final class MonthSlide {
         let moved = min(max((slop - dx) / max(width, 1), -1), 1)
         heading = (moved == 0 ? -dx : moved) > 0 ? 1 : -1
         include(origin + heading)
-        position = grabbed + moved
+        // Never past the month this swipe can come to rest on.
+        position = min(max(grabbed + moved, min(grabbed, CGFloat(origin - 1))), max(grabbed, CGFloat(origin + 1)))
         include(Int(position.rounded(.down)))
         include(Int(position.rounded(.up)))
     }
