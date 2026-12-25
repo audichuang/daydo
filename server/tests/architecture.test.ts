@@ -608,6 +608,7 @@ describe('architecture guards', () => {
     const tasksSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/tasks.ts'), 'utf8');
     const batchSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/taskBatch.ts'), 'utf8');
     const formatSrc = readFileSync(path.join(serverDir, 'src/mcp/format.ts'), 'utf8');
+    const subsSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/subscriptions.ts'), 'utf8');
     const writerSrc = readFileSync(path.join(serverDir, 'src/serverops/writer.ts'), 'utf8');
 
     expect(tasksSrc).toMatch(/export function assertNotSubscriptionTask\b/);
@@ -651,6 +652,14 @@ describe('architecture guards', () => {
     expect(usesMcpFormatter(formatSrc.replace(/\bformatSubscriptionForMcp\(/g, 'raw('))).toBe(false);
     expect(usesMcpFormatter(writerSrc)).toBe(true);
     expect(usesMcpFormatter(writerSrc.replace(/\bformatSubscriptionForMcp\(/g, 'raw('))).toBe(false);
+    expect(usesMcpFormatter(subsSrc)).toBe(true);
+
+    const byName = Object.fromEntries(TOOL_DEFS.map((t) => [t.name, t]));
+    expect(byName.list_subscriptions?.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    for (const writeTool of ['create_task', 'batch_add_tasks', 'update_task']) {
+      expect(byName[writeTool]?.annotations.openWorldHint, writeTool).toBe(true);
+      expect(byName[writeTool]?.annotations.readOnlyHint, writeTool).toBe(false);
+    }
   });
 });
 

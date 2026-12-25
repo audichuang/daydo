@@ -1,0 +1,319 @@
+{
+  "billingDaysCases": [
+    {
+      "name": "jan31_monthly_non_leap_2026",
+      "start": "2026-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "from": "2026-01-01",
+      "to": "2026-05-31",
+      "expected": [
+        "2026-01-31",
+        "2026-02-28",
+        "2026-03-31",
+        "2026-04-30",
+        "2026-05-31"
+      ]
+    },
+    {
+      "name": "jan31_monthly_across_leap_2028",
+      "start": "2027-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "from": "2027-02-01",
+      "to": "2028-04-30",
+      "expected": [
+        "2027-02-28",
+        "2027-03-31",
+        "2027-04-30",
+        "2027-05-31",
+        "2027-06-30",
+        "2027-07-31",
+        "2027-08-31",
+        "2027-09-30",
+        "2027-10-31",
+        "2027-11-30",
+        "2027-12-31",
+        "2028-01-31",
+        "2028-02-29",
+        "2028-03-31",
+        "2028-04-30"
+      ]
+    },
+    {
+      "name": "feb29_yearly_clamps_and_restores",
+      "start": "2024-02-29",
+      "rrule": "RRULE:FREQ=YEARLY",
+      "from": "2024-01-01",
+      "to": "2029-12-31",
+      "expected": [
+        "2024-02-29",
+        "2025-02-28",
+        "2026-02-28",
+        "2027-02-28",
+        "2028-02-29",
+        "2029-02-28"
+      ]
+    },
+    {
+      "name": "feb29_yearly_interval_2",
+      "start": "2024-02-29",
+      "rrule": "RRULE:FREQ=YEARLY;INTERVAL=2",
+      "from": "2024-01-01",
+      "to": "2028-12-31",
+      "expected": [
+        "2024-02-29",
+        "2026-02-28",
+        "2028-02-29"
+      ]
+    },
+    {
+      "name": "weekly_interval_2",
+      "start": "2026-03-01",
+      "rrule": "RRULE:FREQ=WEEKLY;INTERVAL=2",
+      "from": "2026-03-01",
+      "to": "2026-04-05",
+      "expected": [
+        "2026-03-01",
+        "2026-03-15",
+        "2026-03-29"
+      ]
+    },
+    {
+      "name": "weekly_five_occurrences_in_month",
+      "start": "2026-05-01",
+      "rrule": "RRULE:FREQ=WEEKLY",
+      "from": "2026-05-01",
+      "to": "2026-05-31",
+      "expected": [
+        "2026-05-01",
+        "2026-05-08",
+        "2026-05-15",
+        "2026-05-22",
+        "2026-05-29"
+      ]
+    },
+    {
+      "name": "monthly_interval_3_from_jan31",
+      "start": "2026-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY;INTERVAL=3",
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "expected": [
+        "2026-01-31",
+        "2026-04-30",
+        "2026-07-31",
+        "2026-10-31"
+      ]
+    },
+    {
+      "name": "long_history_seek_16_years",
+      "start": "2010-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "from": "2026-02-01",
+      "to": "2026-04-30",
+      "expected": [
+        "2026-02-28",
+        "2026-03-31",
+        "2026-04-30"
+      ]
+    },
+    {
+      "name": "until_inclusive_boundary",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260315",
+      "from": "2026-01-01",
+      "to": "2026-06-30",
+      "expected": [
+        "2026-01-15",
+        "2026-02-15",
+        "2026-03-15"
+      ]
+    },
+    {
+      "name": "until_day_before_billing",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260314",
+      "from": "2026-01-01",
+      "to": "2026-06-30",
+      "expected": [
+        "2026-01-15",
+        "2026-02-15"
+      ]
+    },
+    {
+      "name": "until_before_start",
+      "start": "2026-05-01",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260430",
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "expected": []
+    },
+    {
+      "name": "range_before_start",
+      "start": "2026-06-01",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "from": "2026-01-01",
+      "to": "2026-05-31",
+      "expected": []
+    }
+  ],
+  "nextBillingDayCases": [
+    {
+      "name": "before_start_returns_start",
+      "start": "2026-05-15",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "today": "2026-05-01",
+      "expectedNext": "2026-05-15",
+      "expectedStopped": false
+    },
+    {
+      "name": "on_billing_day_returns_today",
+      "start": "2026-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "today": "2026-02-28",
+      "expectedNext": "2026-02-28",
+      "expectedStopped": false
+    },
+    {
+      "name": "day_after_feb28_returns_mar31",
+      "start": "2026-01-31",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "today": "2026-03-01",
+      "expectedNext": "2026-03-31",
+      "expectedStopped": false
+    },
+    {
+      "name": "stopped_today_on_billing_day",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260315",
+      "today": "2026-03-15",
+      "expectedNext": "2026-03-15",
+      "expectedStopped": true
+    },
+    {
+      "name": "stopped_today_between_billing_days",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260310",
+      "today": "2026-03-10",
+      "expectedNext": null,
+      "expectedStopped": true
+    },
+    {
+      "name": "stopped_in_past",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260215",
+      "today": "2026-03-01",
+      "expectedNext": null,
+      "expectedStopped": true
+    },
+    {
+      "name": "future_until_not_yet_stopped",
+      "start": "2026-01-15",
+      "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260615",
+      "today": "2026-03-16",
+      "expectedNext": "2026-04-15",
+      "expectedStopped": false
+    }
+  ],
+  "monthSummaryCases": [
+    {
+      "name": "multi_currency_billed_today_remaining_and_stopped_past_charge",
+      "month": "2026-03",
+      "today": "2026-03-15",
+      "tasks": [
+        {
+          "id": "sub-weekly",
+          "sortKey": "a0",
+          "start": "2026-03-01",
+          "rrule": "RRULE:FREQ=WEEKLY;INTERVAL=2",
+          "amount": "19.99",
+          "currency": "USD"
+        },
+        {
+          "id": "sub-cents",
+          "sortKey": "a1",
+          "start": "2026-01-31",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "0.01",
+          "currency": "USD"
+        },
+        {
+          "id": "sub-stopped",
+          "sortKey": "a2",
+          "start": "2026-01-05",
+          "rrule": "RRULE:FREQ=MONTHLY;UNTIL=20260310",
+          "amount": "390",
+          "currency": "TWD"
+        },
+        {
+          "id": "sub-today-twd",
+          "sortKey": "a3",
+          "start": "2026-02-15",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "190",
+          "currency": "TWD"
+        }
+      ],
+      "expectedOccurrences": [
+        { "taskId": "sub-weekly", "date": "2026-03-01", "billed": true, "isToday": false },
+        { "taskId": "sub-stopped", "date": "2026-03-05", "billed": true, "isToday": false },
+        { "taskId": "sub-weekly", "date": "2026-03-15", "billed": false, "isToday": true },
+        { "taskId": "sub-today-twd", "date": "2026-03-15", "billed": false, "isToday": true },
+        { "taskId": "sub-weekly", "date": "2026-03-29", "billed": false, "isToday": false },
+        { "taskId": "sub-cents", "date": "2026-03-31", "billed": false, "isToday": false }
+      ],
+      "expectedTotals": [
+        { "currency": "TWD", "total": "580", "remaining": "190", "billed": "390" },
+        { "currency": "USD", "total": "59.98", "remaining": "39.99", "billed": "19.99" }
+      ]
+    },
+    {
+      "name": "exact_decimal_trailing_zero_strip_and_past_month_zero_remaining",
+      "month": "2026-02",
+      "today": "2026-03-01",
+      "tasks": [
+        {
+          "id": "sub-a",
+          "sortKey": "a0",
+          "start": "2026-01-31",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "19.99",
+          "currency": "USD"
+        },
+        {
+          "id": "sub-b",
+          "sortKey": "a1",
+          "start": "2026-01-31",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "0.01",
+          "currency": "USD"
+        },
+        {
+          "id": "sub-c",
+          "sortKey": "a2",
+          "start": "2026-02-10",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "0.1",
+          "currency": "EUR"
+        },
+        {
+          "id": "sub-d",
+          "sortKey": "a3",
+          "start": "2026-02-10",
+          "rrule": "RRULE:FREQ=MONTHLY",
+          "amount": "0.2",
+          "currency": "EUR"
+        }
+      ],
+      "expectedOccurrences": [
+        { "taskId": "sub-c", "date": "2026-02-10", "billed": true, "isToday": false },
+        { "taskId": "sub-d", "date": "2026-02-10", "billed": true, "isToday": false },
+        { "taskId": "sub-a", "date": "2026-02-28", "billed": true, "isToday": false },
+        { "taskId": "sub-b", "date": "2026-02-28", "billed": true, "isToday": false }
+      ],
+      "expectedTotals": [
+        { "currency": "EUR", "total": "0.3", "remaining": "0", "billed": "0.3" },
+        { "currency": "USD", "total": "20", "remaining": "0", "billed": "20" }
+      ]
+    }
+  ]
+}

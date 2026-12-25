@@ -1,10 +1,13 @@
-// Port of DayDoCore Subscription.swift validation, encoding, and MCP projection.
+// Port of DayDoCore Subscription.swift validation, encoding, billing-date calculation, and MCP projection.
 import { parseWritableRecurrence, type Recurrence } from './recurrence';
-import type { Schedule } from './schedule';
+import { addDays, addMonths, daysBetween, daysInMonth, isValidDay, type Schedule } from './schedule';
 
 export const MAX_SUBSCRIPTION_AMOUNT_LEN = 20;
 export const MAX_SUBSCRIPTION_IMAGE_BASE64 = 40_000;
+export const MAX_SUBSCRIPTION_IMAGE_BYTES = Math.floor(MAX_SUBSCRIPTION_IMAGE_BASE64 / 4) * 3;
 export const MAX_SUBSCRIPTION_EMOJI_UTF8 = 64;
+export const MAX_APP_STORE_QUERY_LEN = 100;
+export const DEFAULT_SUBSCRIPTION_PROJECTION_CAP = 500;
 
 export type SubscriptionIcon = { emoji: string } | { image: string };
 
@@ -191,10 +194,10 @@ export function parseSubscriptionJson(raw: unknown): Subscription | null {
 }
 
 /**
- * Parses and validates a subscription RRULE: only WEEKLY / MONTHLY / YEARLY with optional
- * INTERVAL and UNTIL; rejects DAILY, BYDAY, BYMONTHDAY, and all unsupported RRULE parts.
+ * Parses a subscription RRULE, returning null when invalid or unsupported for subscriptions.
+ * Mirrors Swift's `Subscription.validateRule(_:)`.
  */
-export function validateSubscriptionRule(rrule: string): Recurrence {
+export function parseSubscriptionRule(rrule: string): Recurrence | null {
   const rec = parseWritableRecurrence(rrule);
   if (
     rec === null ||
@@ -202,6 +205,18 @@ export function validateSubscriptionRule(rrule: string): Recurrence {
     rec.byWeekday.length > 0 ||
     rec.byMonthDay !== null
   ) {
+    return null;
+  }
+  return rec;
+}
+
+/**
+ * Parses and validates a subscription RRULE: only WEEKLY / MONTHLY / YEARLY with optional
+ * INTERVAL and UNTIL; rejects DAILY, BYDAY, BYMONTHDAY, and all unsupported RRULE parts.
+ */
+export function validateSubscriptionRule(rrule: string): Recurrence {
+  const rec = parseSubscriptionRule(rrule);
+  if (rec === null) {
     throw new Error(
       'Subscription task requires a WEEKLY, MONTHLY, or YEARLY repeat rule without BYDAY or BYMONTHDAY',
     );
@@ -259,17 +274,24 @@ export function formatSubscriptionForMcp(raw: unknown): McpSubscriptionOutput | 
   };
 }
 
+export interface ParsedMcpSubscriptionInput {
+  subscription: Subscription;
+  /** Non-empty trimmed App Store search query when caller passed `icon: { app_store }`. */
+  appStoreQuery?: string;
+}
+
 /**
  * Parses MCP `subscription` input for `create_task` / `update_task` / `batch_add_tasks`:
  * - `undefined` -> untouched (`undefined`)
  * - `null` -> clear (`null`)
- * - object -> only emoji icons are accepted; omitting `icon` preserves any existing icon
- *   (including stored images) when `existingRaw` is supplied; `icon: null` clears the icon.
+ * - object -> accepts `{ emoji }` or `{ app_store }` (not `{ image }`); omitting `icon` preserves
+ *   any existing icon (including stored images) when `existingRaw` is supplied; `icon: null` clears
+ *   the icon; `{ app_store }` preserves any existing icon as fallback until lookup succeeds.
  */
 export function parseMcpSubscriptionInput(
   raw: unknown,
   options?: { existingRaw?: unknown },
-): Subscription | null | undefined {
+): ParsedMcpSubscriptionInput | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null) return null;
   if (!isPlainObject(raw)) {
@@ -300,27 +322,42 @@ export function parseMcpSubscriptionInput(
   }
 
   let icon: SubscriptionIcon | undefined;
+  let appStoreQuery: string | undefined;
   if (!Object.hasOwn(raw, 'icon') || raw.icon === undefined) {
     icon = parseSubscriptionJson(options?.existingRaw)?.icon;
   } else if (raw.icon === null) {
     icon = undefined;
   } else if (isPlainObject(raw.icon)) {
     if (Object.hasOwn(raw.icon, 'image')) {
-      throw new Error("MCP subscription.icon only accepts 'emoji', not 'image'");
+      throw new Error("MCP subscription.icon accepts 'emoji' or 'app_store', not 'image'");
     }
     const keys = Object.keys(raw.icon);
-    if (keys.length !== 1 || keys[0] !== 'emoji') {
-      throw new Error("MCP subscription.icon must be { emoji: string } or null");
+    if (keys.length !== 1 || (keys[0] !== 'emoji' && keys[0] !== 'app_store')) {
+      throw new Error('MCP subscription.icon must be { emoji: string }, { app_store: string }, or null');
     }
-    if (typeof raw.icon.emoji !== 'string') {
-      throw new Error('subscription.icon.emoji must be a string');
+    if (keys[0] === 'emoji') {
+      if (typeof raw.icon.emoji !== 'string') {
+        throw new Error('subscription.icon.emoji must be a string');
+      }
+      if (!isVisibleSubscriptionEmoji(raw.icon.emoji)) {
+        throw new Error('subscription.icon.emoji must contain a visible emoji');
+      }
+      icon = { emoji: raw.icon.emoji };
+    } else {
+      if (typeof raw.icon.app_store !== 'string') {
+        throw new Error('subscription.icon.app_store must be a string');
+      }
+      const trimmed = raw.icon.app_store.trim();
+      if (trimmed === '' || trimmed.length > MAX_APP_STORE_QUERY_LEN) {
+        throw new Error(
+          `subscription.icon.app_store must be a non-empty string up to ${MAX_APP_STORE_QUERY_LEN} characters`,
+        );
+      }
+      appStoreQuery = trimmed;
+      icon = parseSubscriptionJson(options?.existingRaw)?.icon;
     }
-    if (!isVisibleSubscriptionEmoji(raw.icon.emoji)) {
-      throw new Error('subscription.icon.emoji must contain a visible emoji');
-    }
-    icon = { emoji: raw.icon.emoji };
   } else {
-    throw new Error("subscription.icon must be { emoji: string } or null");
+    throw new Error('subscription.icon must be { emoji: string }, { app_store: string }, or null');
   }
 
   const sub: Subscription = {
@@ -329,5 +366,248 @@ export function parseMcpSubscriptionInput(
     ...(icon !== undefined && { icon }),
   };
   validateSubscriptionObject(sub);
-  return sub;
+  return {
+    subscription: sub,
+    ...(appStoreQuery !== undefined && { appStoreQuery }),
+  };
+}
+
+// MARK: - Billing-date schedule & monthly totals (mirrors DayDoCore SubscriptionSchedule)
+
+function rawBillingDay(start: string, rec: Recurrence, n: number): string | null {
+  if (n < 0 || rec.interval < 1) return null;
+  switch (rec.frequency) {
+    case 'WEEKLY':
+      return addDays(start, n * 7 * rec.interval);
+    case 'MONTHLY':
+      return addMonths(start, n * rec.interval);
+    case 'YEARLY':
+      return addMonths(start, n * 12 * rec.interval);
+    case 'DAILY':
+      return null;
+  }
+}
+
+function splitYearMonth(day: string): [number, number] {
+  return [Number(day.slice(0, 4)), Number(day.slice(5, 7))];
+}
+
+function initialPeriodIndex(start: string, rec: Recurrence, target: string): number {
+  if (target <= start) return 0;
+  switch (rec.frequency) {
+    case 'WEEKLY': {
+      const step = 7 * rec.interval;
+      return Math.max(0, Math.floor(daysBetween(start, target) / step) - 1);
+    }
+    case 'MONTHLY': {
+      const [sy, sm] = splitYearMonth(start);
+      const [ty, tm] = splitYearMonth(target);
+      const monthsDiff = (ty - sy) * 12 + (tm - sm);
+      return Math.max(0, Math.floor(monthsDiff / rec.interval) - 1);
+    }
+    case 'YEARLY': {
+      const [sy] = splitYearMonth(start);
+      const [ty] = splitYearMonth(target);
+      return Math.max(0, Math.floor((ty - sy) / rec.interval) - 1);
+    }
+    case 'DAILY':
+      return 0;
+  }
+}
+
+/**
+ * All billing dates falling inside `[from, to]` (inclusive), always computed from `start`
+ * (`n = 0, 1, 2, ...`) with month-end clamping (Jan 31 -> Feb 28/29 -> Mar 31).
+ */
+export function subscriptionBillingDays(
+  start: string,
+  rrule: string,
+  from: string,
+  to: string,
+  cap = DEFAULT_SUBSCRIPTION_PROJECTION_CAP,
+): string[] {
+  if (cap <= 0 || !isValidDay(start) || !isValidDay(from) || !isValidDay(to)) return [];
+  const rec = parseSubscriptionRule(rrule);
+  if (rec === null || start > to) return [];
+  const upper = rec.until !== null && rec.until < to ? rec.until : to;
+  if (start > upper || from > upper) return [];
+
+  let n = initialPeriodIndex(start, rec, from);
+  const out: string[] = [];
+  while (out.length < cap) {
+    const day = rawBillingDay(start, rec, n);
+    if (day === null || day > upper) break;
+    if (day >= from) out.push(day);
+    n += 1;
+  }
+  return out;
+}
+
+/** Earliest billing date on or after `onOrAfter`, or null when stopped before any such date. */
+export function nextSubscriptionBillingDay(
+  start: string,
+  rrule: string,
+  onOrAfter: string,
+): string | null {
+  if (!isValidDay(start) || !isValidDay(onOrAfter)) return null;
+  const rec = parseSubscriptionRule(rrule);
+  if (rec === null) return null;
+  if (rec.until !== null && onOrAfter > rec.until) return null;
+
+  let n = initialPeriodIndex(start, rec, onOrAfter);
+  for (;;) {
+    const candidate = rawBillingDay(start, rec, n);
+    if (candidate === null) return null;
+    if (rec.until !== null && candidate > rec.until) return null;
+    if (candidate >= onOrAfter) return candidate;
+    n += 1;
+  }
+}
+
+/** Inclusive `UNTIL` day of a subscription RRULE, or null when active/unbounded. */
+export function subscriptionUntilDay(rrule: string): string | null {
+  return parseSubscriptionRule(rrule)?.until ?? null;
+}
+
+/** True when the subscription has an `UNTIL` on or before `today`. */
+export function isSubscriptionStopped(rrule: string, today: string): boolean {
+  const until = subscriptionUntilDay(rrule);
+  return until !== null && until <= today;
+}
+
+/**
+ * Exact non-negative decimal sum using BigInt (never floating-point), returning a canonical
+ * decimal string matching Swift's `Decimal.description` (trailing fractional zeros stripped).
+ */
+export function sumDecimalAmounts(amounts: readonly string[]): string {
+  if (amounts.length === 0) return '0';
+  let scale = 0;
+  for (const raw of amounts) {
+    if (!isValidSubscriptionAmount(raw)) {
+      throw new Error(`Invalid decimal amount: ${raw}`);
+    }
+    const dot = raw.indexOf('.');
+    if (dot >= 0) {
+      const fracLen = raw.length - dot - 1;
+      if (fracLen > scale) scale = fracLen;
+    }
+  }
+  let total = 0n;
+  for (const raw of amounts) {
+    const dot = raw.indexOf('.');
+    const intPart = dot >= 0 ? raw.slice(0, dot) : raw;
+    const fracPart = dot >= 0 ? raw.slice(dot + 1) : '';
+    total += BigInt(intPart + fracPart.padEnd(scale, '0'));
+  }
+  if (scale === 0) return total.toString();
+  const digits = total.toString().padStart(scale + 1, '0');
+  const intPart = digits.slice(0, digits.length - scale);
+  const fracPart = digits.slice(digits.length - scale).replace(/0+$/, '');
+  return fracPart === '' ? intPart : `${intPart}.${fracPart}`;
+}
+
+export interface SubscriptionSummaryTask {
+  taskId: string;
+  projectId: string;
+  title: string;
+  sortKey: string;
+  startDay: string;
+  repeatRule: string;
+  subscription: Subscription;
+}
+
+export interface SubscriptionMonthCharge {
+  taskId: string;
+  projectId: string;
+  title: string;
+  sortKey: string;
+  date: string;
+  amount: string;
+  currency: string;
+  billed: boolean;
+  isToday: boolean;
+}
+
+export interface SubscriptionCurrencyTotal {
+  currency: string;
+  total: string;
+  remaining: string;
+  billed: string;
+}
+
+export interface SubscriptionMonthSummary {
+  month: string;
+  charges: SubscriptionMonthCharge[];
+  totals: SubscriptionCurrencyTotal[];
+}
+
+function compareLex(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Aggregates all subscription billing occurrences in `month` (`YYYY-MM`) and computes exact
+ * per-currency totals (`remaining` counts `date >= today`, `billed` counts `date < today`).
+ * Matches `SubscriptionSchedule.monthSummary(tasks:month:today:)` in DayDoCore.
+ */
+export function subscriptionMonthSummary(
+  tasks: readonly SubscriptionSummaryTask[],
+  month: string,
+  today: string,
+): SubscriptionMonthSummary {
+  const firstDay = `${month}-01`;
+  const lastDay = `${month}-${String(daysInMonth(firstDay)).padStart(2, '0')}`;
+
+  const byCurrency = new Map<string, { all: string[]; remaining: string[]; billed: string[] }>();
+  const charges: SubscriptionMonthCharge[] = [];
+
+  for (const item of tasks) {
+    if (!isValidSubscriptionAmount(item.subscription.amount)) continue;
+    const days = subscriptionBillingDays(item.startDay, item.repeatRule, firstDay, lastDay);
+    for (const date of days) {
+      const billed = date < today;
+      const isToday = date === today;
+      let bucket = byCurrency.get(item.subscription.currency);
+      if (!bucket) {
+        bucket = { all: [], remaining: [], billed: [] };
+        byCurrency.set(item.subscription.currency, bucket);
+      }
+      bucket.all.push(item.subscription.amount);
+      if (billed) bucket.billed.push(item.subscription.amount);
+      else bucket.remaining.push(item.subscription.amount);
+
+      charges.push({
+        taskId: item.taskId,
+        projectId: item.projectId,
+        title: item.title,
+        sortKey: item.sortKey,
+        date,
+        amount: item.subscription.amount,
+        currency: item.subscription.currency,
+        billed,
+        isToday,
+      });
+    }
+  }
+
+  charges.sort(
+    (a, b) =>
+      compareLex(a.date, b.date) ||
+      compareLex(a.sortKey, b.sortKey) ||
+      compareLex(a.taskId, b.taskId),
+  );
+
+  const totals: SubscriptionCurrencyTotal[] = [...byCurrency.keys()]
+    .sort(compareLex)
+    .map((currency) => {
+      const bucket = byCurrency.get(currency)!;
+      return {
+        currency,
+        total: sumDecimalAmounts(bucket.all),
+        remaining: sumDecimalAmounts(bucket.remaining),
+        billed: sumDecimalAmounts(bucket.billed),
+      };
+    });
+
+  return { month, charges, totals };
 }

@@ -126,9 +126,14 @@ async function main() {
 
     const list = await mcpRpc(mcpBase, accessToken, 'tools/list');
     assert.equal(list.status, 200);
-    const toolNames = list.data.result.tools.map((t) => t.name);
-    for (const name of ['create_task', 'list_projects', 'complete_task', 'add_ics_source']) {
+    const toolsByName = Object.fromEntries(list.data.result.tools.map((t) => [t.name, t]));
+    const toolNames = Object.keys(toolsByName);
+    for (const name of ['create_task', 'list_projects', 'list_subscriptions', 'complete_task', 'add_ics_source']) {
       assert(toolNames.includes(name), `tools/list is missing ${name}: ${toolNames.join(', ')}`);
+    }
+    assert.deepEqual(toolsByName.list_subscriptions.annotations, { readOnlyHint: true, openWorldHint: false });
+    for (const name of ['create_task', 'batch_add_tasks', 'update_task']) {
+      assert.equal(toolsByName[name].annotations.openWorldHint, true, `${name} must declare openWorldHint: true`);
     }
 
     const title = `MCP e2e ${randomUUID()}`;
@@ -184,6 +189,49 @@ async function main() {
       created_at: uploadedAtt.created_at,
       content: attPayload.toString('utf8'),
     });
+
+    // Subscriptions via MCP: create_task + list_subscriptions + stop via update_task.
+    const subCreated = await callTool(mcpBase, accessToken, 'create_task', {
+      project_id: inboxId,
+      title: 'Cloud Storage E2E',
+      start: '2026-01-31',
+      repeat: 'RRULE:FREQ=MONTHLY',
+      subscription: { amount: '19.99', currency: 'USD', icon: { emoji: '☁️' } },
+    });
+    assert.notEqual(subCreated.isError, true, toolText(subCreated));
+    const subTask = JSON.parse(toolText(subCreated));
+    assert.deepEqual(subTask.subscription, { amount: '19.99', currency: 'USD', icon: { emoji: '☁️' } });
+
+    const subsFeb = await callTool(mcpBase, accessToken, 'list_subscriptions', { month: '2026-02', timezone: 'Asia/Taipei' });
+    assert.notEqual(subsFeb.isError, true, toolText(subsFeb));
+    const subsFebData = JSON.parse(toolText(subsFeb));
+    assert.equal(subsFebData.month, '2026-02');
+    assert.equal(subsFebData.subscriptions.length, 1);
+    assert.equal(subsFebData.subscriptions[0].task_id, subTask.id);
+    assert.equal(subsFebData.charges.length, 1);
+    assert.equal(subsFebData.charges[0].date, '2026-02-28');
+    assert.deepEqual(subsFebData.totals, [{ currency: 'USD', total: '19.99', remaining: '0', billed: '19.99' }]);
+
+    const subStopped = await callTool(mcpBase, accessToken, 'update_task', {
+      project_id: inboxId,
+      task_id: subTask.id,
+      repeat: 'RRULE:FREQ=MONTHLY;UNTIL=20260301',
+    });
+    assert.notEqual(subStopped.isError, true, toolText(subStopped));
+    const subsAfterStop = await callTool(mcpBase, accessToken, 'list_subscriptions', { month: '2026-02', timezone: 'Asia/Taipei' });
+    assert.notEqual(subsAfterStop.isError, true, toolText(subsAfterStop));
+    const subsAfterStopData = JSON.parse(toolText(subsAfterStop));
+    assert.equal(subsAfterStopData.subscriptions.length, 0);
+    assert.equal(subsAfterStopData.charges.length, 1);
+    const subsWithStopped = await callTool(mcpBase, accessToken, 'list_subscriptions', {
+      month: '2026-02',
+      timezone: 'Asia/Taipei',
+      include_stopped: true,
+    });
+    assert.notEqual(subsWithStopped.isError, true, toolText(subsWithStopped));
+    const subsWithStoppedData = JSON.parse(toolText(subsWithStopped));
+    assert.equal(subsWithStoppedData.subscriptions.length, 1);
+    assert.equal(subsWithStoppedData.subscriptions[0].stopped, true);
 
     // Second device: App token on the API host pulls the task + attachment and downloads content.
     const device2 = await appLogin(apiBase, providers, sub);

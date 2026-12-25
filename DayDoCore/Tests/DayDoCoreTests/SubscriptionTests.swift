@@ -535,4 +535,125 @@ import Testing
         #expect(stopOp.fields.contains("repeatRule"))
         #expect(stopOp.fields.contains("subscription"))
     }
+
+    // MARK: - Shared cross-platform schedule vectors (spec/fixtures/subscription-schedule.json)
+
+    private struct SharedScheduleVectors: Decodable {
+        struct BillingDaysCase: Decodable {
+            let name: String
+            let start: String
+            let rrule: String
+            let from: String
+            let to: String
+            let expected: [String]
+        }
+        struct NextBillingDayCase: Decodable {
+            let name: String
+            let start: String
+            let rrule: String
+            let today: String
+            let expectedNext: String?
+            let expectedStopped: Bool
+        }
+        struct MonthSummaryTask: Decodable {
+            let id: String
+            let sortKey: String
+            let start: String
+            let rrule: String
+            let amount: String
+            let currency: String
+        }
+        struct ExpectedOccurrence: Decodable {
+            let taskId: String
+            let date: String
+            let billed: Bool
+            let isToday: Bool
+        }
+        struct ExpectedTotal: Decodable {
+            let currency: String
+            let total: String
+            let remaining: String
+            let billed: String
+        }
+        struct MonthSummaryCase: Decodable {
+            let name: String
+            let month: String
+            let today: String
+            let tasks: [MonthSummaryTask]
+            let expectedOccurrences: [ExpectedOccurrence]
+            let expectedTotals: [ExpectedTotal]
+        }
+
+        let billingDaysCases: [BillingDaysCase]
+        let nextBillingDayCases: [NextBillingDayCase]
+        let monthSummaryCases: [MonthSummaryCase]
+    }
+
+    @Test func matchesSharedScheduleVectors() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let fixtureURL = repoRoot.appendingPathComponent("spec/fixtures/subscription-schedule.json")
+        let data = try Data(contentsOf: fixtureURL)
+        let vectors = try JSONDecoder().decode(SharedScheduleVectors.self, from: data)
+        #expect(!vectors.billingDaysCases.isEmpty)
+        #expect(!vectors.nextBillingDayCases.isEmpty)
+        #expect(!vectors.monthSummaryCases.isEmpty)
+
+        for c in vectors.billingDaysCases {
+            let actual = SubscriptionSchedule.billingDays(
+                start: d(c.start),
+                rrule: c.rrule,
+                in: d(c.from)...d(c.to)
+            ).map(\.description)
+            #expect(actual == c.expected, "billingDays mismatch for \(c.name)")
+        }
+
+        for c in vectors.nextBillingDayCases {
+            let actualNext = SubscriptionSchedule.nextBillingDay(
+                start: d(c.start),
+                rrule: c.rrule,
+                onOrAfter: d(c.today)
+            )?.description
+            let actualStopped = SubscriptionSchedule.isStopped(c.rrule, on: d(c.today))
+            #expect(actualNext == c.expectedNext, "nextBillingDay mismatch for \(c.name)")
+            #expect(actualStopped == c.expectedStopped, "isStopped mismatch for \(c.name)")
+        }
+
+        for c in vectors.monthSummaryCases {
+            let tasks = c.tasks.map { t in
+                makeSubTask(
+                    id: t.id,
+                    title: t.id,
+                    start: t.start,
+                    rrule: t.rrule,
+                    amount: t.amount,
+                    currency: t.currency,
+                    sortKey: t.sortKey
+                )
+            }
+            let summary = SubscriptionSchedule.monthSummary(
+                tasks: tasks,
+                month: d("\(c.month)-01"),
+                today: d(c.today)
+            )
+            let actualOcc = summary.occurrences.map {
+                "\($0.task.id)|\($0.billingDay.description)|\($0.isBilled)|\($0.isToday)"
+            }
+            let expectedOcc = c.expectedOccurrences.map {
+                "\($0.taskId)|\($0.date)|\($0.billed)|\($0.isToday)"
+            }
+            #expect(actualOcc == expectedOcc, "monthSummary occurrences mismatch for \(c.name)")
+
+            #expect(summary.totalsByCurrency.count == c.expectedTotals.count, "totals count mismatch for \(c.name)")
+            for (actual, expected) in zip(summary.totalsByCurrency, c.expectedTotals) {
+                #expect(actual.currency == expected.currency, "currency mismatch for \(c.name)")
+                #expect(actual.total == Decimal(string: expected.total, locale: Locale(identifier: "en_US_POSIX")), "total mismatch for \(c.name) \(expected.currency)")
+                #expect(actual.remaining == Decimal(string: expected.remaining, locale: Locale(identifier: "en_US_POSIX")), "remaining mismatch for \(c.name) \(expected.currency)")
+                #expect(actual.billed == Decimal(string: expected.billed, locale: Locale(identifier: "en_US_POSIX")), "billed mismatch for \(c.name) \(expected.currency)")
+            }
+        }
+    }
 }

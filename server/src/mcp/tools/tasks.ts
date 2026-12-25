@@ -29,6 +29,7 @@ import {
   uncompleteTaskIntent,
 } from '../../serverops/taskWrites';
 import { isLiveRow, isNil, rowSchedule } from '../../serverops/values';
+import { formatIconLookupNote, lookupAppStoreIcon, type AppStoreLookupResult } from '../appStoreIcon';
 import { formatTask, openTasksOf } from '../format';
 import {
   defaultTimeZoneOf,
@@ -131,6 +132,7 @@ export function taskWriteTools(): ToolDef[] {
         "4. One piece of work you want reminding about on several days but finish once (chasing a colleague, a follow-up before a deadline): one task with `start` on the last day and relative reminders for the earlier ones, e.g. start Thu 09:00 with reminder 'TRIGGER:-P2D,TRIGGER:-P1D,TRIGGER:PT0S'. Ticking it off then stops the rest; `repeat` or one task per day would keep firing after the work is done. Split into separate tasks only when the clock times themselves differ.\n" +
         "5. Keep times out of the title (not 'Badminton 13:00-14:00'); put them in start/due.\n" +
         '6. Match existing task formatting conventions within the same project (title style, content structure, reminder, tags).\n' +
+        '7. Paid subscriptions: set `subscription` ({ amount, currency, icon?: { emoji } | { app_store } }), single-day all-day `start` (first billing date), and WEEKLY/MONTHLY/YEARLY `repeat` (INTERVAL/UNTIL only, no BYDAY/BYMONTHDAY or `repeat_from`). `{ app_store: "Netflix" }` fetches a 180px JPEG icon best-effort (on failure the task is still created without an icon and returns `icon_note`). To stop, resume, or change price/icon later, use `update_task`; to inspect subscriptions and monthly totals, use `list_subscriptions`.\n' +
         '`reminder` and `repeat` need a date in the same call; the call is rejected without one. The project must be writable (can_write in list_projects). To create multiple tasks in one call, use batch_add_tasks.',
       inputSchema: {
         type: 'object',
@@ -138,7 +140,19 @@ export function taskWriteTools(): ToolDef[] {
         properties: { project_id: PROJECT_ID, ...TASK_FIELDS },
       },
       run: async (args, ctx) => {
-        const task = parseCreateTaskArgs(args, ctx);
+        const { task, subscriptionSpec } = parseCreateTaskArgs(args, ctx);
+        let iconNote: string | undefined;
+        if (subscriptionSpec !== undefined) {
+          const lookup = await lookupAppStoreIcon(subscriptionSpec.appStoreQuery, { fetch: ctx.services?.fetch });
+          if (lookup.ok) {
+            task.subscription = encodeSubscriptionJson({
+              ...subscriptionSpec.subscription,
+              icon: { image: lookup.imageBase64 },
+            });
+          } else {
+            iconNote = formatIconLookupNote(subscriptionSpec.appStoreQuery, lookup.reason, false);
+          }
+        }
         const session = await openWriteSession(ctx);
         const { snapshot, now } = session;
         requireWritableList(snapshot, task.projectId);
@@ -146,7 +160,7 @@ export function taskWriteTools(): ToolDef[] {
         const id = uuidv7(now);
         await session.write(newTaskIntents(snapshot, ctx.userId, id, task, now));
         const { view, row } = session.readBack('task', id);
-        return formatTask(view, row);
+        return { ...formatTask(view, row), ...(iconNote !== undefined && { icon_note: iconNote }) };
       },
     },
     {
@@ -157,7 +171,7 @@ export function taskWriteTools(): ToolDef[] {
         '- `start: ""` removes the date, together with its reminders and repeat. `due: ""` removes only the end.\n' +
         '- `repeat: ""` stops repeating (and clears `repeat_from`). `repeat_from: "completion"` repeats from the completion date; `""` or `null` resets to the scheduled due date. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
         '- `assignee_id` assigns the task to a project member (`""` or `null` clears it; on inbox or personal lists only your own member_id is allowed).\n' +
-        '- `subscription` sets or clears paid-subscription metadata (`null` clears; omitting `icon` preserves any existing icon including images; `icon: null` clears the icon; input accepts emoji icons only). Subscription tasks must remain single-day all-day with `start` and a WEEKLY/MONTHLY/YEARLY `repeat` (no BYDAY/BYMONTHDAY, no `repeat_from`).\n' +
+        '- `subscription` sets or clears paid-subscription metadata (`null` clears; omitting `icon` preserves any existing icon including images; `icon: null` clears the icon; `icon` accepts `{ emoji }` or `{ app_store }` for best-effort App Store 180px JPEG lookup—on failure the existing icon is preserved and `icon_note` explains why). To change price/currency/icon pass `subscription`; to stop a subscription pass `repeat` with `UNTIL=YYYYMMDD` set to today; to resume pass `repeat` without `UNTIL`, but only if no billing date fell between `UNTIL` and today; otherwise leave the stopped one as history and create a new subscription starting today, so skipped periods are not counted. Subscription tasks must remain single-day all-day with `start` and a WEEKLY/MONTHLY/YEARLY `repeat` (no BYDAY/BYMONTHDAY, no `repeat_from`).\n' +
         '- `subtasks` reconciles the checklist to this ordered title list (omit to leave items untouched): items matching an existing exact title keep their id and checked state (duplicates pair in order), unmatched old items are deleted, and unmatched new titles are added unchecked. Prefer add_checklist_item, update_checklist_item, or delete_checklist_item for single-item changes or toggling checked state. `tags` replaces all tags.\n' +
         '- `project_id` must be the task\'s current project; use move_task to move it.',
       inputSchema: {
@@ -193,7 +207,7 @@ export function taskWriteTools(): ToolDef[] {
         const countdown = optBoolean(args, 'countdown');
         // Validate subscription syntax up front before loading a snapshot; existing icon preservation
         // is resolved once the current task row is read.
-        parseSubscriptionArg(args);
+        const preParsedSub = parseSubscriptionArg(args);
         const subtasks = optStringList(args, 'subtasks');
         const rawTags = optStringList(args, 'tags');
         if (allDay !== undefined && start === undefined && nonBlank(due) === undefined) {
@@ -201,6 +215,11 @@ export function taskWriteTools(): ToolDef[] {
         }
         const reminders = reminder === undefined ? undefined : parseReminderCsv(reminder);
         const repeatRule = repeat === undefined ? undefined : repeat.trim() === '' ? null : validateRepeat(repeat);
+
+        let appStoreLookup: AppStoreLookupResult | undefined;
+        if (preParsedSub?.appStoreQuery !== undefined) {
+          appStoreLookup = await lookupAppStoreIcon(preParsedSub.appStoreQuery, { fetch: ctx.services?.fetch });
+        }
 
         const session = await openWriteSession(ctx);
         const { snapshot, now } = session;
@@ -238,15 +257,28 @@ export function taskWriteTools(): ToolDef[] {
         const existingSub = parseSubscriptionJson(task.row.subscription);
         let effectiveSub: Subscription | null;
         let subscriptionPatch: string | null | undefined;
+        let iconNote: string | undefined;
         if (parsedSub === undefined) {
           effectiveSub = existingSub;
           subscriptionPatch = undefined;
         } else if (parsedSub === null) {
           effectiveSub = null;
           subscriptionPatch = null;
+        } else if (parsedSub.appStoreQuery !== undefined && appStoreLookup !== undefined) {
+          if (appStoreLookup.ok) {
+            effectiveSub = { ...parsedSub.subscription, icon: { image: appStoreLookup.imageBase64 } };
+          } else {
+            effectiveSub = parsedSub.subscription;
+            iconNote = formatIconLookupNote(
+              parsedSub.appStoreQuery,
+              appStoreLookup.reason,
+              existingSub?.icon !== undefined,
+            );
+          }
+          subscriptionPatch = encodeSubscriptionJson(effectiveSub);
         } else {
-          effectiveSub = parsedSub;
-          subscriptionPatch = encodeSubscriptionJson(parsedSub);
+          effectiveSub = parsedSub.subscription;
+          subscriptionPatch = encodeSubscriptionJson(effectiveSub);
         }
 
         if (effectiveSub !== null) {
@@ -271,7 +303,7 @@ export function taskWriteTools(): ToolDef[] {
         if (intents === null) throw new Error('Nothing to update: give at least one field to change');
         if (intents.length > 0) await session.write(intents);
         const { view, row } = session.readBack('task', taskId);
-        return formatTask(view, row);
+        return { ...formatTask(view, row), ...(iconNote !== undefined && { icon_note: iconNote }) };
       },
     },
     {

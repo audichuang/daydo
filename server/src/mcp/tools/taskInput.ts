@@ -6,6 +6,7 @@ import {
   encodeSubscriptionJson,
   parseMcpSubscriptionInput,
   validateSubscriptionTaskState,
+  type ParsedMcpSubscriptionInput,
   type Subscription,
 } from '../../domain/subscription';
 import { normalizeTagLabels } from '../../domain/tags';
@@ -89,7 +90,7 @@ export function parseRepeatFrom(args: Record<string, unknown>): 'completion' | n
 export function parseSubscriptionArg(
   args: Record<string, unknown>,
   existingRaw?: unknown,
-): Subscription | null | undefined {
+): ParsedMcpSubscriptionInput | null | undefined {
   if (!Object.hasOwn(args, 'subscription') || args.subscription === undefined) return undefined;
   try {
     return parseMcpSubscriptionInput(args.subscription, { existingRaw });
@@ -176,7 +177,7 @@ export const TASK_FIELDS = {
   subscription: {
     type: ['object', 'null'],
     description:
-      'Paid subscription metadata: { amount (non-negative decimal string), currency (3-letter uppercase ISO 4217), icon?: { emoji: string } }. Pass null on update_task to clear; on update_task omitting icon preserves any existing icon (including images), while icon: null clears it. Subscription tasks must be single-day all-day with start and a WEEKLY/MONTHLY/YEARLY repeat (INTERVAL and UNTIL only, no BYDAY/BYMONTHDAY, no repeat_from).',
+      'Paid subscription metadata: { amount (non-negative decimal string), currency (3-letter uppercase ISO 4217), icon?: { emoji: string } | { app_store: string } | null }. `app_store` performs a best-effort App Store lookup (default country tw) and saves a 180px JPEG icon; if lookup fails or does not match, the task is still written (preserving any existing icon on update_task) and `icon_note` explains why. Pass null on update_task to clear the subscription; omitting icon on update_task preserves any existing icon (including images), while icon: null clears it. Subscription tasks must be single-day all-day with start (first billing date) and a WEEKLY/MONTHLY/YEARLY repeat (INTERVAL and UNTIL only, no BYDAY/BYMONTHDAY, no repeat_from).',
   },
   subtasks: {
     type: 'array',
@@ -189,8 +190,17 @@ export const TASK_FIELDS = {
 
 const CREATE_TASK_KEYS = new Set<string>(['project_id', ...Object.keys(TASK_FIELDS)]);
 
+export interface ParsedCreateTask {
+  task: NewTask;
+  /** Present when `subscription.icon` requested an App Store lookup (`{ app_store }`). */
+  subscriptionSpec?: {
+    subscription: Subscription;
+    appStoreQuery: string;
+  };
+}
+
 /** Shared create_task argument parser used by create_task and batch_add_tasks. */
-export function parseCreateTaskArgs(args: Record<string, unknown>, ctx: ToolContext): NewTask {
+export function parseCreateTaskArgs(args: Record<string, unknown>, ctx: ToolContext): ParsedCreateTask {
   const accepted = [...CREATE_TASK_KEYS];
   for (const key of Object.keys(args)) {
     if (!CREATE_TASK_KEYS.has(key)) {
@@ -251,22 +261,30 @@ export function parseCreateTaskArgs(args: Record<string, unknown>, ctx: ToolCont
   }
   const repeatFrom = repeatRule !== null && parsedRepeatFrom === 'completion' ? 'completion' : null;
   let subscription: string | undefined;
+  let subscriptionSpec: ParsedCreateTask['subscriptionSpec'];
   if (parsedSub !== undefined && parsedSub !== null) {
     try {
-      validateSubscriptionTaskState(parsedSub, {
+      validateSubscriptionTaskState(parsedSub.subscription, {
         schedule,
         repeatRule,
         repeatFrom,
         isCompleted: false,
       });
-      subscription = encodeSubscriptionJson(parsedSub);
+      subscription = encodeSubscriptionJson(parsedSub.subscription);
+      if (parsedSub.appStoreQuery !== undefined) {
+        subscriptionSpec = {
+          subscription: parsedSub.subscription,
+          appStoreQuery: parsedSub.appStoreQuery,
+        };
+      }
     } catch (e) {
       throw new ToolValidationError('subscription', e instanceof Error ? e.message : String(e));
     }
   }
-  return {
+  const task: NewTask = {
     projectId, title, content, priority, reminders, tags, subtasks, schedule, repeatRule, repeatFrom, assigneeId,
     ...(countdown !== undefined && { countdown }),
     ...(subscription !== undefined && { subscription }),
   };
+  return { task, ...(subscriptionSpec !== undefined && { subscriptionSpec }) };
 }

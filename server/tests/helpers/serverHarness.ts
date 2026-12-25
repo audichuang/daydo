@@ -14,7 +14,12 @@ import { createScopeWorld, type CreateScopeWorldOptions } from './scopeWorld';
 
 export const NOW_ISH = 1_700_000_000_000;
 
-export function createServerHarness(options: CreateScopeWorldOptions = {}) {
+export interface CreateServerHarnessOptions extends CreateScopeWorldOptions {
+  /** Injected fetch for outbound MCP lookups (e.g. App Store icons). */
+  fetch?: typeof fetch;
+}
+
+export function createServerHarness(options: CreateServerHarnessOptions = {}) {
   const world = createScopeWorld(options);
   const { db, calls, clock, storage, getScopeStub, push, pull } = world;
   let seq = 0;
@@ -27,7 +32,13 @@ export function createServerHarness(options: CreateScopeWorldOptions = {}) {
   const toolContext = (userId: string): ToolContext => ({
     userId,
     clientId: 'test',
-    services: { db, getScopeStub, storage, getNow: world.deps.getNow },
+    services: {
+      db,
+      getScopeStub,
+      storage,
+      getNow: world.deps.getNow,
+      ...(options.fetch !== undefined && { fetch: options.fetch }),
+    },
   });
   return {
     db,

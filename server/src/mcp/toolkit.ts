@@ -42,6 +42,8 @@ export interface ToolServices {
   defaultTimeZone?: string;
   /** ICS tool overrides. Production leaves it unset: D1 store, real fetch, shared clock. */
   ics?: { store?: IcsStore; fetchOptions?: FetchIcsOptions; clock?: ServerHlcClock };
+  /** Outbound fetch for MCP lookups (e.g. App Store icons). Production leaves it unset: global fetch. */
+  fetch?: typeof fetch;
   /** Business time source. Production leaves it unset: the system clock. */
   getNow?: GetNow;
 }

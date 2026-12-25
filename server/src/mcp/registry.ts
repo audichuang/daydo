@@ -7,6 +7,7 @@ import { icsTools } from './tools/ics';
 import { memberTools } from './tools/members';
 import { profileTools } from './tools/profile';
 import { projectTools } from './tools/projects';
+import { subscriptionTools } from './tools/subscriptions';
 import { tagTools } from './tools/tags';
 import { taskBatchTools } from './tools/taskBatch';
 import { taskReadTools, taskWriteTools } from './tools/tasks';
@@ -39,6 +40,7 @@ export const HINTS: Record<string, Hint> = {
   create_tag: 'write',
   list_recent_tasks: 'read',
   list_tasks: 'read',
+  list_subscriptions: 'read',
   search_tasks: 'read',
   get_task: 'read',
   get_completed_tasks: 'read',
@@ -64,8 +66,14 @@ export const HINTS: Record<string, Hint> = {
   get_ics_sync_status: 'read',
 };
 
-/** Only tools that fetch caller-supplied external URLs. */
-export const OPEN_WORLD = new Set<string>(['add_ics_source', 'sync_ics_now']);
+/** Tools that reach outside services (caller-supplied ICS URLs or App Store icon lookup). */
+export const OPEN_WORLD = new Set<string>([
+  'create_task',
+  'batch_add_tasks',
+  'update_task',
+  'add_ics_source',
+  'sync_ics_now',
+]);
 
 export const TOOLS: readonly ToolDef[] = [
   ...projectTools(),
@@ -73,6 +81,7 @@ export const TOOLS: readonly ToolDef[] = [
   ...profileTools(),
   ...tagTools(),
   ...taskReadTools(),
+  ...subscriptionTools(),
   ...taskWriteTools(),
   ...taskBatchTools(),
   ...checklistTools(),

@@ -1,7 +1,13 @@
 // Batch task write tools (spec/mcp.md 8): batch_add_tasks, complete_tasks.
+import { encodeSubscriptionJson } from '../../domain/subscription';
 import { uuidv7 } from '../../domain/uuid';
 import type { SnapshotRow } from '../../serverops/snapshot';
-import { batchNewTaskIntents, completeTaskIntent, type NewTask } from '../../serverops/taskWrites';
+import { batchNewTaskIntents, completeTaskIntent } from '../../serverops/taskWrites';
+import {
+  formatIconLookupNote,
+  lookupAppStoreIconsBatch,
+  MAX_APP_STORE_LOOKUPS_PER_BATCH,
+} from '../appStoreIcon';
 import { formatTask } from '../format';
 import {
   defaultTimeZoneOf,
@@ -11,7 +17,7 @@ import {
   type ToolDef,
 } from '../toolkit';
 import { assertNotSubscriptionTask, completeSingleOpenTask, isRepeatingOpen } from './tasks';
-import { parseCreateTaskArgs, TASK_FIELDS, validateAssignee } from './taskInput';
+import { parseCreateTaskArgs, TASK_FIELDS, validateAssignee, type ParsedCreateTask } from './taskInput';
 import { idOf, num, PROJECT_ID } from './tasksRead';
 
 const MAX_BATCH_SIZE = 20;
@@ -31,7 +37,7 @@ export function taskBatchTools(): ToolDef[] {
     {
       name: 'batch_add_tasks',
       description:
-        `Create 1 to ${MAX_BATCH_SIZE} tasks in a single call. Each element of \`tasks\` accepts the same arguments as \`create_task\`. Every task is validated before anything is written; validation errors carry the failing index (tasks[i].field). Tasks for the same list receive distinct ascending sortKeys in input order, and shared new tags are created once. Returns an array of created tasks in input order.`,
+        `Create 1 to ${MAX_BATCH_SIZE} tasks in a single call. Each element of \`tasks\` accepts the same arguments as \`create_task\` (including paid subscriptions). Every task is validated before anything is written; validation errors carry the failing index (tasks[i].field). Tasks for the same list receive distinct ascending sortKeys in input order, and shared new tags are created once. App Store icon lookups (\`subscription.icon: { app_store }\`) are deduplicated across the batch and capped at ${MAX_APP_STORE_LOOKUPS_PER_BATCH} unique apps per call; failed or capped lookups still create the task without an icon and attach \`icon_note\`. Returns an array of created tasks in input order.`,
       inputSchema: {
         type: 'object',
         required: ['tasks'],
@@ -52,7 +58,7 @@ export function taskBatchTools(): ToolDef[] {
           throw new ToolValidationError('tasks', `Argument 'tasks' must contain between 1 and ${MAX_BATCH_SIZE} tasks`);
         }
 
-        const parsed: NewTask[] = [];
+        const parsed: ParsedCreateTask[] = [];
         for (let i = 0; i < rawTasks.length; i += 1) {
           const item = rawTasks[i];
           if (!isPlainObject(item)) {
@@ -69,10 +75,29 @@ export function taskBatchTools(): ToolDef[] {
           }
         }
 
+        const iconNotes: Array<string | undefined> = parsed.map(() => undefined);
+        const queries = parsed.map((p) => p.subscriptionSpec?.appStoreQuery);
+        if (queries.some((q) => q !== undefined)) {
+          const lookups = await lookupAppStoreIconsBatch(queries, { fetch: ctx.services?.fetch });
+          for (let i = 0; i < parsed.length; i += 1) {
+            const spec = parsed[i]!.subscriptionSpec;
+            const res = lookups[i];
+            if (spec === undefined || res === undefined) continue;
+            if (res.ok) {
+              parsed[i]!.task.subscription = encodeSubscriptionJson({
+                ...spec.subscription,
+                icon: { image: res.imageBase64 },
+              });
+            } else {
+              iconNotes[i] = formatIconLookupNote(spec.appStoreQuery, res.reason, false);
+            }
+          }
+        }
+
         const session = await openWriteSession(ctx);
         const { snapshot, now } = session;
         for (let i = 0; i < parsed.length; i += 1) {
-          const task = parsed[i]!;
+          const { task } = parsed[i]!;
           try {
             requireWritableList(snapshot, task.projectId);
           } catch (e) {
@@ -91,11 +116,12 @@ export function taskBatchTools(): ToolDef[] {
           }
         }
 
-        const entries = parsed.map((task) => ({ id: uuidv7(now), task }));
+        const entries = parsed.map(({ task }) => ({ id: uuidv7(now), task }));
         await session.write(batchNewTaskIntents(snapshot, ctx.userId, entries, now));
-        return entries.map(({ id }) => {
+        return entries.map(({ id }, i) => {
           const { view, row } = session.readBack('task', id);
-          return formatTask(view, row);
+          const note = iconNotes[i];
+          return { ...formatTask(view, row), ...(note !== undefined && { icon_note: note }) };
         });
       },
     },
