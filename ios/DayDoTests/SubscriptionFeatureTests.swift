@@ -185,12 +185,23 @@ final class SubscriptionFeatureTests: XCTestCase {
         XCTAssertEqual(slide.position, CGFloat(at + 1))
         XCTAssertFalse(slide.isDragging)
 
-        // Another swipe before it rests goes on from the month already chosen.
-        slide.drag(by: -10, from: jan)
-        XCTAssertTrue(slide.pages?.contains(MonthSlide.index(feb)) == true)
-        slide.release(to: feb, vx: -900)
-        XCTAssertEqual(slide.position, CGFloat(at + 2))
+        // Without a screen a slide ends as it starts, so mid-slide is a step that has not begun to move yet.
+        // Caught halfway there and pulled back, it moves from where it is seen, not from where it was heading.
+        slide.step(from: dec, to: jan)
+        slide.drawn = CGFloat(at) + 0.5
+        slide.drag(by: 10, from: jan)
+        slide.drag(by: 50, from: jan)
+        XCTAssertEqual(slide.position, CGFloat(at) + 0.4, accuracy: 0.0001)
+        slide.cancel()
 
+        // Months gone by drop out while swipes follow each other.
+        slide.step(from: dec, to: jan)
+        slide.step(from: jan, to: feb)
+        slide.drawn = CGFloat(at + 1) + 0.5
+        slide.drag(by: -10, from: feb)
+        XCTAssertEqual(slide.pages, (at + 1)...(at + 3))
+
+        slide.cancel()
         slide.drag(by: -10, from: feb)
         slide.release(to: feb, vx: 0)
         XCTAssertFalse(slide.isMoving, "Nothing left to slide ends at once")

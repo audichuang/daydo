@@ -19,10 +19,12 @@ final class MonthSlide {
     private(set) var anchor = 0
 
     @ObservationIgnored var width: CGFloat = 1
+    /// Where the row is drawn right now; `position` is already where it will end.
+    @ObservationIgnored var drawn: CGFloat = 0
     private var origin = 0
+    private var grabbed: CGFloat = 0
     /// How far a finger had gone before it took hold; left out, or the page would jump that far at once.
     private var slop: CGFloat = 0
-    private var caughtMoving = false
     private var token: UInt64 = 0
 
     var isMoving: Bool { pages != nil }
@@ -38,7 +40,8 @@ final class MonthSlide {
 
     func drag(by dx: CGFloat, from month: LocalDay) {
         if !isDragging {
-            caughtMoving = isMoving
+            // Mid-slide the finger takes the row from where it is seen, not from where it was heading.
+            grabbed = isMoving ? drawn : CGFloat(Self.index(month))
             begin(at: month)
             isDragging = true
             slop = dx
@@ -46,9 +49,9 @@ final class MonthSlide {
         let moved = min(max((slop - dx) / max(width, 1), -1), 1)
         heading = (moved == 0 ? -dx : moved) > 0 ? 1 : -1
         include(origin + heading)
-        withAnimation(caughtMoving ? Motion.monthCatch : nil) {
-            position = CGFloat(origin) + moved
-        }
+        position = grabbed + moved
+        include(Int(position.rounded(.down)))
+        include(Int(position.rounded(.up)))
     }
 
     /// Lets go: `month` is where to rest, `vx` the finger's speed in points per second.
@@ -60,18 +63,29 @@ final class MonthSlide {
 
     /// Plays the slide for a button; the caller has already changed the month.
     func step(from month: LocalDay, to target: LocalDay) {
+        let wasMoving = isMoving
         begin(at: month)
         include(Self.index(target))
-        settle(at: Self.index(target), speed: 0)
+        guard !wasMoving else { return settle(at: Self.index(target), speed: 0) }
+        // The row has to be drawn at rest once with the new month in it, or it jumps instead of sliding.
+        let active = token
+        Task {
+            await Task.yield()
+            if token == active { settle(at: Self.index(target), speed: 0) }
+        }
     }
 
     private func begin(at month: LocalDay) {
         token &+= 1
         isDragging = false
         origin = Self.index(month)
-        if !isMoving {
+        if isMoving {
+            // Months already gone by drop out, however many swipes follow each other.
+            pages = Int(drawn.rounded(.down))...Int(drawn.rounded(.up))
+        } else {
             anchor = origin
             position = CGFloat(origin)
+            drawn = position
         }
         include(origin)
     }
@@ -90,7 +104,7 @@ final class MonthSlide {
             pages = nil
             return
         }
-        withAnimation(Motion.monthSettle(speed: speed / left), completionCriteria: .removed) {
+        withAnimation(Motion.carryOn(duration: 0.4, speed: speed / left), completionCriteria: .removed) {
             position = CGFloat(index)
         } completion: {
             if self.token == active { self.pages = nil }
@@ -103,8 +117,23 @@ struct MonthSlideOffset: ViewModifier {
     var slide: MonthSlide
 
     func body(content: Content) -> some View {
-        let away = slide.isMoving ? CGFloat(slide.anchor) - slide.position : 0
-        content.visualEffect { row, proxy in row.offset(x: away * proxy.size.width) }
+        content.modifier(DrawnOffset(slide: slide, position: slide.isMoving ? slide.position : CGFloat(slide.anchor)))
+    }
+
+    /// Animatable, so it sees every position on the way and can tell a finger where to take over.
+    private struct DrawnOffset: ViewModifier, @MainActor Animatable {
+        var slide: MonthSlide
+        var position: CGFloat
+        var animatableData: CGFloat {
+            get { position }
+            set { position = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            slide.drawn = position
+            let away = slide.isMoving ? CGFloat(slide.anchor) - position : 0
+            return content.visualEffect { row, proxy in row.offset(x: away * proxy.size.width) }
+        }
     }
 }
 

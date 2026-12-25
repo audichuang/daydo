@@ -113,24 +113,17 @@ enum Motion {
         reduced: .easeOut(duration: 0.25)
     )
 
-    /// Calendar months sliding to rest. `speed` is the finger's, as shares of the way left per second, held
-    /// below the point where the spring would swing past its end.
-    static func monthSettle(speed: Double) -> Animation {
-        .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: min(max(speed, 0), 2 * .pi / 0.4))
+    /// Calendar months and the desk pad's page going on by themselves once a finger lets go. `speed` is the
+    /// finger's, as shares of the way left per second, held below the point where the spring would swing past its end.
+    static func carryOn(duration: Double, speed: Double) -> Animation {
+        .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: min(max(speed, 0), 2 * .pi / duration))
     }
-    /// A finger taking hold of months that are still sliding.
-    static let monthCatch: Animation = .interactiveSpring(duration: 0.12)
 
     /// A month page curling over the top of the subscription desk pad.
     static let deskPadTurnDuration: Double = 0.78
     /// A whole turn from a button.
     static func pageCurlRun(duration: Double) -> Animation {
         .timingCurve(0.25, 0.25, 0.6, 1, duration: duration)
-    }
-    /// A page let go of partway. `speed` is the finger's, as shares of the way left per second, held below
-    /// the point where the spring would swing past its end.
-    static func pageCurlRelease(duration: Double, speed: Double) -> Animation {
-        .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: min(max(speed, 0), 2 * .pi / duration))
     }
     /// Stands in for the curl with reduced motion.
     static let pageCurlReduced: Animation = .easeOut(duration: 0.18)

@@ -30,7 +30,6 @@ struct CalendarScreen: View {
     )
     @State private var showArrangePanel = false
     @State private var drag = CalendarDragState()
-    /// Month mode turns its page like a desk calendar; the other modes slide.
     @State private var monthSlide = MonthSlide()
     @State private var cache = CalendarDerivedCache()
     @State private var shiftDir = 0

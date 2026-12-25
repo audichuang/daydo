@@ -162,7 +162,7 @@ final class MonthPageTurn {
         // None left takes none: the days stay untappable until the turn ends.
         let duration = self.duration * (speed == nil ? 1 : left.squareRoot())
         if left > 0 {
-            let animation = speed.map { Motion.pageCurlRelease(duration: duration, speed: $0 / left) }
+            let animation = speed.map { Motion.carryOn(duration: duration, speed: $0 / left) }
             withAnimation(animation ?? Motion.pageCurlRun(duration: duration)) {
                 progress = end
             }
