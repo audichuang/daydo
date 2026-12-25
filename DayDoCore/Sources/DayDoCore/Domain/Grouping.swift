@@ -79,7 +79,8 @@ public enum TaskGrouping {
     }
 
     public static func isOverdue(_ t: TodoTask, today: LocalDay) -> Bool {
-        guard !t.isCompleted, let s = t.schedule else { return false }
+        // A subscription's schedule is its first charge, long past for most of them.
+        guard !t.isCompleted, !t.isSubscription, let s = t.schedule else { return false }
         return s.lastDay < today
     }
 

@@ -24,6 +24,7 @@ struct SubscriptionIconPickerView: View {
     @State private var emojiInput = ""
     @State private var photoItem: PhotosPickerItem?
     @State private var searchTask: Task<Void, Never>?
+    @State private var pickTask: Task<Void, Never>?
     @State private var previewImages: [Int: UIImage] = [:]
 
     private static let quickEmojis = ["🎵", "🎬", "☁️", "✨", "📝", "📰", "🎮", "🏋️", "📦", "🔒", "📱", "🎧"]
@@ -55,6 +56,7 @@ struct SubscriptionIconPickerView: View {
                 Spacer()
                 if currentIcon != nil {
                     PillButton(title: "清除") {
+                        pickTask?.cancel()
                         onSelect(nil)
                         dismiss()
                     }
@@ -85,6 +87,8 @@ struct SubscriptionIconPickerView: View {
         }
         .onDisappear {
             searchTask?.cancel()
+            // A download still running must not replace what was chosen instead.
+            pickTask?.cancel()
         }
         .onChange(of: query) { _, next in
             scheduleSearch(for: next, immediate: false)
@@ -216,8 +220,7 @@ struct SubscriptionIconPickerView: View {
                 }
                 .frame(width: size, height: size)
                 .task(id: item.id) {
-                    let img = await searchService.fetchPreviewImage(for: item)
-                    if !Task.isCancelled, let img {
+                    if let img = await searchService.fetchPreviewImage(for: item), !Task.isCancelled {
                         previewImages[item.id] = img
                     }
                 }
@@ -304,6 +307,7 @@ struct SubscriptionIconPickerView: View {
                 let items = try await searchService.search(term: trimmed)
                 guard !Task.isCancelled else { return }
                 results = items
+                previewImages = [:]
                 isSearching = false
             } catch is CancellationError {
                 return
@@ -318,16 +322,15 @@ struct SubscriptionIconPickerView: View {
     private func pickAppStoreResult(_ result: AppStoreAppResult) {
         encodeError = nil
         isEncoding = true
-        Task {
+        pickTask = Task {
             defer { isEncoding = false }
             do {
                 let b64 = try await searchService.fetchEncodedIcon(for: result)
                 guard !Task.isCancelled else { return }
                 onSelect(.image(b64))
                 dismiss()
-            } catch is CancellationError {
-                return
             } catch {
+                guard !Task.isCancelled else { return }
                 encodeError = error.localizedDescription
             }
         }
@@ -336,7 +339,7 @@ struct SubscriptionIconPickerView: View {
     private func loadPhoto(_ item: PhotosPickerItem) {
         encodeError = nil
         isEncoding = true
-        Task {
+        pickTask = Task {
             defer {
                 isEncoding = false
                 photoItem = nil
@@ -348,6 +351,7 @@ struct SubscriptionIconPickerView: View {
             let encoded = await Task.detached(priority: .userInitiated) {
                 SubscriptionIconCache.encodeSquareJPEG(from: data)
             }.value
+            guard !Task.isCancelled else { return }
             guard let encoded else {
                 encodeError = "圖片無法轉成圖示格式"
                 return
@@ -362,6 +366,7 @@ struct SubscriptionIconPickerView: View {
         guard let first = trimmed.first else { return }
         let single = String(first)
         guard single.utf8.count <= Subscription.maxEmojiUTF8Length else { return }
+        pickTask?.cancel()
         onSelect(.emoji(single))
         dismiss()
     }

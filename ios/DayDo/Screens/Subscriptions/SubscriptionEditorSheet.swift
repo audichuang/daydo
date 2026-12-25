@@ -95,6 +95,9 @@ struct SubscriptionEditorSheet: View {
     @State private var suggestionPreviews: [Int: UIImage] = [:]
     @State private var suggestionError = false
     @State private var suggestTask: Task<Void, Never>?
+    @State private var iconTask: Task<Void, Never>?
+    @State private var isFetchingIcon = false
+    @State private var iconFetchFailed = false
 
     @State private var showIconPicker = false
     @State private var confirmDiscard = false
@@ -102,10 +105,14 @@ struct SubscriptionEditorSheet: View {
     @State private var isSaving = false
     @State private var validationMessage: String?
 
+    private var isTrashed: Bool { loadedTask?.deletedAt != nil }
+
     private var isViewer: Bool {
         guard !isCreatingNew, let task = loadedTask else { return false }
         return model.isViewer(projectId: task.projectId)
     }
+
+    private var isReadOnly: Bool { isViewer || isTrashed }
 
     private var isStopped: Bool {
         guard !isCreatingNew, let rrule = loadedTask?.repeat else { return false }
@@ -129,12 +136,14 @@ struct SubscriptionEditorSheet: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var isBusy: Bool { isSaving || isFetchingIcon }
+
     private var canSave: Bool {
-        !isViewer && !isSaving && !trimmedTitle.isEmpty && parsedAmount != nil
+        !isReadOnly && !isBusy && !trimmedTitle.isEmpty && parsedAmount != nil
     }
 
     private var dirty: Bool {
-        guard didLoad, !isViewer else { return false }
+        guard didLoad, !isReadOnly else { return false }
         if isCreatingNew {
             return !trimmedTitle.isEmpty
                 || !amountText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -176,8 +185,8 @@ struct SubscriptionEditorSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if isViewer {
-                        Text("這個訂閱屬於唯讀共享清單，僅供檢視。")
+                    if isReadOnly {
+                        Text(isTrashed ? "這個訂閱在垃圾桶裡，還原後才能編輯。" : "這個訂閱屬於唯讀共享清單，僅供檢視。")
                             .txt(13)
                             .foregroundStyle(Palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,7 +217,14 @@ struct SubscriptionEditorSheet: View {
                     }
 
                     if !isCreatingNew, let task = loadedTask, !isViewer {
-                        managementActions(task)
+                        Group {
+                            if isTrashed {
+                                trashActions(task)
+                            } else {
+                                managementActions
+                            }
+                        }
+                        .disabled(isBusy)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -219,17 +235,19 @@ struct SubscriptionEditorSheet: View {
         }
         .background(Palette.card)
         .adaptiveSheet(detents: [.large], macSize: CGSize(width: 460, height: 640))
-        .interactiveDismissDisabled(dirty && !isViewer)
+        .interactiveDismissDisabled(dirty && !isReadOnly)
         .confirmationDialog("放棄尚未儲存的變更？", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("放棄變更", role: .destructive) { dismiss() }
             Button("繼續編輯", role: .cancel) {}
         }
         .confirmationDialog(
-            "刪除訂閱「\(loadedTask?.title ?? trimmedTitle)」？它會移到垃圾桶。",
+            isTrashed
+                ? "永久刪除訂閱「\(loadedTask?.title ?? trimmedTitle)」？刪除後無法復原。"
+                : "刪除訂閱「\(loadedTask?.title ?? trimmedTitle)」？它會移到垃圾桶。",
             isPresented: $confirmDelete,
             titleVisibility: .visible
         ) {
-            Button("刪除訂閱", role: .destructive) {
+            Button(isTrashed ? "永久刪除" : "刪除訂閱", role: .destructive) {
                 deleteCurrent()
             }
         }
@@ -240,6 +258,9 @@ struct SubscriptionEditorSheet: View {
                 titleFallback: trimmedTitle,
                 searchService: searchService
             ) { picked in
+                iconTask?.cancel()
+                isFetchingIcon = false
+                iconFetchFailed = false
                 userChoseIcon = true
                 icon = picked
             }
@@ -249,17 +270,18 @@ struct SubscriptionEditorSheet: View {
         }
         .onDisappear {
             suggestTask?.cancel()
+            iconTask?.cancel()
         }
         .onChange(of: title) { _, next in
-            guard didLoad, !isViewer else { return }
+            guard didLoad, !isReadOnly else { return }
             scheduleAutoSuggest(for: next)
         }
     }
 
     private var headerBar: some View {
         HStack {
-            PillButton(title: isViewer ? "關閉" : "取消") {
-                if dirty && !isViewer {
+            PillButton(title: isReadOnly ? "關閉" : "取消") {
+                if dirty && !isReadOnly {
                     confirmDiscard = true
                 } else {
                     dismiss()
@@ -269,13 +291,13 @@ struct SubscriptionEditorSheet: View {
 
             Spacer()
 
-            Text(isCreatingNew ? "新增訂閱" : (isViewer ? "訂閱詳情" : "編輯訂閱"))
+            Text(isCreatingNew ? "新增訂閱" : (isReadOnly ? "訂閱詳情" : "編輯訂閱"))
                 .txt(17, .bold)
                 .foregroundStyle(Palette.text)
 
             Spacer()
 
-            if isViewer {
+            if isReadOnly {
                 Color.clear.frame(width: 64, height: 38)
             } else {
                 PillButton(title: "儲存", kind: canSave ? .primary : .disabled) {
@@ -301,7 +323,10 @@ struct SubscriptionEditorSheet: View {
                         size: SubscriptionMetrics.editorIconSize,
                         shadow: true
                     )
-                    if !isViewer {
+                    .overlay {
+                        if isFetchingIcon { ProgressView() }
+                    }
+                    if !isReadOnly {
                         Image(systemName: "pencil")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(accent.onAccent)
@@ -315,11 +340,11 @@ struct SubscriptionEditorSheet: View {
             }
             .buttonStyle(.press)
             .hoverEffect(.highlight)
-            .disabled(isViewer)
+            .disabled(isReadOnly)
             .accessibilityLabel("選擇服務圖示")
             .accessibilityIdentifier("subEditor.iconButton")
 
-            if !isViewer && !suggestions.isEmpty {
+            if !isReadOnly && !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(suggestions.prefix(6)) { item in
@@ -345,7 +370,7 @@ struct SubscriptionEditorSheet: View {
                     }
                     .padding(.horizontal, 2)
                 }
-            } else if !isViewer && suggestionError {
+            } else if !isReadOnly && suggestionError {
                 HStack(spacing: 8) {
                     Text("找不到圖示建議")
                         .txt(12)
@@ -357,6 +382,11 @@ struct SubscriptionEditorSheet: View {
                     .foregroundStyle(accent.text)
                     .buttonStyle(.press)
                 }
+            }
+            if iconFetchFailed {
+                Text("圖示下載失敗，請再選一次")
+                    .txt(12)
+                    .foregroundStyle(Palette.danger)
             }
         }
         .frame(maxWidth: .infinity)
@@ -395,7 +425,7 @@ struct SubscriptionEditorSheet: View {
                 TextField("服務名稱（例如 Spotify）", text: $title)
                     .txt(15, .medium)
                     .foregroundStyle(Palette.text)
-                    .disabled(isViewer)
+                    .disabled(isReadOnly)
                     .accessibilityIdentifier("subEditor.nameField")
             }
             .frame(minHeight: 50)
@@ -412,10 +442,10 @@ struct SubscriptionEditorSheet: View {
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
                     .keyboardType(isRegular ? .default : .decimalPad)
-                    .disabled(isViewer)
+                    .disabled(isReadOnly)
                     .accessibilityIdentifier("subEditor.amountField")
 
-                if isViewer {
+                if isReadOnly {
                     Text(currency)
                         .txt(14, .semibold)
                         .foregroundStyle(Palette.textSecondary)
@@ -460,7 +490,7 @@ struct SubscriptionEditorSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(title: "扣款週期")
             VStack(spacing: 0) {
-                if isViewer {
+                if isReadOnly {
                     rowDisplay("週期", value: SubscriptionSchedule.cycleLabel(for: repeatRule))
                 } else {
                     Menu {
@@ -496,7 +526,7 @@ struct SubscriptionEditorSheet: View {
                 Rectangle().fill(Palette.separatorSoft).frame(height: 1)
 
                 Button {
-                    guard !isViewer else { return }
+                    guard !isReadOnly else { return }
                     withAnimation(Motion.toggle(reduceMotion)) {
                         showDatePicker.toggle()
                         pickerMonth = firstChargeDay.firstOfMonth
@@ -505,14 +535,14 @@ struct SubscriptionEditorSheet: View {
                     rowDisplay(
                         "首次扣款日",
                         value: "\(firstChargeDay.year)年\(firstChargeDay.month)月\(firstChargeDay.day)日",
-                        showChevron: !isViewer
+                        showChevron: !isReadOnly
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(isViewer)
+                .disabled(isReadOnly)
                 .accessibilityIdentifier("subEditor.firstChargeButton")
 
-                if showDatePicker && !isViewer {
+                if showDatePicker && !isReadOnly {
                     MonthPicker(month: $pickerMonth, selected: firstChargeDay, today: model.today) { picked in
                         firstChargeDay = picked
                         withAnimation(Motion.toggle(reduceMotion)) {
@@ -524,7 +554,7 @@ struct SubscriptionEditorSheet: View {
 
                 Rectangle().fill(Palette.separatorSoft).frame(height: 1)
 
-                if isViewer {
+                if isReadOnly {
                     rowDisplay("提醒", value: currentReminderLabel, last: true)
                 } else {
                     Menu {
@@ -568,7 +598,7 @@ struct SubscriptionEditorSheet: View {
             SectionHeader(title: "清單與備註")
             VStack(spacing: 0) {
                 let currentListName = model.project(projectId)?.name ?? "收件匣"
-                if isViewer {
+                if isReadOnly {
                     rowDisplay("清單", value: currentListName)
                 } else {
                     Menu {
@@ -596,7 +626,7 @@ struct SubscriptionEditorSheet: View {
                     .txt(15)
                     .foregroundStyle(Palette.text)
                     .lineLimit(3...6)
-                    .disabled(isViewer)
+                    .disabled(isReadOnly)
                     .padding(.vertical, 12)
                     .accessibilityIdentifier("subEditor.noteField")
             }
@@ -605,11 +635,45 @@ struct SubscriptionEditorSheet: View {
         }
     }
 
-    private func managementActions(_ task: TodoTask) -> some View {
+    private func trashActions(_ task: TodoTask) -> some View {
+        VStack(spacing: 8) {
+            Button {
+                isSaving = true
+                Task {
+                    defer { isSaving = false }
+                    if await model.restoreTask(id: task.id) { dismiss() }
+                }
+            } label: {
+                Text("還原訂閱")
+                    .txt(15, .semibold)
+                    .foregroundStyle(accent.text)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .card(12, color: Palette.raised)
+            }
+            .buttonStyle(.press)
+            .hoverEffect(.highlight)
+            .accessibilityIdentifier("subEditor.restoreButton")
+
+            Button {
+                confirmDelete = true
+            } label: {
+                Text("永久刪除")
+                    .txt(15, .semibold)
+                    .foregroundStyle(Palette.danger)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }
+            .buttonStyle(.press)
+            .hoverEffect(.highlight)
+            .accessibilityIdentifier("subEditor.purgeButton")
+        }
+        .padding(.top, 4)
+    }
+
+    private var managementActions: some View {
         VStack(spacing: 8) {
             if isStopped {
                 Button {
-                    resumeSubscription(task)
+                    resumeSubscription()
                 } label: {
                     Text("恢復訂閱")
                         .txt(15, .semibold)
@@ -622,7 +686,7 @@ struct SubscriptionEditorSheet: View {
                 .accessibilityIdentifier("subEditor.resumeButton")
             } else {
                 Button {
-                    stopSubscription(task)
+                    stopSubscription()
                 } label: {
                     Text("停訂")
                         .txt(15, .semibold)
@@ -677,19 +741,7 @@ struct SubscriptionEditorSheet: View {
             isCreatingNew = true
             let savedCurrency = model.defaults.string(forKey: Self.lastCurrencyKey) ?? "TWD"
             if let prefill {
-                title = prefill.title
-                amountText = prefill.amount
-                currency = prefill.currency
-                icon = prefill.icon
-                userChoseIcon = prefill.icon != nil
-                repeatRule = prefill.repeatRule
-                firstChargeDay = prefill.firstChargeDay
-                pickerMonth = prefill.firstChargeDay.firstOfMonth
-                reminderTrigger = prefill.reminders.first
-                extraStoredReminders = Array(prefill.reminders.dropFirst())
-                projectId = prefill.projectId ?? model.inbox?.id ?? model.editableProjects.first?.id
-                note = prefill.note
-                showResumedHistoryBanner = prefill.resumedFromStoppedNotice
+                apply(prefill)
             } else {
                 currency = savedCurrency
                 firstChargeDay = model.today
@@ -709,7 +761,7 @@ struct SubscriptionEditorSheet: View {
             isCreatingNew = false
             loadedTask = task
             title = task.title
-            amountText = sub.amount
+            amountText = SubscriptionSchedule.amountInputText(sub.amount, locale: locale)
             currency = sub.currency
             icon = sub.icon
             userChoseIcon = sub.icon != nil
@@ -726,6 +778,22 @@ struct SubscriptionEditorSheet: View {
         }
     }
 
+    private func apply(_ prefill: SubscriptionEditorPrefill) {
+        title = prefill.title
+        amountText = SubscriptionSchedule.amountInputText(prefill.amount, locale: locale)
+        currency = prefill.currency
+        icon = prefill.icon
+        userChoseIcon = prefill.icon != nil
+        repeatRule = prefill.repeatRule
+        firstChargeDay = prefill.firstChargeDay
+        pickerMonth = prefill.firstChargeDay.firstOfMonth
+        reminderTrigger = prefill.reminders.first
+        extraStoredReminders = Array(prefill.reminders.dropFirst())
+        projectId = prefill.projectId ?? model.inbox?.id ?? model.editableProjects.first?.id
+        note = prefill.note
+        showResumedHistoryBanner = prefill.resumedFromStoppedNotice
+    }
+
     private func captureBaseline() {
         baseTitle = trimmedTitle
         baseAmount = parsedAmount ?? amountText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -740,10 +808,13 @@ struct SubscriptionEditorSheet: View {
 
     private func scheduleAutoSuggest(for rawTitle: String, immediate: Bool = false) {
         suggestTask?.cancel()
+        // Only a new subscription is given an icon unasked, and that icon belongs to the name it was found for.
+        let picksIcon = isCreatingNew && !userChoseIcon
+        if picksIcon { icon = nil }
         let q = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 2 else {
-            suggestions = []
-            suggestionError = false
+        // Loading fills the name in too; that is not the user asking for suggestions.
+        guard q.count >= 2, q != baseTitle else {
+            clearSuggestions()
             return
         }
         suggestTask = Task {
@@ -751,21 +822,17 @@ struct SubscriptionEditorSheet: View {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled else { return }
             }
-            suggestionError = false
+            clearSuggestions()
             do {
                 let items = try await searchService.search(term: q)
                 guard !Task.isCancelled else { return }
                 suggestions = items
-                // Auto-suggest the first result's icon without ever overwriting an icon the user chose.
-                if !userChoseIcon, let first = items.first {
-                    if let encoded = try? await searchService.fetchEncodedIcon(for: first),
-                       !Task.isCancelled,
-                       !userChoseIcon {
-                        icon = .image(encoded)
-                    }
+                if picksIcon, let first = items.first,
+                   let encoded = try? await searchService.fetchEncodedIcon(for: first),
+                   !Task.isCancelled,
+                   !userChoseIcon {
+                    icon = .image(encoded)
                 }
-            } catch is CancellationError {
-                return
             } catch {
                 guard !Task.isCancelled else { return }
                 suggestionError = true
@@ -773,151 +840,131 @@ struct SubscriptionEditorSheet: View {
         }
     }
 
+    private func clearSuggestions() {
+        suggestions = []
+        suggestionPreviews = [:]
+        suggestionError = false
+    }
+
     private func pickSuggestedResult(_ item: AppStoreAppResult) {
+        let hadChosen = userChoseIcon
         userChoseIcon = true
-        Task {
-            if let encoded = try? await searchService.fetchEncodedIcon(for: item) {
+        iconFetchFailed = false
+        isFetchingIcon = true
+        iconTask?.cancel()
+        iconTask = Task {
+            let encoded = try? await searchService.fetchEncodedIcon(for: item)
+            guard !Task.isCancelled else { return }
+            isFetchingIcon = false
+            if let encoded {
                 icon = .image(encoded)
+            } else {
+                userChoseIcon = hadChosen
+                iconFetchFailed = true
             }
         }
+    }
+
+    /// Amount in stored form, or nil after telling the user which field to fix.
+    private func validatedAmount() -> String? {
+        validationMessage = nil
+        guard !trimmedTitle.isEmpty else {
+            validationMessage = "請輸入服務名稱"
+            return nil
+        }
+        guard let amount = parsedAmount else {
+            validationMessage = "請輸入有效金額"
+            return nil
+        }
+        return amount
+    }
+
+    /// Only what was edited here, so a change synced in meanwhile is not written back.
+    private func editedFields(of id: String, amount: String) -> UpdateTaskInput {
+        var patch = UpdateTaskInput(taskId: id)
+        if trimmedTitle != baseTitle { patch.title = trimmedTitle }
+        if note != baseNote { patch.content = note }
+        if let projectId, projectId != baseProjectId { patch.projectId = projectId }
+        if firstChargeDay != baseFirstChargeDay { patch.schedule = .set(.allDay(firstChargeDay)) }
+        if repeatRule != baseRepeatRule { patch.repeat = .set(repeatRule) }
+        if currentReminders != baseReminders { patch.reminders = currentReminders }
+        let sub = Subscription(amount: amount, currency: currency, icon: icon)
+        if sub != Subscription(amount: baseAmount, currency: baseCurrency, icon: baseIcon) {
+            patch.subscription = .set(sub)
+        }
+        return patch
     }
 
     private func save() {
-        guard !isViewer, !isSaving else { return }
-        guard !trimmedTitle.isEmpty else {
-            validationMessage = "請輸入服務名稱"
-            return
-        }
-        guard let canonicalAmount = parsedAmount else {
-            validationMessage = "請輸入有效金額"
-            return
-        }
-        validationMessage = nil
-        isSaving = true
-
-        let targetTitle = trimmedTitle
-        let targetSub = Subscription(amount: canonicalAmount, currency: currency, icon: icon)
-        let targetRepeat = repeatRule
-        let targetDay = firstChargeDay
-        let targetReminders = currentReminders
-        let targetProjectId = projectId ?? model.inbox?.id ?? model.editableProjects.first?.id
-        let targetNote = note
-
-        Task {
-            defer { isSaving = false }
-            if isCreatingNew {
-                let input = CreateTaskInput(
-                    projectId: targetProjectId,
-                    title: targetTitle,
-                    content: targetNote,
-                    schedule: .allDay(targetDay),
-                    reminders: targetReminders,
-                    repeat: targetRepeat,
-                    subscription: targetSub
-                )
-                if await model.createSubscription(input) != nil {
-                    model.defaults.set(currency, forKey: Self.lastCurrencyKey)
-                    dismiss()
-                }
-            } else if let editingId = loadedTask?.id {
-                // Send only what was edited here, so a change synced in meanwhile is not written back.
-                var patch = UpdateTaskInput(taskId: editingId)
-                var hasChange = false
-                if targetTitle != baseTitle {
-                    patch.title = targetTitle
-                    hasChange = true
-                }
-                if targetNote != baseNote {
-                    patch.content = targetNote
-                    hasChange = true
-                }
-                if let pid = targetProjectId, pid != baseProjectId {
-                    patch.projectId = pid
-                    hasChange = true
-                }
-                if targetDay != baseFirstChargeDay {
-                    patch.schedule = .set(.allDay(targetDay))
-                    hasChange = true
-                }
-                if targetRepeat != baseRepeatRule {
-                    patch.repeat = .set(targetRepeat)
-                    hasChange = true
-                }
-                if targetReminders != baseReminders {
-                    patch.reminders = targetReminders
-                    hasChange = true
-                }
-                if targetSub != Subscription(amount: baseAmount, currency: baseCurrency, icon: baseIcon) {
-                    patch.subscription = .set(targetSub)
-                    hasChange = true
-                }
-                if !hasChange {
-                    dismiss()
-                    return
-                }
-                let finalPatch = patch
-                if await model.perform({ try await $0.updateTask(finalPatch) }) != nil {
-                    model.defaults.set(currency, forKey: Self.lastCurrencyKey)
-                    dismiss()
-                }
+        guard !isReadOnly, !isBusy, let amount = validatedAmount() else { return }
+        if let id = loadedTask?.id {
+            let patch = editedFields(of: id, amount: amount)
+            guard patch != UpdateTaskInput(taskId: id) else {
+                dismiss()
+                return
             }
+            write { await model.perform { try await $0.updateTask(patch) } != nil }
+        } else {
+            let input = CreateTaskInput(
+                projectId: projectId ?? model.inbox?.id ?? model.editableProjects.first?.id,
+                title: trimmedTitle,
+                content: note,
+                schedule: .allDay(firstChargeDay),
+                reminders: currentReminders,
+                repeat: repeatRule,
+                subscription: Subscription(amount: amount, currency: currency, icon: icon)
+            )
+            write { await model.createSubscription(input) != nil }
         }
     }
 
-    private func stopSubscription(_ task: TodoTask) {
-        guard let rrule = task.repeat,
-              let stopped = SubscriptionSchedule.stoppedRRule(rrule, on: model.today) else {
-            return
-        }
+    /// Runs one write at a time and closes the editor when it succeeds.
+    private func write(_ work: @escaping @MainActor () async -> Bool) {
         isSaving = true
         Task {
             defer { isSaving = false }
-            var patch = UpdateTaskInput(taskId: task.id)
-            patch.repeat = .set(stopped)
-            let finalPatch = patch
-            if await model.perform({ try await $0.updateTask(finalPatch) }) != nil {
+            if await work() {
+                model.defaults.set(currency, forKey: Self.lastCurrencyKey)
                 dismiss()
             }
         }
     }
 
-    private func resumeSubscription(_ task: TodoTask) {
-        guard let start = task.schedule?.startDay,
-              let rrule = task.repeat,
-              let decision = SubscriptionSchedule.resumeAction(start: start, rrule: rrule, today: model.today) else {
-            return
-        }
-        switch decision {
-        case .removeUntil(let resumedRRule):
-            isSaving = true
-            Task {
-                defer { isSaving = false }
-                var patch = UpdateTaskInput(taskId: task.id)
-                patch.repeat = .set(resumedRRule)
-                let finalPatch = patch
-                if await model.perform({ try await $0.updateTask(finalPatch) }) != nil {
-                    dismiss()
-                }
+    private func stopSubscription() {
+        guard !isBusy, let id = loadedTask?.id, let amount = validatedAmount() else { return }
+        let edits = editedFields(of: id, amount: amount)
+        write { await model.stopSubscription(edits) }
+    }
+
+    private func resumeSubscription() {
+        guard !isBusy, let id = loadedTask?.id, let amount = validatedAmount() else { return }
+        let edits = editedFields(of: id, amount: amount)
+        write {
+            switch await model.resumeSubscription(edits) {
+            case .resumed:
+                return true
+            case .failed:
+                return false
+            case .needsNew(let prefill):
+                loadedTask = nil
+                isCreatingNew = true
+                apply(prefill)
+                captureBaseline()
+                return false
             }
-        case .createNew(let startDay, let resumedRRule):
-            // Keep the stopped record untouched as history and switch the editor into a prefilled
-            // new subscription starting today so skipped months are never counted.
-            loadedTask = nil
-            isCreatingNew = true
-            showResumedHistoryBanner = true
-            firstChargeDay = startDay
-            pickerMonth = startDay.firstOfMonth
-            repeatRule = resumedRRule
-            captureBaseline()
         }
     }
 
     private func deleteCurrent() {
-        guard let id = loadedTask?.id else { return }
+        guard !isBusy, let id = loadedTask?.id else { return }
+        let purges = isTrashed
         isSaving = true
         Task {
             defer { isSaving = false }
-            if await model.deleteTask(id: id) {
+            if purges {
+                await model.purgeTask(id: id)
+                dismiss()
+            } else if await model.deleteTask(id: id) {
                 dismiss()
             }
         }

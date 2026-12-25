@@ -292,7 +292,7 @@ struct TimeBlockEditor: View {
 
     func loadDay() async {
         guard let list = try? await model.api.listTasks(TaskQuery(from: day, to: day.adding(days: 1))) else { return }
-        let rest = list.filter { $0.id != excludeTaskId }
+        let rest = list.filter { $0.id != excludeTaskId && !$0.isSubscription }
         others = rest.filter { !($0.schedule?.isAllDay ?? true) }.sorted { ($0.schedule!.startDay, $0.schedule!.startMinute!) < ($1.schedule!.startDay, $1.schedule!.startMinute!) }
         allDayTitles = rest.filter { $0.schedule?.isAllDay == true && $0.schedule!.occurs(on: day) }.map { t in
             if let (i, n) = t.schedule!.dayPosition(on: day) { return "\(t.title)（第 \(i)/\(n) 天）" }

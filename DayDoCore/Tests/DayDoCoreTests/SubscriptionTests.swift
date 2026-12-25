@@ -702,6 +702,14 @@ import Testing
         #expect(SubscriptionSchedule.parseAmount("1,200", locale: Locale(identifier: "en_US")) == "1200")
         #expect(SubscriptionSchedule.parseAmount("19,99", locale: Locale(identifier: "de_DE")) == "19.99")
         #expect(SubscriptionSchedule.parseAmount("1.234,50", locale: Locale(identifier: "de_DE")) == "1234.50")
+        // What the editor loads must read back as what was stored, in every region.
+        for id in ["en_US", "de_DE", "fr_FR", "de_CH", "zh_TW"] {
+            let locale = Locale(identifier: id)
+            for stored in ["19.99", "1234.50", "390", "0.5"] {
+                let shown = SubscriptionSchedule.amountInputText(stored, locale: locale)
+                #expect(SubscriptionSchedule.parseAmount(shown, locale: locale) == stored, "\(id) \(stored)")
+            }
+        }
         #expect(SubscriptionSchedule.parseAmount("007", locale: Locale(identifier: "en_US")) == "7")
         #expect(SubscriptionSchedule.parseAmount(".5", locale: Locale(identifier: "en_US")) == "0.5")
         #expect(SubscriptionSchedule.parseAmount("-10", locale: Locale(identifier: "en_US")) == nil)
@@ -764,5 +772,25 @@ import Testing
         #expect(grouped.map(\.currency) == ["TWD", "USD"])
         #expect(grouped[0].occurrences.map(\.task.title) == ["影音平台", "音樂串流"])
         #expect(grouped[1].occurrences.map(\.task.title) == ["AI 助理"])
+    }
+
+    @Test func amountSortKeepsEachUncommonCurrencyInOneGroup() {
+        let tasks = [("a", "INR"), ("b", "THB"), ("c", "INR")].enumerated().map { i, item in
+            makeSubTask(
+                id: item.0, start: "2026-12-10", rrule: "RRULE:FREQ=MONTHLY",
+                amount: "\(10 * (i + 1))", currency: item.1, sortKey: item.0
+            )
+        }
+        let summary = SubscriptionSchedule.monthSummary(tasks: tasks, month: d("2026-12-01"), today: d("2026-12-01"))
+        let groups = SubscriptionSchedule.groupByCurrencyForAmountSort(summary.occurrences)
+        #expect(groups.map(\.currency) == ["INR", "THB"])
+        #expect(groups[0].occurrences.map(\.task.id) == ["c", "a"])
+    }
+
+    @Test func pastFirstChargeIsNotOverdue() {
+        var task = makeSubTask(start: "2026-01-10", rrule: "RRULE:FREQ=MONTHLY", amount: "1", currency: "USD")
+        #expect(!TaskGrouping.isOverdue(task, today: d("2026-12-01")))
+        task.subscription = nil
+        #expect(TaskGrouping.isOverdue(task, today: d("2026-12-01")))
     }
 }

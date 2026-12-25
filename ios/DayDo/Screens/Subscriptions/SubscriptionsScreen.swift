@@ -249,6 +249,7 @@ struct SubscriptionsScreen: View {
             curlState: curlState,
             onSelectDay: toggleDaySelection,
             onStepMonth: stepMonth,
+            onReleaseTurn: releaseTurn(complete:),
             onJumpToday: jumpToToday
         )
     }
@@ -302,50 +303,24 @@ struct SubscriptionsScreen: View {
         model.openSubscriptionEditor(.edit(taskId: task.id))
     }
 
+    private func releaseTurn(complete: Bool) {
+        if complete { selectedDay = nil }
+        curlState.release(
+            complete: complete,
+            onCommitMonth: { shownMonth = $0 },
+            onLand: { settledMonth = $0 }
+        )
+    }
+
     private func stopSubscription(_ task: TodoTask) {
-        guard !model.isViewer(projectId: task.projectId),
-              let rrule = task.repeat,
-              let stopped = SubscriptionSchedule.stoppedRRule(rrule, on: model.today) else {
-            return
-        }
-        var patch = UpdateTaskInput(taskId: task.id)
-        patch.repeat = .set(stopped)
-        let finalPatch = patch
-        Task {
-            await model.perform { try await $0.updateTask(finalPatch) }
-        }
+        Task { await model.stopSubscription(UpdateTaskInput(taskId: task.id)) }
     }
 
     private func resumeSubscription(_ task: TodoTask) {
-        guard !model.isViewer(projectId: task.projectId),
-              let sub = task.subscription,
-              let start = task.schedule?.startDay,
-              let rrule = task.repeat,
-              let decision = SubscriptionSchedule.resumeAction(start: start, rrule: rrule, today: model.today) else {
-            return
-        }
-        switch decision {
-        case .removeUntil(let resumedRRule):
-            var patch = UpdateTaskInput(taskId: task.id)
-            patch.repeat = .set(resumedRRule)
-            let finalPatch = patch
-            Task {
-                await model.perform { try await $0.updateTask(finalPatch) }
+        Task {
+            if case .needsNew(let prefill) = await model.resumeSubscription(UpdateTaskInput(taskId: task.id)) {
+                model.openSubscriptionEditor(.create(prefill: prefill))
             }
-        case .createNew(let startDay, let resumedRRule):
-            let prefill = SubscriptionEditorPrefill(
-                title: task.title,
-                amount: sub.amount,
-                currency: sub.currency,
-                icon: sub.icon,
-                repeatRule: resumedRRule,
-                firstChargeDay: startDay,
-                reminders: task.reminders,
-                projectId: task.projectId,
-                note: task.content,
-                resumedFromStoppedNotice: true
-            )
-            model.openSubscriptionEditor(.create(prefill: prefill))
         }
     }
 }

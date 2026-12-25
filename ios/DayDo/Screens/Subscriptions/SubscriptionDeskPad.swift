@@ -8,6 +8,7 @@ import DayDoCore
 @Observable
 final class SubscriptionPadCurlState {
     var isAnimating = false
+    private(set) var isDragging = false
     /// Progress of the curling sheet: 0 = flat, 1 = rolled completely over the top rings.
     var progress: CGFloat = 0
     /// Month shown flat underneath while a curl is active.
@@ -30,6 +31,7 @@ final class SubscriptionPadCurlState {
         finishTask?.cancel()
         finishTask = nil
         isAnimating = false
+        isDragging = false
         progress = 0
         underMonth = nil
         curlingMonth = nil
@@ -43,17 +45,10 @@ final class SubscriptionPadCurlState {
         onLand: @escaping @MainActor (LocalDay) -> Void
     ) {
         guard targetMonth != currentMonth else { return }
-        token &+= 1
-        let activeToken = token
-        settleTask?.cancel()
-        finishTask?.cancel()
         hapticTrigger += 1
 
         if reduceMotion {
-            isAnimating = false
-            underMonth = nil
-            curlingMonth = nil
-            progress = 0
+            cancel()
             withAnimation(Motion.pageCurl(true)) {
                 onCommitMonth(targetMonth)
                 onLand(targetMonth)
@@ -61,43 +56,80 @@ final class SubscriptionPadCurlState {
             return
         }
 
-        let forward = targetMonth > currentMonth
-        isForward = forward
-        transitionId &+= 1
-        if forward {
-            underMonth = targetMonth
-            curlingMonth = currentMonth
-            progress = 0
-        } else {
-            underMonth = currentMonth
-            curlingMonth = targetMonth
-            progress = 1
-        }
-        isAnimating = true
+        begin(from: currentMonth, to: targetMonth)
         onCommitMonth(targetMonth)
 
         // Start the curl on the next run-loop tick so SwiftUI commits the initial progress value first.
+        let activeToken = token
         Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, self.token == activeToken else { return }
-            withAnimation(Motion.pageCurl(false)) {
-                self.progress = forward ? 1 : 0
-            }
+            self.settle(to: self.isForward ? 1 : 0, landingOn: targetMonth, onLand: onLand)
+        }
+    }
+
+    /// Lifts the sheet for a finger to hold; `drag` moves it and `release` lets go.
+    func beginDrag(from currentMonth: LocalDay, to targetMonth: LocalDay) {
+        begin(from: currentMonth, to: targetMonth)
+        isDragging = true
+    }
+
+    /// `fraction` is how much of the turn the finger has covered, 0...1.
+    func drag(_ fraction: CGFloat) {
+        guard isDragging else { return }
+        let f = min(max(fraction, 0), 1)
+        progress = isForward ? f : 1 - f
+    }
+
+    func release(
+        complete: Bool,
+        onCommitMonth: @MainActor (LocalDay) -> Void,
+        onLand: @escaping @MainActor (LocalDay) -> Void
+    ) {
+        guard isDragging, let underMonth, let curlingMonth else { return }
+        isDragging = false
+        let origin = isForward ? curlingMonth : underMonth
+        let target = isForward ? underMonth : curlingMonth
+        if complete {
+            hapticTrigger += 1
+            onCommitMonth(target)
+        }
+        settle(to: isForward == complete ? 1 : 0, landingOn: complete ? target : origin, onLand: onLand)
+    }
+
+    private func begin(from currentMonth: LocalDay, to targetMonth: LocalDay) {
+        token &+= 1
+        settleTask?.cancel()
+        finishTask?.cancel()
+        isDragging = false
+        isForward = targetMonth > currentMonth
+        transitionId &+= 1
+        underMonth = isForward ? targetMonth : currentMonth
+        curlingMonth = isForward ? currentMonth : targetMonth
+        progress = isForward ? 0 : 1
+        isAnimating = true
+    }
+
+    private func settle(to end: CGFloat, landingOn month: LocalDay, onLand: @escaping @MainActor (LocalDay) -> Void) {
+        let activeToken = token
+        // Less paper left to turn takes less time, but never a snap.
+        let share = max(0.35, abs(end - progress))
+        let duration = Motion.pageCurlDuration * share
+        withAnimation(Motion.pageCurl(false).speed(1 / share)) {
+            progress = end
         }
 
         // Land the hero amount and upcoming list as the sheet clears the rings (~76% of the curl).
-        let settleDelay = Duration.milliseconds(Int((Motion.pageCurlDuration * 0.76 * 1000).rounded()))
         settleTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: settleDelay)
+            try? await Task.sleep(for: .seconds(duration * 0.76))
             guard let self, !Task.isCancelled, self.token == activeToken else { return }
             withAnimation(Motion.count(false)) {
-                onLand(targetMonth)
+                onLand(month)
             }
         }
 
-        let finishDelay = Duration.milliseconds(Int(((Motion.pageCurlDuration + 0.04) * 1000).rounded()))
         finishTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: finishDelay)
+            try? await Task.sleep(for: .seconds(duration + 0.04))
             guard let self, !Task.isCancelled, self.token == activeToken else { return }
             self.isAnimating = false
             self.underMonth = nil
@@ -121,7 +153,13 @@ struct SubscriptionDeskPad: View {
     var curlState: SubscriptionPadCurlState
     var onSelectDay: (LocalDay) -> Void
     var onStepMonth: (Int) -> Void
+    /// A dragged page was let go; true when it should go over.
+    var onReleaseTurn: (Bool) -> Void
     var onJumpToday: () -> Void
+
+    private enum DragRole { case turn, ignored }
+    @State private var dragRole: DragRole?
+    @GestureState private var isTouching = false
 
     private static let ringProtrusion: CGFloat = 12
     private static let topInset = ringProtrusion + 4
@@ -141,6 +179,9 @@ struct SubscriptionDeskPad: View {
 
             // Stationary base sheet (always visible; reveals next month underneath during forward curl).
             sheetCard(for: baseMonth)
+                // With reduced motion a new month is a new sheet, so the change fades instead of curling.
+                .id(reduceMotion ? baseMonth : nil)
+                .transition(.opacity)
                 .padding(.top, Self.topInset)
                 .overlay(alignment: .top) {
                     wireRingsBar
@@ -155,16 +196,50 @@ struct SubscriptionDeskPad: View {
             }
         }
         .coordinateSpace(name: Self.padSpaceName)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 26, coordinateSpace: .named(Self.padSpaceName))
-                .onEnded { value in
+        .simultaneousGesture(turnGesture)
+        .onChange(of: isTouching) { _, touching in
+            // The system can take a drag away without `onEnded`; let the page fall back.
+            guard !touching else { return }
+            dragRole = nil
+            if curlState.isDragging { onReleaseTurn(false) }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: curlState.hapticTrigger)
+    }
+
+    /// Swipe distance that turns a whole page.
+    private var turnDistance: CGFloat { isRegular ? 420 : 280 }
+
+    private var turnGesture: some Gesture {
+        DragGesture(minimumDistance: 26, coordinateSpace: .named(Self.padSpaceName))
+            .updating($isTouching) { _, touching, _ in touching = true }
+            .onChanged { value in
+                let dx = value.translation.width
+                if dragRole == nil {
+                    // Decided once per touch, so scrolling the page never lifts the paper halfway through.
+                    let sideways = abs(dx) > abs(value.translation.height) * 1.4
+                    dragRole = sideways && !reduceMotion ? .turn : .ignored
+                    if dragRole == .turn {
+                        curlState.beginDrag(
+                            from: shownMonth,
+                            to: shownMonth.adding(months: dx < 0 ? 1 : -1).firstOfMonth
+                        )
+                    }
+                }
+                curlState.drag(covered(dx))
+            }
+            .onEnded { value in
+                if curlState.isDragging {
+                    onReleaseTurn(covered(value.translation.width) > 0.3 || covered(value.predictedEndTranslation.width) > 0.6)
+                } else if reduceMotion {
                     let dx = value.translation.width
-                    let dy = value.translation.height
-                    guard abs(dx) > 42, abs(dx) > abs(dy) * 1.4 else { return }
+                    guard abs(dx) > 42, abs(dx) > abs(value.translation.height) * 1.4 else { return }
                     onStepMonth(dx < 0 ? 1 : -1)
                 }
-        )
-        .sensoryFeedback(.impact(weight: .light), trigger: curlState.hapticTrigger)
+            }
+    }
+
+    private func covered(_ dx: CGFloat) -> CGFloat {
+        (curlState.isForward ? -dx : dx) / turnDistance
     }
 
     private var stackedPaperEdges: some View {
@@ -318,6 +393,9 @@ struct SubscriptionDeskPad: View {
                 }
             }
             .frame(minHeight: gridMinHeight, alignment: .top)
+            // Mid-turn the days underneath belong to the month being left.
+            .allowsHitTesting(!curlState.isAnimating)
+            .accessibilityHidden(curlState.isAnimating)
             .padding(.horizontal, isRegular ? 12 : 8)
             .padding(.bottom, isRegular ? 18 : 12)
         }
@@ -500,7 +578,12 @@ struct SubscriptionDeskPad: View {
                 .shadow(color: Palette.subscriptionBadgeShadow, radius: 1.5, y: 1)
                 .offset(x: 5, y: 4)
             }
-            .scaleEffect(isSelected ? 1.12 : 1.0)
+            .scaleEffect(isSelected && !reduceMotion ? 1.12 : 1.0)
+            .background {
+                if isSelected && reduceMotion {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.control).padding(-4)
+                }
+            }
             .animation(Motion.subscriptionPop(reduceMotion), value: isSelected)
 
             // On iPad/Mac, show the service name right below the icon where the larger cell allows.

@@ -906,6 +906,22 @@ private let guards: [Guard] = [
     @Test func macTodayTimelineExcludesSubscriptions() throws {
         let timeline = try codeLines("ios/DayDo/Screens/Root/MacTodayTimeline.swift")
         #expect(try functionBody(named: "load", in: timeline).contains("!$0.isSubscription"))
+        let blockEditor = try codeLines("ios/DayDo/Screens/Tasks/TimeBlockEditor.swift")
+        #expect(try functionBody(named: "loadDay", in: blockEditor).contains("!$0.isSubscription"))
+    }
+
+    /// Stopping and resuming read the task again first, so they live in AppModel only; rows hand over the
+    /// task itself, because a trashed subscription is not in the active id set.
+    @Test func subscriptionStopResumeAndRowRoutingHaveOnePath() throws {
+        for name in ["SubscriptionEditorSheet", "SubscriptionsScreen"] {
+            let code = try codeLines("ios/DayDo/Screens/Subscriptions/\(name).swift")
+            #expect(!code.contains("stoppedRRule("), "\(name) must stop through AppModel")
+            #expect(!code.contains("resumeAction("), "\(name) must resume through AppModel")
+        }
+        let editor = try codeLines("ios/DayDo/Screens/Subscriptions/SubscriptionEditorSheet.swift")
+        #expect(!editor.contains("amountText = sub.amount"), "stored amounts must go through amountInputText")
+        #expect(try !codeLines("ios/DayDo/Screens/Tasks/TaskRow.swift").contains("openTask(task.id"))
+        #expect(try codeLines("ios/DayDo/App/ReminderScheduler.swift").contains("handleNotificationTap("))
     }
 
     /// Big-screen T1: iPad settings shares the Mac two-column layout (one implementation, gated

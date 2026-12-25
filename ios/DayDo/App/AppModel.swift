@@ -381,6 +381,15 @@ final class AppModel {
         detailTaskId = id
     }
 
+    /// Callers holding the task use this: a trashed subscription is not in `subscriptionTaskIds`.
+    func openTask(_ task: TodoTask, sectionId: String? = nil) {
+        if task.isSubscription {
+            openSubscriptionEditor(.edit(taskId: task.id))
+        } else {
+            openTask(task.id, sectionId: sectionId)
+        }
+    }
+
     /// Closes an inline detail pane only while it still shows `id`: an async delete of A that
     /// finishes after B was opened in the same pane must not close B.
     func closeInlineDetail(_ pane: TaskDetailPane, showing id: String) {
@@ -425,6 +434,15 @@ final class AppModel {
         } else {
             openTask(id)
         }
+    }
+
+    /// A tap that cold-starts the app waits for `launch`: until tasks load, a subscription looks like any task.
+    func handleNotificationTap(_ id: String) {
+        guard ready, isSignedIn else {
+            pendingDetailTaskId = id
+            return
+        }
+        openDetailFromNotification(id)
     }
 
     /// Opens a task's detail without replacing a sheet that is already open.
@@ -538,6 +556,66 @@ final class AppModel {
     @discardableResult
     func createSubscription(_ input: CreateTaskInput) async -> TodoTask? {
         await perform { try await $0.createTask(input) }
+    }
+
+    enum SubscriptionResumeResult: Equatable {
+        case resumed
+        case failed
+        /// Charges were skipped while stopped: the old record stays as history and a new one starts today.
+        case needsNew(SubscriptionEditorPrefill)
+    }
+
+    /// Stops renewals from today, saving `edits` still open in the editor with it. Reads the task again
+    /// first, so a cycle another member just changed is not written back.
+    @discardableResult
+    func stopSubscription(_ edits: UpdateTaskInput) async -> Bool {
+        let today = today
+        return await perform { api in
+            let task = try await api.getTask(id: edits.taskId)
+            var patch = edits
+            if let rule = edits.repeat.value ?? task.repeat,
+               !SubscriptionSchedule.isStopped(rule, on: today),
+               let stopped = SubscriptionSchedule.stoppedRRule(rule, on: today) {
+                patch.repeat = .set(stopped)
+            }
+            return try await api.updateTask(patch)
+        } != nil
+    }
+
+    /// Resumes in place, or hands back a prefilled new subscription. Reads the task again for the same
+    /// reason as `stopSubscription`: a stale first charge day would count charges that never happened.
+    func resumeSubscription(_ edits: UpdateTaskInput) async -> SubscriptionResumeResult {
+        let today = today
+        let result = await perform { api -> SubscriptionResumeResult in
+            let task = try await api.getTask(id: edits.taskId)
+            guard let sub = edits.subscription.value ?? task.subscription,
+                  let start = edits.schedule.value?.startDay ?? task.schedule?.startDay,
+                  let rule = edits.repeat.value ?? task.repeat,
+                  let action = SubscriptionSchedule.resumeAction(start: start, rrule: rule, today: today) else {
+                return .failed
+            }
+            switch action {
+            case .removeUntil(let resumed):
+                var patch = edits
+                patch.repeat = .set(resumed)
+                _ = try await api.updateTask(patch)
+                return .resumed
+            case .createNew(let startDay, let resumed):
+                return .needsNew(SubscriptionEditorPrefill(
+                    title: edits.title ?? task.title,
+                    amount: sub.amount,
+                    currency: sub.currency,
+                    icon: sub.icon,
+                    repeatRule: resumed,
+                    firstChargeDay: startDay,
+                    reminders: edits.reminders ?? task.reminders,
+                    projectId: edits.projectId ?? task.projectId,
+                    note: edits.content ?? task.content,
+                    resumedFromStoppedNotice: true
+                ))
+            }
+        }
+        return result ?? .failed
     }
 
     func isSubscriptionTask(_ id: String) -> Bool {
@@ -1074,7 +1152,7 @@ final class AppModel {
             isSignedIn = true
             ready = true
             await DebugLaunch.apply(to: self)
-            flushPendingWidgetDeepLinkIfNeeded()
+            flushPendingLaunchRequests()
             await processPendingInviteIfNeeded()
             return
         }
@@ -1113,7 +1191,7 @@ final class AppModel {
             ready = true
             startSyncObservers()
             await DebugLaunch.apply(to: self)
-            flushPendingWidgetDeepLinkIfNeeded()
+            flushPendingLaunchRequests()
             await processPendingInviteIfNeeded()
             triggerSyncNow()
             syncGoogleAvatarOnLaunchIfNeeded()
@@ -1538,7 +1616,7 @@ final class AppModel {
             isSignedIn = true
             await reloadData()
             await resolveMeProfileAfterSignIn(suggestedName: displayName)
-            flushPendingWidgetDeepLinkIfNeeded()
+            flushPendingLaunchRequests()
             await processPendingInviteIfNeeded()
             syncGoogleAvatarAfterSignIn(credential: credential, explicitAvatarUrl: avatarUrl)
         } catch {
@@ -1552,7 +1630,7 @@ final class AppModel {
                 await reloadData()
                 await resolveMeProfileAfterSignIn(suggestedName: displayName)
                 await handleSyncError(syncError)
-                flushPendingWidgetDeepLinkIfNeeded()
+                flushPendingLaunchRequests()
                 await processPendingInviteIfNeeded()
                 syncGoogleAvatarAfterSignIn(credential: credential, explicitAvatarUrl: avatarUrl)
                 return
@@ -1785,10 +1863,16 @@ final class AppModel {
         applyWidgetDeepLink(link)
     }
 
-    func flushPendingWidgetDeepLinkIfNeeded() {
-        guard ready, isSignedIn, let link = pendingWidgetDeepLink else { return }
-        pendingWidgetDeepLink = nil
-        applyWidgetDeepLink(link)
+    func flushPendingLaunchRequests() {
+        guard ready, isSignedIn else { return }
+        if let link = pendingWidgetDeepLink {
+            pendingWidgetDeepLink = nil
+            applyWidgetDeepLink(link)
+        }
+        if !hasActiveRootSheet, let id = pendingDetailTaskId {
+            pendingDetailTaskId = nil
+            openDetailFromNotification(id)
+        }
     }
 
     private func applyWidgetDeepLink(_ link: WidgetDeepLink) {

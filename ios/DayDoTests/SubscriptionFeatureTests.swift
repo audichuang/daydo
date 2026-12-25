@@ -88,6 +88,101 @@ final class SubscriptionFeatureTests: XCTestCase {
         }
     }
 
+    func testTrashedSubscriptionAndColdStartNotificationOpenSubscriptionEditor() async throws {
+        let (model, store) = try await makeModel()
+        let sub = try await store.api.createTask(CreateTaskInput(
+            title: "音樂串流",
+            schedule: .allDay(model.today),
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "168", currency: "TWD")
+        ))
+
+        // Tapped before launch finished loading: held, then routed by the loaded type.
+        model.ready = false
+        model.handleNotificationTap(sub.id)
+        XCTAssertFalse(model.hasActiveRootSheet)
+        await model.reloadData()
+        model.ready = true
+        model.flushPendingLaunchRequests()
+        XCTAssertEqual(model.editingSubscription, .edit(taskId: sub.id))
+        model.dismissSubscriptionEditor()
+
+        try await store.api.deleteTask(id: sub.id)
+        await model.reloadData()
+        let trashed = try await store.api.getTask(id: sub.id)
+        XCTAssertNotNil(trashed.deletedAt)
+        model.openTask(trashed)
+        XCTAssertEqual(model.editingSubscription, .edit(taskId: sub.id))
+        XCTAssertNil(model.detailTaskId)
+    }
+
+    func testStopAndResumeUseLatestTaskAndKeepDraftEdits() async throws {
+        let (model, store) = try await makeModel()
+        let today = model.today
+        func make(start: LocalDay, rule: String) async throws -> TodoTask {
+            try await store.api.createTask(CreateTaskInput(
+                title: "音樂串流",
+                schedule: .allDay(start),
+                repeat: rule,
+                subscription: Subscription(amount: "168", currency: "TWD")
+            ))
+        }
+
+        // Stop saves the draft with it, and keeps the cycle another member set after the editor opened.
+        let active = try await make(start: today.adding(days: -3), rule: "RRULE:FREQ=MONTHLY")
+        var remote = UpdateTaskInput(taskId: active.id)
+        remote.repeat = .set("RRULE:FREQ=YEARLY")
+        _ = try await store.api.updateTask(remote)
+        var draft = UpdateTaskInput(taskId: active.id)
+        draft.content = "家庭方案"
+        let didStop = await model.stopSubscription(draft)
+        XCTAssertTrue(didStop)
+        let stopped = try await store.api.getTask(id: active.id)
+        XCTAssertEqual(stopped.content, "家庭方案")
+        XCTAssertTrue(SubscriptionSchedule.isStopped(stopped.repeat ?? "", on: today))
+        XCTAssertTrue(stopped.repeat?.contains("FREQ=YEARLY") == true)
+
+        let inPlace = await model.resumeSubscription(UpdateTaskInput(taskId: active.id))
+        XCTAssertEqual(inPlace, .resumed)
+        let resumed = try await store.api.getTask(id: active.id)
+        XCTAssertEqual(resumed.repeat, "RRULE:FREQ=YEARLY")
+
+        // Weekly, stopped ten days ago: a charge was skipped, so the old record is left alone.
+        let rule = SubscriptionSchedule.stoppedRRule("RRULE:FREQ=WEEKLY", on: today.adding(days: -10))!
+        let old = try await make(start: today.adding(days: -30), rule: rule)
+        var edits = UpdateTaskInput(taskId: old.id)
+        edits.title = "改過的名稱"
+        let result = await model.resumeSubscription(edits)
+        guard case .needsNew(let prefill) = result else { return XCTFail("expected a new subscription") }
+        XCTAssertEqual(prefill.title, "改過的名稱")
+        XCTAssertEqual(prefill.firstChargeDay, today)
+        let untouched = try await store.api.getTask(id: old.id)
+        XCTAssertEqual(untouched.repeat, rule)
+        XCTAssertEqual(untouched.title, "音樂串流")
+    }
+
+    func testDraggedPageFollowsFingerAndFallsBackOrTurns() {
+        let state = SubscriptionPadCurlState()
+        let dec = LocalDay(year: 2026, month: 12, day: 1), nov = LocalDay(year: 2026, month: 11, day: 1)
+        var committed: [LocalDay] = []
+
+        state.beginDrag(from: dec, to: nov)
+        XCTAssertEqual(state.progress, 1)
+        state.drag(0.25)
+        XCTAssertEqual(state.progress, 0.75)
+        state.release(complete: false, onCommitMonth: { committed.append($0) }, onLand: { _ in })
+        XCTAssertEqual(state.progress, 1)
+        XCTAssertEqual(committed, [])
+
+        state.beginDrag(from: nov, to: dec)
+        state.drag(0.5)
+        XCTAssertEqual(state.progress, 0.5)
+        state.release(complete: true, onCommitMonth: { committed.append($0) }, onLand: { _ in })
+        XCTAssertEqual(state.progress, 1)
+        XCTAssertEqual(committed, [dec])
+        state.cancel()
+    }
+
     func testDeleteProjectConfirmationMentionsSubscriptions() async throws {
         let (model, store) = try await makeModel()
         let work = try await store.api.createProject(CreateProjectInput(name: "工具"))

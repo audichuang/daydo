@@ -78,7 +78,7 @@ struct TaskRow: View {
             }
 
             Button {
-                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
+                model.openTask(task, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 // Title wins the width; date, countdown and list name truncate first (counts keep theirs).
                 TitleTrailingRowLayout(spacing: 12) {
@@ -175,7 +175,7 @@ struct TaskRow: View {
 
             Button {
                 if closeOpenSwipeIfNeeded() { return }
-                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
+                model.openTask(task, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     TitleTrailingRowLayout(spacing: 8, maxTrailingRatio: 0.4) {
@@ -333,7 +333,7 @@ struct TaskRow: View {
 
             Button {
                 if closeOpenSwipeIfNeeded() { return }
-                model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
+                model.openTask(task, sectionId: selectsInline ? sectionId : nil)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

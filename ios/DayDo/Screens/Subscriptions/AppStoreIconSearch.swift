@@ -156,7 +156,8 @@ final class LiveAppStoreIconSearch: AppStoreIconSearching, @unchecked Sendable {
             return nil
         }
         let image: UIImage? = await Task.detached(priority: .userInitiated) {
-            UIImage(data: data)?.preparingForDisplay()
+            let side = CGFloat(SubscriptionIconCache.targetPixelSize)
+            return UIImage(data: data)?.preparingThumbnail(of: CGSize(width: side, height: side))
         }.value
         if let image {
             previewCache.setObject(image, forKey: key)

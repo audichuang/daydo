@@ -642,8 +642,9 @@ public enum SubscriptionSchedule {
             }
         case .amount:
             return occurrences.sorted { a, b in
-                if a.subscription.currency != b.subscription.currency {
-                    return currencyOrderIndex(a.subscription.currency) < currencyOrderIndex(b.subscription.currency)
+                let ac = a.subscription.currency, bc = b.subscription.currency
+                if ac != bc {
+                    return (currencyOrderIndex(ac), ac) < (currencyOrderIndex(bc), bc)
                 }
                 let aAmt = a.subscription.decimalAmount ?? .zero
                 let bAmt = b.subscription.decimalAmount ?? .zero
@@ -799,6 +800,11 @@ public enum SubscriptionSchedule {
         let number = NSDecimalNumber(decimal: amount)
         let body = formatter.string(from: number) ?? number.stringValue
         return currencySymbol(currency) + body
+    }
+
+    /// A stored amount as `parseAmount` reads it back in `locale` ("19.99" → "19,99" where a dot groups digits).
+    public static func amountInputText(_ stored: String, locale: Locale = .current) -> String {
+        stored.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
     }
 
     /// Parses user-entered amount text using the active locale's decimal separator (also accepting `.`),

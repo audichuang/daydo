@@ -62,16 +62,17 @@ struct TaskListScreen: View {
         }
     }
 
+    /// Rows the arrow keys walk through; a trashed subscription has no inline detail to show.
     private var orderedVisibleTaskRows: [TaskRowSelection] {
         if isKanbanMode {
             return kanbanSections.flatMap { sec in
-                sec.tasks.map { TaskRowSelection(sectionId: sec.id, taskId: $0.id) }
+                sec.tasks.filter { !$0.isSubscription }.map { TaskRowSelection(sectionId: sec.id, taskId: $0.id) }
             }
         }
         let closedSet = closed
         return visibleSections
             .filter { !closedSet.contains($0.id) }
-            .flatMap { sec in sec.tasks.map { TaskRowSelection(sectionId: sec.id, taskId: $0.id) } }
+            .flatMap { sec in sec.tasks.filter { !$0.isSubscription }.map { TaskRowSelection(sectionId: sec.id, taskId: $0.id) } }
     }
 
     private var isScopeLoaded: Bool {

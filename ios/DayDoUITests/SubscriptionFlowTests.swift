@@ -234,6 +234,20 @@ final class SubscriptionFlowTests: XCTestCase {
         prevBtn.tap()
         Thread.sleep(forTimeInterval: 0.95)
 
+        // A held page follows the finger: a short pull falls back, a long one turns the month.
+        let title = app.descendants(matching: .any)["subscriptions.monthTitle"].firstMatch
+        let current = title.label
+        let from = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 230, dy: 150))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -70, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        Thread.sleep(forTimeInterval: 0.95)
+        XCTAssertEqual(title.label, current)
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -220, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        Thread.sleep(forTimeInterval: 0.95)
+        XCTAssertNotEqual(title.label, current)
+        prevBtn.tap()
+        Thread.sleep(forTimeInterval: 0.95)
+        XCTAssertEqual(title.label, current)
+
         // Rapid taps (+3 months) must land cleanly on +3 without queuing long animations.
         nextBtn.tap()
         Thread.sleep(forTimeInterval: 0.12)

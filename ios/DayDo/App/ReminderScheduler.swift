@@ -50,13 +50,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         guard let id = response.notification.request.content.userInfo["taskId"] as? String else { return }
         let actionId = response.actionIdentifier
         await MainActor.run {
-            guard let model else { return }
-            // Never allow complete/postpone notification actions to act on a subscription task.
-            if actionId != UNNotificationDefaultActionIdentifier, model.isSubscriptionTask(id) {
-                return
-            }
             if actionId == UNNotificationDefaultActionIdentifier {
-                model.openDetailFromNotification(id)
+                model?.handleNotificationTap(id)
             }
         }
     }
