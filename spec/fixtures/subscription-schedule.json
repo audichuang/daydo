@@ -154,6 +154,16 @@
       "from": "2026-01-01",
       "to": "2026-05-31",
       "expected": []
+    },
+    {
+      "name": "last_supported_month",
+      "start": "2026-01-07",
+      "rrule": "RRULE:FREQ=MONTHLY",
+      "from": "9999-12-01",
+      "to": "9999-12-31",
+      "expected": [
+        "9999-12-07"
+      ]
     }
   ],
   "nextBillingDayCases": [

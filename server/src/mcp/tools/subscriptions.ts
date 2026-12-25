@@ -11,7 +11,7 @@ import {
 } from '../../domain/subscription';
 import { bySortKey } from '../../serverops/values';
 import { openSession, resolveTimeZone, ToolValidationError, type ToolDef } from '../toolkit';
-import { idOf, num } from './tasksRead';
+import { idOf, num, optionalBool } from './tasksRead';
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -29,14 +29,6 @@ function parseOptionalMonth(raw: unknown, fallbackMonth: string): string {
   // Confirm the month yields a valid calendar month length.
   daysInMonth(`${s}-01`);
   return s;
-}
-
-function parseOptionalBool(raw: unknown, field: string): boolean {
-  if (raw === undefined || raw === null) return false;
-  if (typeof raw !== 'boolean') {
-    throw new ToolValidationError(field, `Argument '${field}' must be a boolean`);
-  }
-  return raw;
 }
 
 export function subscriptionTools(): ToolDef[] {
@@ -69,7 +61,7 @@ export function subscriptionTools(): ToolDef[] {
       },
       run: async (args, ctx) => {
         const timezone = resolveTimeZone(args, ctx);
-        const includeStopped = parseOptionalBool(args.include_stopped, 'include_stopped');
+        const includeStopped = optionalBool(args, 'include_stopped');
         // Validate month syntax up front when provided so bad arguments never open a session.
         if (args.month !== undefined && args.month !== null) {
           parseOptionalMonth(args.month, '2000-01');

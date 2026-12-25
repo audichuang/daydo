@@ -39,7 +39,7 @@ function optionalProject(snapshot: Snapshot, args: Record<string, unknown>): str
   return id;
 }
 
-function optionalBool(args: Record<string, unknown>, field: string): boolean {
+export function optionalBool(args: Record<string, unknown>, field: string): boolean {
   const v = args[field];
   if (v === undefined || v === null) return false;
   if (typeof v !== 'boolean') throw new ToolValidationError(field, `Argument '${field}' must be a boolean`);

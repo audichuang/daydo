@@ -79,9 +79,9 @@ interface SharedScheduleVectors {
   }>;
 }
 
-const SAMPLE_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+const SAMPLE_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
 const SAMPLE_JPEG_B64 = Buffer.from(SAMPLE_JPEG).toString('base64');
-const SAMPLE_JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06]);
+const SAMPLE_JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0xff, 0xd9]);
 const SAMPLE_JPEG_2_B64 = Buffer.from(SAMPLE_JPEG_2).toString('base64');
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
 
@@ -437,9 +437,49 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
       ['Apple Music', 'Apple Podcasts'],
       ['CloudBox Pro', 'Dropbox'],
       ['X', 'Xbox'],
+      ['Google Drive', 'Google'],
+      ['Google 雲端硬碟', 'Google'],
+      ['Notion Calendar', 'Notion：筆記、任務、AI'],
     ]) {
       expect(matchesAppStoreResult(q, name), `${q} vs ${name}`).toBe(false);
     }
+  });
+
+  it('prefers an exact name over an earlier partial match', async () => {
+    const results = [
+      { trackName: 'YouTube Music', artworkUrl100: 'https://is1-ssl.mzstatic.com/music/100x100bb.jpg' },
+      { trackName: 'YouTube', artworkUrl100: 'https://is1-ssl.mzstatic.com/yt/100x100bb.jpg' },
+    ];
+    const fetchStub = (async (input: RequestInfo | URL) =>
+      String(input).includes('itunes.apple.com')
+        ? new Response(JSON.stringify({ results }))
+        : new Response(SAMPLE_JPEG)) as typeof fetch;
+    expect(await lookupAppStoreIcon('YouTube', { fetch: fetchStub })).toMatchObject({ matchedName: 'YouTube' });
+  });
+
+  it.each([302, 503])('reports a failed lookup when discarding a %i body rejects', async (status) => {
+    const fetchStub = (async () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            throw new Error('stream already failed');
+          },
+        }),
+        { status, headers: { Location: 'https://evil.example/' } },
+      )) as typeof fetch;
+    expect(await lookupAppStoreIcon('Netflix', { fetch: fetchStub })).toMatchObject({ ok: false });
+  });
+
+  it('refuses a 206 partial image', async () => {
+    const fetchStub = (async (input: RequestInfo | URL) =>
+      String(input).includes('itunes.apple.com')
+        ? new Response(
+            JSON.stringify({
+              results: [{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }],
+            }),
+          )
+        : new Response(SAMPLE_JPEG, { status: 206 })) as typeof fetch;
+    expect(await lookupAppStoreIcon('Netflix', { fetch: fetchStub })).toMatchObject({ ok: false });
   });
 
   it('uses a later search result when a different app ranks first', async () => {
@@ -458,6 +498,7 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
   it('verifies JPEG magic bytes, rejects redirects elsewhere, oversize images, and timeouts', async () => {
     expect(isJpegBytes(SAMPLE_JPEG)).toBe(true);
     expect(isJpegBytes(PNG_BYTES)).toBe(false);
+    expect(isJpegBytes(SAMPLE_JPEG.slice(0, -2)), 'truncated').toBe(false);
     expect(isJpegBytes(new Uint8Array([0xff, 0xd8]))).toBe(false);
 
     // 1. Success with country=tw default and 180x180bb.jpg request

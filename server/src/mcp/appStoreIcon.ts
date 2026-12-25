@@ -18,6 +18,8 @@ const MZSTATIC_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.mzstatic\.com$/;
 const ARTWORK_SIZE_RE = /^(.*)\/\d+x\d+bb(?:\.[a-z0-9]+)?$/i;
 const SUBTITLE_SPLIT_RE = /[:：\-\u2013\u2014|｜(（]|\s+by\s+/i;
 const TOKEN_RE = /[\p{L}\p{N}]+/gu;
+const PLAN_SUFFIX_RE =
+  /^(?:premium|pro|plus|max|ultra|family|individual|duo|student|basic|standard|lite)*(?:\p{Script=Han}*(?:方案|會員|訂閱))?$/u;
 const CJK_RE = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
 
 export interface AppStoreLookupOptions {
@@ -65,9 +67,12 @@ export function rewriteArtworkUrl180(raw: string): URL | null {
   return isAllowedAppleUrl(url);
 }
 
-/** Verifies JPEG Start-Of-Image + marker prefix magic bytes (`FF D8 FF`). */
+/** Checks the JPEG start (`FF D8 FF`) and end (`FF D9`) markers, so a truncated download is refused. */
 export function isJpegBytes(bytes: Uint8Array): boolean {
-  return bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const n = bytes.byteLength;
+  return (
+    n >= 5 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes[n - 2] === 0xff && bytes[n - 1] === 0xd9
+  );
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -114,24 +119,22 @@ export function matchesAppStoreResult(query: string, trackName: string): boolean
     return true;
   }
 
-  // App's primary title tokens are a leading prefix of the query (e.g. "YouTube Premium" -> "YouTube").
+  // Only a plan name may follow the app's title ("YouTube Premium" -> "YouTube"); any other extra
+  // word names a different product ("Google Drive" is not "Google").
   const primaryLongEnough =
     tPrimaryCompact.length >= 3 ||
     tPrimaryTokens.length >= 2 ||
     (CJK_RE.test(tPrimaryCompact) && tPrimaryCompact.length >= 2);
   if (
     primaryLongEnough &&
-    qTokens.length >= tPrimaryTokens.length &&
-    tPrimaryTokens.every((tok, idx) => qTokens[idx] === tok)
+    qCompact.startsWith(tPrimaryCompact) &&
+    PLAN_SUFFIX_RE.test(qCompact.slice(tPrimaryCompact.length))
   ) {
     return true;
   }
 
-  // CJK names often omit spaces between brand and product (e.g. "動畫瘋" <-> "巴哈姆特動畫瘋").
-  if (CJK_RE.test(qCompact) && qCompact.length >= 2) {
-    if (tPrimaryCompact.includes(qCompact)) return true;
-    if (tPrimaryCompact.length >= 2 && qCompact.includes(tPrimaryCompact)) return true;
-  }
+  // CJK names often omit spaces between brand and product (e.g. "動畫瘋" -> "巴哈姆特動畫瘋").
+  if (CJK_RE.test(qCompact) && qCompact.length >= 2 && tPrimaryCompact.includes(qCompact)) return true;
 
   return false;
 }
@@ -179,6 +182,11 @@ async function readCappedBytes(resp: Response, maxBytes: number): Promise<FetchB
   return { ok: true, bytes: out };
 }
 
+/** Cancelling an already-failed stream rejects; that must not stop the task from being written. */
+async function discardBody(resp: Response): Promise<void> {
+  await resp.body?.cancel().catch(() => {});
+}
+
 async function fetchAppleBytes(
   initialUrl: URL,
   maxBytes: number,
@@ -203,7 +211,7 @@ async function fetchAppleBytes(
     }
 
     if (REDIRECT_STATUSES.has(resp.status)) {
-      await resp.body?.cancel();
+      await discardBody(resp);
       const location = resp.headers.get('Location');
       if (!location) return { ok: false, reason: `HTTP ${resp.status} redirect without Location` };
       if (hops >= MAX_APP_STORE_REDIRECTS) return { ok: false, reason: 'too many redirects' };
@@ -219,8 +227,8 @@ async function fetchAppleBytes(
       continue;
     }
 
-    if (!resp.ok) {
-      await resp.body?.cancel();
+    if (resp.status !== 200) {
+      await discardBody(resp);
       return { ok: false, reason: `HTTP ${resp.status}` };
     }
 
@@ -286,7 +294,10 @@ export async function lookupAppStoreIcon(
       : [];
   const nameOf = (r: ItunesSearchEntry | null) => (typeof r?.trackName === 'string' ? r.trackName.trim() : '');
   // Plan names ("YouTube Premium") often rank another app first, so look a few results down.
-  const match = results.find((r) => nameOf(r) !== '' && matchesAppStoreResult(trimmed, nameOf(r)));
+  const wanted = tokenize(trimmed).join('');
+  const match =
+    results.find((r) => wanted !== '' && tokenize(primaryTitle(nameOf(r))).join('') === wanted) ??
+    results.find((r) => nameOf(r) !== '' && matchesAppStoreResult(trimmed, nameOf(r)));
   if (!match) {
     const top = nameOf(results[0] ?? null);
     return {

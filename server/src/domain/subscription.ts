@@ -376,6 +376,12 @@ export function parseMcpSubscriptionInput(
 
 function rawBillingDay(start: string, rec: Recurrence, n: number): string | null {
   if (n < 0 || rec.interval < 1) return null;
+  const day = unboundedBillingDay(start, rec, n);
+  // Days compare as strings, so a 5-digit year would sort before every real day and never end the loop.
+  return day !== null && day.length > 10 ? null : day;
+}
+
+function unboundedBillingDay(start: string, rec: Recurrence, n: number): string | null {
   switch (rec.frequency) {
     case 'WEEKLY':
       return addDays(start, n * 7 * rec.interval);
