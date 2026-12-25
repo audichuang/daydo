@@ -30,6 +30,9 @@ struct CalendarScreen: View {
     )
     @State private var showArrangePanel = false
     @State private var drag = CalendarDragState()
+    /// Month mode turns its page like a desk calendar; the other modes slide.
+    @State private var monthTurn = MonthPageTurn(duration: Motion.calendarTurnDuration)
+    @State private var monthScroll = CalendarScrollOffset()
     @State private var cache = CalendarDerivedCache()
     @State private var shiftDir = 0
     @State private var pageSequence = 0
@@ -159,6 +162,7 @@ struct CalendarScreen: View {
         .onChange(of: CalActivation(isActive: isActive, navTrigger: model.calendarNavigationTrigger)) { old, new in
             if !new.isActive {
                 gridDragLock.isActive = false
+                monthTurn.cancel()
                 if drag.horizontalOffset != 0 { drag.horizontalOffset = 0 }
                 if drag.collapseY != 0 { drag.collapseY = 0 }
                 return
@@ -308,6 +312,7 @@ struct CalendarScreen: View {
 
     private func resetForTabEntry() {
         gridDragLock.isActive = false
+        monthTurn.cancel()
         if drag.horizontalOffset != 0 { drag.horizontalOffset = 0 }
         if drag.collapseY != 0 { drag.collapseY = 0 }
         scheduleEdits.reset()
@@ -348,6 +353,7 @@ struct CalendarScreen: View {
         selected = next.selected
         month = next.shownMonth
         // Direct jump without animation or haptic on deep-link navigation.
+        monthTurn.cancel()
         shiftDir = 0
         pageSequence += 1
         if next.mode != mode {
@@ -836,7 +842,7 @@ struct CalendarScreen: View {
     var rangeDays: [LocalDay] { viewport.visibleDays }
 
     var range: ClosedRange<LocalDay> {
-        let grid = (mode == .list || mode == .month) ? cache.gridDays(for: shownMonth) : nil
+        let grid = mode == .list ? cache.gridDays(for: shownMonth) : nil
         return viewport.queryRange(monthGridDays: grid)
     }
 
@@ -941,6 +947,7 @@ struct CalendarScreen: View {
         bumpPage: Bool = true,
         update: () -> Void
     ) {
+        monthTurn.cancel()
         shiftDir = direction
         switch haptic {
         case .none: break
@@ -969,13 +976,18 @@ struct CalendarScreen: View {
     }
 
     private func selectMonthDay(_ d: LocalDay) {
-        let monthChanged = d.month != shownMonth.month
-        let dir = monthChanged ? (d > shownMonth ? 1 : -1) : 0
-        shiftPage(direction: dir, bumpPage: monthChanged) {
-            selected = d
-            if monthChanged {
-                month = d.firstOfMonth
-            }
+        if d.month != shownMonth.month {
+            turnMonth(to: d.firstOfMonth, selecting: d)
+        } else {
+            shiftPage(direction: 0, bumpPage: false) { selected = d }
+        }
+    }
+
+    private func turnMonth(to target: LocalDay, selecting day: LocalDay) {
+        pageShiftHaptic += 1
+        monthTurn.navigate(from: shownMonth, to: target, reduceMotion: reduceMotion) { _ in
+            month = target
+            selected = day
         }
     }
 
@@ -1004,6 +1016,11 @@ struct CalendarScreen: View {
     }
 
     func shift(_ dir: Int) {
+        if mode == .month {
+            let next = viewport.shifted(by: dir)
+            turnMonth(to: next.shownMonth, selecting: next.selected)
+            return
+        }
         shiftPage(direction: dir, token: Motion.page, haptic: .pageShift) {
             applyShift(dir)
         }
@@ -1035,8 +1052,15 @@ struct CalendarScreen: View {
 
     private func finishHorizontalSwipe(tx: CGFloat, vx: CGFloat) {
         let projected = tx + vx * 0.12
-        if abs(tx) > 70 || (abs(vx) > 450 && abs(projected) > 40) {
-            let dir = projected < 0 ? 1 : -1
+        let turns = abs(tx) > 70 || (abs(vx) > 450 && abs(projected) > 40)
+        let dir = projected < 0 ? 1 : -1
+        if mode == .month, monthTurn.isDragging {
+            let completes = turns && (dir > 0) == monthTurn.isForward
+            if completes { pageShiftHaptic += 1 }
+            monthTurn.release(complete: completes) { _ in applyShift(dir) }
+        } else if mode == .month {
+            if turns { shift(dir) }
+        } else if turns {
             shiftPage(direction: dir, token: Motion.page, haptic: .pageShift) {
                 applyShift(dir)
                 drag.horizontalOffset = 0
@@ -1055,7 +1079,9 @@ struct CalendarScreen: View {
             allowVertical: { false },
             verticalShouldBegin: { _ in false },
             onHorizontalChanged: { tx in
-                if !reduceMotion {
+                if mode == .month {
+                    dragMonthPage(tx)
+                } else if !reduceMotion {
                     drag.horizontalOffset = tx * 0.9
                 }
             },
@@ -1063,6 +1089,14 @@ struct CalendarScreen: View {
                 finishHorizontalSwipe(tx: tx, vx: vx)
             }
         )
+    }
+
+    private func dragMonthPage(_ tx: CGFloat) {
+        guard !reduceMotion, tx != 0 else { return }
+        if !monthTurn.isDragging {
+            monthTurn.beginDrag(from: shownMonth, to: shownMonth.adding(months: tx < 0 ? 1 : -1).firstOfMonth)
+        }
+        monthTurn.drag(monthTurn.covered(tx, isRegular: isRegular))
     }
 
     // MARK: Content
@@ -1109,32 +1143,30 @@ struct CalendarScreen: View {
                 if isRegular {
                     let monthStyle: MonthGridStyle = Platform.isMac ? .mac : .pad
                     GeometryReader { geo in
-                        ZStack {
-                            fullHeightEventMonth(availableHeight: geo.size.height, style: monthStyle)
-                                .id("month-\(pageSequence)")
-                                .transition(pageTransition)
+                        turningMonth { shown in
+                            fullHeightEventMonth(shown, availableHeight: geo.size.height, style: monthStyle)
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                         }
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        .modifier(HorizontalDragOffsetModifier(drag: drag, reduceMotion: reduceMotion))
-                        .clipped()
                     }
                     .padding(.horizontal, monthStyle == .pad ? 4 : 12)
                     .padding(.bottom, monthStyle == .pad ? 4 : 10)
                     .gesture(horizontalOnlySwipe)
                 } else {
                     ScrollView {
-                        ZStack {
-                            eventMonth
-                                .id("month-\(pageSequence)")
-                                .transition(pageTransition)
+                        turningMonth(hiddenTop: monthTurn.isAnimating ? max(0, monthScroll.y) : 0) { shown in
+                            eventMonth(shown)
                         }
-                        .modifier(HorizontalDragOffsetModifier(drag: drag, reduceMotion: reduceMotion))
-                        .clipped()
                         .padding(.horizontal, 8)
                         .padding(.bottom, 170)
                         .enclosingScrollsToTop(isActive)
                     }
                     .scrollPosition($monthScrollPosition)
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                        monthScroll.y = y
+                    }
+                    // A page on its way over rises past the header.
+                    .scrollClipDisabled(monthTurn.isAnimating)
+                    .scrollDisabled(monthTurn.isAnimating)
                     .gesture(horizontalOnlySwipe)
                 }
             case .week, .threeDay, .day:
@@ -1399,7 +1431,34 @@ struct CalendarScreen: View {
 
     // MARK: 月 — event bars
 
-    var eventMonth: some View {
+    /// The month grid, with the page being turned on top of the month it uncovers.
+    private func turningMonth<Grid: View>(
+        hiddenTop: CGFloat = 0,
+        @ViewBuilder grid: (LocalDay) -> Grid
+    ) -> some View {
+        let turning = monthTurn.isAnimating
+        let shown = turning ? (monthTurn.underMonth ?? shownMonth) : shownMonth
+        return ZStack(alignment: .top) {
+            grid(shown)
+                .mask {
+                    Rectangle().padding(.top, hiddenTop)
+                }
+                .allowsHitTesting(!turning)
+                .id("month-\(pageSequence)-\(shown)")
+                .transition(.opacity)
+            if turning, let curling = monthTurn.curlingMonth {
+                CurlingSheet(
+                    turn: monthTurn,
+                    cornerRadius: 12,
+                    hiddenTop: hiddenTop,
+                    sheet: grid(curling).background(Palette.background)
+                )
+                .id(monthTurn.transitionId)
+            }
+        }
+    }
+
+    private func eventMonth(_ shownMonth: LocalDay) -> some View {
         let weeks = cache.monthWeeks(
             tasksVersion: tasksVersion,
             projectFilter: projectFilter,
@@ -1427,7 +1486,7 @@ struct CalendarScreen: View {
         }
     }
 
-    private func fullHeightEventMonth(availableHeight: CGFloat, style: MonthGridStyle) -> some View {
+    private func fullHeightEventMonth(_ shownMonth: LocalDay, availableHeight: CGFloat, style: MonthGridStyle) -> some View {
         let weekCount = max(1, cache.gridDays(for: shownMonth).count / 7)
         let weekdayHeaderHeight = CalendarMonthMetrics.weekdayHeaderHeight(for: style)
         let gridHeight = max(0, availableHeight - weekdayHeaderHeight)

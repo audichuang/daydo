@@ -301,7 +301,12 @@ public enum CalendarProjection {
                 return selected...selected.adding(days: 2)
             case .day:
                 return selected...selected
-            case .list, .month:
+            case .month:
+                // The neighbours too: a page held halfway already shows the month it uncovers.
+                let previous = MonthLayout.gridDays(for: shownMonth.adding(months: -1))
+                let next = MonthLayout.gridDays(for: shownMonth.adding(months: 1))
+                return previous.first!...next.last!
+            case .list:
                 let grid = (monthGridDays?.isEmpty == false) ? monthGridDays! : MonthLayout.gridDays(for: shownMonth)
                 return grid.first!...grid.last!
             }

@@ -62,7 +62,8 @@ struct CalendarPanGesture: UIGestureRecognizerRepresentable {
             let axis = context.coordinator.activeAxis
             context.coordinator.activeAxis = .none
             switch axis {
-            case .horizontal: onHorizontalEnded(t.x, v.x)
+            // A drag the system took away must not turn the page.
+            case .horizontal: recognizer.state == .ended ? onHorizontalEnded(t.x, v.x) : onHorizontalEnded(0, 0)
             case .vertical: onVerticalEnded?(t.y, v.y)
             case .none: break
             }

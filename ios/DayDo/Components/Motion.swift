@@ -113,12 +113,19 @@ enum Motion {
         reduced: .easeOut(duration: 0.25)
     )
 
-    /// Subscription desk-pad month page-curl roll over the wire rings (~0.75s).
-    static let pageCurlDuration: Double = 0.75
-    static let pageCurl = MotionToken(
-        full: .timingCurve(0.35, 0.2, 0.45, 1.0, duration: pageCurlDuration),
-        reduced: .easeOut(duration: 0.18)
-    )
+    /// A month page curling over its top edge: the subscription desk pad, and the busier main calendar.
+    static let deskPadTurnDuration: Double = 0.78
+    static let calendarTurnDuration: Double = 0.55
+    /// A whole turn from flat to gone.
+    static func pageCurlRun(duration: Double) -> Animation {
+        .linear(duration: duration)
+    }
+    /// A page let go of partway, or rolling back down.
+    static func pageCurlSettle(duration: Double) -> Animation {
+        .timingCurve(0.3, 0.35, 0.5, 1, duration: duration)
+    }
+    /// Stands in for the curl with reduced motion.
+    static let pageCurlReduced: Animation = .easeOut(duration: 0.18)
 
     /// Tactile pop when selecting a charge day on the subscription calendar.
     static let subscriptionPop = MotionToken(

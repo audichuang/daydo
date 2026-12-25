@@ -1,143 +1,6 @@
-import Observation
 import SwiftUI
 import UIKit
 import DayDoCore
-
-/// Drives the page-curl animation cleanly without queuing long transitions on rapid taps.
-@MainActor
-@Observable
-final class SubscriptionPadCurlState {
-    var isAnimating = false
-    private(set) var isDragging = false
-    /// Progress of the curling sheet: 0 = flat, 1 = rolled completely over the top rings.
-    var progress: CGFloat = 0
-    /// Month shown flat underneath while a curl is active.
-    var underMonth: LocalDay?
-    /// Month shown on the curling sheet while a curl is active.
-    var curlingMonth: LocalDay?
-    /// True when stepping forward (old sheet curls up 0 -> 1); false for backward (new sheet unrolls 1 -> 0).
-    var isForward = true
-    var transitionId: UInt64 = 0
-    var hapticTrigger = 0
-
-    private var token: UInt64 = 0
-    private var settleTask: Task<Void, Never>?
-    private var finishTask: Task<Void, Never>?
-
-    func cancel() {
-        token &+= 1
-        settleTask?.cancel()
-        settleTask = nil
-        finishTask?.cancel()
-        finishTask = nil
-        isAnimating = false
-        isDragging = false
-        progress = 0
-        underMonth = nil
-        curlingMonth = nil
-    }
-
-    func navigate(
-        from currentMonth: LocalDay,
-        to targetMonth: LocalDay,
-        reduceMotion: Bool,
-        onCommitMonth: @escaping @MainActor (LocalDay) -> Void,
-        onLand: @escaping @MainActor (LocalDay) -> Void
-    ) {
-        guard targetMonth != currentMonth else { return }
-        hapticTrigger += 1
-
-        if reduceMotion {
-            cancel()
-            withAnimation(Motion.pageCurl(true)) {
-                onCommitMonth(targetMonth)
-                onLand(targetMonth)
-            }
-            return
-        }
-
-        begin(from: currentMonth, to: targetMonth)
-        onCommitMonth(targetMonth)
-
-        // Start the curl on the next run-loop tick so SwiftUI commits the initial progress value first.
-        let activeToken = token
-        Task { @MainActor [weak self] in
-            await Task.yield()
-            guard let self, self.token == activeToken else { return }
-            self.settle(to: self.isForward ? 1 : 0, landingOn: targetMonth, onLand: onLand)
-        }
-    }
-
-    /// Lifts the sheet for a finger to hold; `drag` moves it and `release` lets go.
-    func beginDrag(from currentMonth: LocalDay, to targetMonth: LocalDay) {
-        begin(from: currentMonth, to: targetMonth)
-        isDragging = true
-    }
-
-    /// `fraction` is how much of the turn the finger has covered, 0...1.
-    func drag(_ fraction: CGFloat) {
-        guard isDragging else { return }
-        let f = min(max(fraction, 0), 1)
-        progress = isForward ? f : 1 - f
-    }
-
-    func release(
-        complete: Bool,
-        onCommitMonth: @MainActor (LocalDay) -> Void,
-        onLand: @escaping @MainActor (LocalDay) -> Void
-    ) {
-        guard isDragging, let underMonth, let curlingMonth else { return }
-        isDragging = false
-        let origin = isForward ? curlingMonth : underMonth
-        let target = isForward ? underMonth : curlingMonth
-        if complete {
-            hapticTrigger += 1
-            onCommitMonth(target)
-        }
-        settle(to: isForward == complete ? 1 : 0, landingOn: complete ? target : origin, onLand: onLand)
-    }
-
-    private func begin(from currentMonth: LocalDay, to targetMonth: LocalDay) {
-        token &+= 1
-        settleTask?.cancel()
-        finishTask?.cancel()
-        isDragging = false
-        isForward = targetMonth > currentMonth
-        transitionId &+= 1
-        underMonth = isForward ? targetMonth : currentMonth
-        curlingMonth = isForward ? currentMonth : targetMonth
-        progress = isForward ? 0 : 1
-        isAnimating = true
-    }
-
-    private func settle(to end: CGFloat, landingOn month: LocalDay, onLand: @escaping @MainActor (LocalDay) -> Void) {
-        let activeToken = token
-        // Less paper left to turn takes less time, but never a snap.
-        let share = max(0.35, abs(end - progress))
-        let duration = Motion.pageCurlDuration * share
-        withAnimation(Motion.pageCurl(false).speed(1 / share)) {
-            progress = end
-        }
-
-        // Land the hero amount and upcoming list as the sheet clears the rings (~76% of the curl).
-        settleTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(duration * 0.76))
-            guard let self, !Task.isCancelled, self.token == activeToken else { return }
-            withAnimation(Motion.count(false)) {
-                onLand(month)
-            }
-        }
-
-        finishTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(duration + 0.04))
-            guard let self, !Task.isCancelled, self.token == activeToken else { return }
-            self.isAnimating = false
-            self.underMonth = nil
-            self.curlingMonth = nil
-            self.progress = 0
-        }
-    }
-}
 
 /// Paper desk pad calendar with metallic wire rings across the top edge, peeking sheet edges below,
 /// tilted service icons with day/billed badges, and page-curl month transitions.
@@ -150,7 +13,7 @@ struct SubscriptionDeskPad: View {
     var today: LocalDay
     var tasks: [TodoTask]
     var selectedDay: LocalDay?
-    var curlState: SubscriptionPadCurlState
+    var curlState: MonthPageTurn
     var onSelectDay: (LocalDay) -> Void
     var onStepMonth: (Int) -> Void
     /// A dragged page was let go; true when it should go over.
@@ -190,9 +53,11 @@ struct SubscriptionDeskPad: View {
                 }
 
             if curlState.isAnimating, let curlingMonth = curlState.curlingMonth {
-                SubscriptionCurlingSheet(progress: curlState.progress, cornerRadius: padRadius, sheet: sheetCard(for: curlingMonth))
-                    .padding(.top, Self.topInset)
-                    .id(curlState.transitionId)
+                CurlingSheet(turn: curlState, cornerRadius: padRadius, sheet: sheetCard(for: curlingMonth)) {
+                    wireRingsBar.offset(y: -Self.ringProtrusion)
+                }
+                .padding(.top, Self.topInset)
+                .id(curlState.transitionId)
             }
         }
         .coordinateSpace(name: Self.padSpaceName)
@@ -205,9 +70,6 @@ struct SubscriptionDeskPad: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: curlState.hapticTrigger)
     }
-
-    /// Swipe distance that turns a whole page.
-    private var turnDistance: CGFloat { isRegular ? 420 : 280 }
 
     private var turnGesture: some Gesture {
         DragGesture(minimumDistance: 26, coordinateSpace: .named(Self.padSpaceName))
@@ -239,7 +101,7 @@ struct SubscriptionDeskPad: View {
     }
 
     private func covered(_ dx: CGFloat) -> CGFloat {
-        (curlState.isForward ? -dx : dx) / turnDistance
+        curlState.covered(dx, isRegular: isRegular)
     }
 
     private var stackedPaperEdges: some View {
@@ -312,10 +174,11 @@ struct SubscriptionDeskPad: View {
         let summary = SubscriptionSchedule.monthSummary(tasks: tasks, month: month, today: today)
         let byDay = Dictionary(grouping: summary.occurrences, by: \.billingDay)
         let days = MonthLayout.gridDays(for: month)
-        let weekRows = max(5, days.count / 7)
-        let rowHeight: CGFloat = isRegular ? 72 : 42
+        // Every sheet of a pad is the same size, so a six-week month gets shorter rows, not a taller page.
+        let weekRows = CGFloat(days.count / 7)
+        let gridHeight: CGFloat = isRegular ? 432 : 249
         let rowSpacing: CGFloat = isRegular ? 6 : 3
-        let gridMinHeight = rowHeight * CGFloat(weekRows) + rowSpacing * CGFloat(weekRows - 1)
+        let rowHeight = (gridHeight - rowSpacing * (weekRows - 1)) / weekRows
 
         return VStack(spacing: isRegular ? 12 : 6) {
             // Breathing room below punched ring holes.
@@ -392,7 +255,7 @@ struct SubscriptionDeskPad: View {
                     }
                 }
             }
-            .frame(minHeight: gridMinHeight, alignment: .top)
+            .frame(height: gridHeight, alignment: .top)
             // Mid-turn the days underneath belong to the month being left.
             .allowsHitTesting(!curlState.isAnimating)
             .accessibilityHidden(curlState.isAnimating)

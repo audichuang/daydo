@@ -341,7 +341,8 @@ import Testing
 
         let monthVP = CalendarProjection.Viewport(mode: .month, selected: sel, shownMonth: shown)
         #expect(monthVP.visibleDays.isEmpty)
-        #expect(monthVP.queryRange() == novRange)
+        // Month pages turn under the finger, so both neighbouring grids are loaded: 9/27 ... 2027-01-02.
+        #expect(monthVP.queryRange() == day("2026-09-27")...day("2027-01-02"))
 
         let yearVP = CalendarProjection.Viewport(mode: .year, selected: day("2025-03-05"), shownMonth: shown)
         #expect(yearVP.visibleDays.isEmpty)

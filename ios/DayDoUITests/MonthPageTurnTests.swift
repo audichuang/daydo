@@ -1,0 +1,74 @@
+import XCTest
+
+/// The calendar's 月 mode turns its page like a desk calendar on both iPhone and iPad.
+final class MonthPageTurnTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testMonthPageFollowsFingerAndTurns() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launchArguments = ["-DayDoReset", "-DayDoDemo", "-DayDoSkipLogin"]
+        app.launch()
+        dismissNotificationPrompt()
+
+        let tab = isPad ? app.buttons["rail.calendar"] : app.buttons["日曆"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 6), app.debugDescription)
+        tab.tap()
+        let mode = app.buttons["calendarMode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 4), app.debugDescription)
+        mode.tap()
+        let month = app.buttons["月"].firstMatch
+        XCTAssertTrue(month.waitForExistence(timeout: 3), app.debugDescription)
+        month.tap()
+
+        let title = app.descendants(matching: .any)["calendarTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 3), app.debugDescription)
+        let current = title.label
+        shot("month-turn-before")
+
+        // Low on the page: nothing but day cells there, whatever the demo tasks are.
+        let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
+        func pull(_ dx: CGFloat) {
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: dx, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+
+        pull(-55)
+        XCTAssertEqual(title.label, current, "A short pull must fall back")
+        pull(isPad ? -330 : -220)
+        XCTAssertNotEqual(title.label, current, "A long pull must turn the page")
+        shot("month-turn-after")
+
+        // Back again: the previous month rolls down from the top.
+        let left = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
+        left.press(forDuration: 0.05, thenDragTo: left.withOffset(CGVector(dx: isPad ? 330 : 220, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        Thread.sleep(forTimeInterval: 0.9)
+        XCTAssertEqual(title.label, current)
+
+        // Quick flicks one after another each count.
+        app.windows.firstMatch.swipeLeft(velocity: .fast)
+        app.windows.firstMatch.swipeLeft(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1.0)
+        let twoAhead = Calendar.current.component(.month, from: Calendar.current.date(byAdding: .month, value: 2, to: Date())!)
+        XCTAssertTrue(title.label.contains("\(twoAhead)月") || title.label.contains(" \(twoAhead) 月"), "Expected month \(twoAhead), got \(title.label)")
+        shot("month-turn-two-ahead")
+    }
+
+    @MainActor
+    private func shot(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["DAYDO_SHOTS"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        XCTAssertNoThrow(try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")))
+    }
+
+    @MainActor
+    private func dismissNotificationPrompt() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["允許"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+    }
+}

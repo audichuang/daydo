@@ -13,21 +13,23 @@ struct SubscriptionsScreen: View {
     var isActive: Bool = true
 
     @State private var shownMonth = LocalDay(year: 2026, month: 1, day: 1)
-    @State private var settledMonth = LocalDay(year: 2026, month: 1, day: 1)
+    /// The list changes as the new page comes into view, the amount once the old one is gone.
+    @State private var listMonth = LocalDay(year: 2026, month: 1, day: 1)
+    @State private var amountMonth = LocalDay(year: 2026, month: 1, day: 1)
     @State private var initializedMonth = false
     @State private var selectedDay: LocalDay?
     @State private var sortMode: SubscriptionSchedule.SortMode = .date
-    @State private var curlState = SubscriptionPadCurlState()
+    @State private var curlState = MonthPageTurn(duration: Motion.deskPadTurnDuration)
     @State private var deletingTask: TodoTask?
 
     private var defaultCurrency: String {
         model.defaults.string(forKey: "lastSubscriptionCurrency") ?? "TWD"
     }
 
-    private var activeSummary: SubscriptionMonthSummary {
+    private func summary(of month: LocalDay) -> SubscriptionMonthSummary {
         SubscriptionSchedule.monthSummary(
             tasks: model.subscriptionTasks,
-            month: settledMonth,
+            month: month,
             today: model.today
         )
     }
@@ -63,7 +65,8 @@ struct SubscriptionsScreen: View {
                 curlState.cancel()
                 selectedDay = nil
                 shownMonth = model.today.firstOfMonth
-                settledMonth = model.today.firstOfMonth
+                listMonth = model.today.firstOfMonth
+                amountMonth = model.today.firstOfMonth
             }
         }
         .task(id: model.revision) {
@@ -76,7 +79,7 @@ struct SubscriptionsScreen: View {
             ScrollView {
                 VStack(spacing: 14) {
                     SubscriptionAmountHeader(
-                        summary: activeSummary,
+                        summary: summary(of: amountMonth),
                         today: model.today,
                         defaultCurrency: defaultCurrency
                     )
@@ -85,9 +88,9 @@ struct SubscriptionsScreen: View {
                     deskPad
 
                     SubscriptionListSection(
-                        shownMonth: settledMonth,
+                        shownMonth: listMonth,
                         today: model.today,
-                        summary: activeSummary,
+                        summary: summary(of: listMonth),
                         allTasks: model.subscriptionTasks,
                         selectedDay: selectedDay,
                         sortMode: $sortMode,
@@ -200,6 +203,8 @@ struct SubscriptionsScreen: View {
                         .padding(.top, 20)
                         .padding(.bottom, 28)
                 }
+                // A page on its way over rises past the top of the column.
+                .scrollClipDisabled(curlState.isAnimating)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if Platform.isMac {
@@ -209,16 +214,16 @@ struct SubscriptionsScreen: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         SubscriptionAmountHeader(
-                            summary: activeSummary,
+                            summary: summary(of: amountMonth),
                             today: model.today,
                             defaultCurrency: defaultCurrency
                         )
                         .padding(.top, 6)
 
                         SubscriptionListSection(
-                            shownMonth: settledMonth,
+                            shownMonth: listMonth,
                             today: model.today,
-                            summary: activeSummary,
+                            summary: summary(of: listMonth),
                             allTasks: model.subscriptionTasks,
                             selectedDay: selectedDay,
                             sortMode: $sortMode,
@@ -258,7 +263,8 @@ struct SubscriptionsScreen: View {
         guard !initializedMonth else { return }
         let current = model.today.firstOfMonth
         shownMonth = current
-        settledMonth = current
+        listMonth = current
+        amountMonth = current
         initializedMonth = true
     }
 
@@ -291,7 +297,8 @@ struct SubscriptionsScreen: View {
             to: target,
             reduceMotion: reduceMotion,
             onCommitMonth: { shownMonth = $0 },
-            onLand: { settledMonth = $0 }
+            onReveal: { listMonth = $0 },
+            onLand: { amountMonth = $0 }
         )
     }
 
@@ -308,7 +315,8 @@ struct SubscriptionsScreen: View {
         curlState.release(
             complete: complete,
             onCommitMonth: { shownMonth = $0 },
-            onLand: { settledMonth = $0 }
+            onReveal: { listMonth = $0 },
+            onLand: { amountMonth = $0 }
         )
     }
 

@@ -162,7 +162,7 @@ final class SubscriptionFeatureTests: XCTestCase {
     }
 
     func testDraggedPageFollowsFingerAndFallsBackOrTurns() {
-        let state = SubscriptionPadCurlState()
+        let state = MonthPageTurn(duration: Motion.deskPadTurnDuration)
         let dec = LocalDay(year: 2026, month: 12, day: 1), nov = LocalDay(year: 2026, month: 11, day: 1)
         var committed: [LocalDay] = []
 

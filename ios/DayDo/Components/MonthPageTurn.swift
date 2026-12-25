@@ -1,0 +1,247 @@
+import Observation
+import SwiftUI
+import DayDoCore
+
+/// Drives a month page turn: buttons play it, a finger holds it, and rapid taps restart it instead of queuing.
+@MainActor
+@Observable
+final class MonthPageTurn {
+    private let duration: Double
+    private(set) var isAnimating = false
+    private(set) var isDragging = false
+    /// Progress of the curling sheet: 0 = flat, 1 = rolled completely over the top rings.
+    var progress: CGFloat = 0
+    /// Month shown flat underneath while a curl is active.
+    var underMonth: LocalDay?
+    /// Month shown on the curling sheet while a curl is active.
+    var curlingMonth: LocalDay?
+    /// True when stepping forward (old sheet curls up 0 -> 1); false for backward (new sheet unrolls 1 -> 0).
+    var isForward = true
+    var transitionId: UInt64 = 0
+    var hapticTrigger = 0
+
+    private var token: UInt64 = 0
+    private var revealTask: Task<Void, Never>?
+    private var settleTask: Task<Void, Never>?
+    private var finishTask: Task<Void, Never>?
+
+    init(duration: Double) {
+        self.duration = duration
+    }
+
+    func cancel() {
+        token &+= 1
+        cancelTasks()
+        isAnimating = false
+        isDragging = false
+        progress = 0
+        underMonth = nil
+        curlingMonth = nil
+    }
+
+    private func cancelTasks() {
+        revealTask?.cancel()
+        settleTask?.cancel()
+        finishTask?.cancel()
+    }
+
+    /// `onReveal` fires once the page below is in full view, `onLand` as the sheet disappears.
+    func navigate(
+        from currentMonth: LocalDay,
+        to targetMonth: LocalDay,
+        reduceMotion: Bool,
+        onCommitMonth: @MainActor (LocalDay) -> Void,
+        onReveal: @escaping @MainActor (LocalDay) -> Void = { _ in },
+        onLand: @escaping @MainActor (LocalDay) -> Void = { _ in }
+    ) {
+        guard targetMonth != currentMonth else { return }
+        hapticTrigger += 1
+
+        if reduceMotion {
+            cancel()
+            withAnimation(Motion.pageCurlReduced) {
+                onCommitMonth(targetMonth)
+                onReveal(targetMonth)
+                onLand(targetMonth)
+            }
+            return
+        }
+
+        begin(from: currentMonth, to: targetMonth)
+        onCommitMonth(targetMonth)
+
+        // Start the curl on the next run-loop tick so SwiftUI commits the initial progress value first.
+        let activeToken = token
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, self.token == activeToken else { return }
+            self.settle(to: self.isForward ? 1 : 0, landingOn: targetMonth, onReveal: onReveal, onLand: onLand)
+        }
+    }
+
+    /// Lifts the sheet for a finger to hold; `drag` moves it and `release` lets go.
+    func beginDrag(from currentMonth: LocalDay, to targetMonth: LocalDay) {
+        begin(from: currentMonth, to: targetMonth)
+        isDragging = true
+    }
+
+    /// How much of a whole turn a sideways movement covers; negative against the turn's direction.
+    func covered(_ dx: CGFloat, isRegular: Bool) -> CGFloat {
+        (isForward ? -dx : dx) / (isRegular ? 420 : 280)
+    }
+
+    /// `fraction` is how much of the turn the finger has covered, 0...1.
+    func drag(_ fraction: CGFloat) {
+        guard isDragging else { return }
+        let f = min(max(fraction, 0), 1)
+        progress = isForward ? f : 1 - f
+    }
+
+    func release(
+        complete: Bool,
+        onCommitMonth: @MainActor (LocalDay) -> Void,
+        onReveal: @escaping @MainActor (LocalDay) -> Void = { _ in },
+        onLand: @escaping @MainActor (LocalDay) -> Void = { _ in }
+    ) {
+        guard isDragging, let underMonth, let curlingMonth else { return }
+        isDragging = false
+        let origin = isForward ? curlingMonth : underMonth
+        let target = isForward ? underMonth : curlingMonth
+        if complete {
+            hapticTrigger += 1
+            onCommitMonth(target)
+        }
+        settle(to: isForward == complete ? 1 : 0, landingOn: complete ? target : origin, onReveal: onReveal, onLand: onLand)
+    }
+
+    private func begin(from currentMonth: LocalDay, to targetMonth: LocalDay) {
+        token &+= 1
+        cancelTasks()
+        isDragging = false
+        isForward = targetMonth > currentMonth
+        transitionId &+= 1
+        underMonth = isForward ? targetMonth : currentMonth
+        curlingMonth = isForward ? currentMonth : targetMonth
+        progress = isForward ? 0 : 1
+        isAnimating = true
+    }
+
+    private func settle(
+        to end: CGFloat,
+        landingOn month: LocalDay,
+        onReveal: @escaping @MainActor (LocalDay) -> Void,
+        onLand: @escaping @MainActor (LocalDay) -> Void
+    ) {
+        // Less paper left to turn takes less time, but never a snap.
+        let share = max(0.35, abs(end - progress))
+        let duration = self.duration * share
+        // `PageCurl` carries the pace of a full turn over; anything else eases to a rest.
+        let isFullTurnOver = end == 1 && progress == 0
+        withAnimation(isFullTurnOver ? Motion.pageCurlRun(duration: duration) : Motion.pageCurlSettle(duration: duration)) {
+            progress = end
+        }
+        revealTask = after(duration * 0.7) { _ in
+            withAnimation(Motion.count(false)) { onReveal(month) }
+        }
+        settleTask = after(duration * 0.94) { _ in
+            withAnimation(Motion.count(false)) { onLand(month) }
+        }
+        finishTask = after(duration + 0.04) { turn in
+            turn.isAnimating = false
+            turn.underMonth = nil
+            turn.curlingMonth = nil
+            turn.progress = 0
+        }
+    }
+
+    private func after(_ seconds: Double, _ action: @escaping @MainActor (MonthPageTurn) -> Void) -> Task<Void, Never> {
+        let activeToken = token
+        return Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled, self.token == activeToken else { return }
+            action(self)
+        }
+    }
+}
+
+/// Shows `sheet` as the page being turned: a picture of it is taken once, then only the picture bends.
+/// `binding` is what holds the pages (wire rings); the paper's back passes over it, then falls behind it.
+struct CurlingSheet<Sheet: View, Binding: View>: View {
+    @Environment(\.self) private var environment
+    @State private var page: Image?
+
+    /// Read here, not by the screen, so a drag redraws the paper and nothing else.
+    var turn: MonthPageTurn
+    var cornerRadius: CGFloat
+    /// Part of the page scrolled out of sight under a header; the print stays hidden there.
+    var hiddenTop: CGFloat = 0
+    var sheet: Sheet
+    @ViewBuilder var binding: Binding
+
+    var body: some View {
+        let progress = turn.progress
+        sheet
+            .opacity(page == nil && progress == 0 ? 1 : 0)
+            .overlay(alignment: .topLeading) {
+                GeometryReader { geo in
+                    ZStack(alignment: .topLeading) {
+                        curl(.print, progress: progress, size: geo.size)
+                            .mask(alignment: .top) {
+                                Rectangle()
+                                    .padding(.top, hiddenTop)
+                                    .padding(.horizontal, -PageCurl.sideRoom(for: geo.size))
+                                    .padding(.bottom, -geo.size.height)
+                            }
+                        binding.frame(width: geo.size.width)
+                        curl(.back, progress: progress, size: geo.size)
+                        binding.frame(width: geo.size.width)
+                            .modifier(ShownPastBinding(progress: progress))
+                    }
+                    .onAppear { page = picture(size: geo.size) }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func curl(_ layer: PageCurl.Layer, progress: CGFloat, size: CGSize) -> some View {
+        let headroom = size.height * PageCurl.headroomRatio
+        return PageCurl(
+            layer: layer,
+            progress: progress,
+            page: page,
+            pageSize: size,
+            headroom: headroom,
+            cornerRadius: cornerRadius,
+            paperBack: Palette.paperBack,
+            shade: Palette.paperCurlShade
+        )
+        .offset(x: -PageCurl.sideRoom(for: size), y: -headroom)
+    }
+
+    private func picture(size: CGSize) -> Image? {
+        let renderer = ImageRenderer(content: sheet.frame(width: size.width, height: size.height).environment(\.self, environment))
+        renderer.scale = environment.displayScale
+        return renderer.uiImage.map(Image.init(uiImage:))
+    }
+}
+
+/// Shows the binding in front again once the paper has gone over it. Animatable, so it follows the paper
+/// and not the value the turn is heading for.
+private struct ShownPastBinding: ViewModifier, @MainActor Animatable {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(progress > 0.8 ? 1 : 0)
+    }
+}
+
+extension CurlingSheet where Binding == EmptyView {
+    init(turn: MonthPageTurn, cornerRadius: CGFloat, hiddenTop: CGFloat = 0, sheet: Sheet) {
+        self.init(turn: turn, cornerRadius: cornerRadius, hiddenTop: hiddenTop, sheet: sheet) { EmptyView() }
+    }
+}
