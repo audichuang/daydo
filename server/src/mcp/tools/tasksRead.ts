@@ -11,7 +11,7 @@ import {
 } from '../../domain/schedule';
 import { normalizeTags } from '../../domain/tags';
 import type { Snapshot, SnapshotRow } from '../../serverops/snapshot';
-import { bySortKey, compareKeys, isLiveRow, rowSchedule } from '../../serverops/values';
+import { bySortKey, compareKeys, isLiveRow, isNil, rowSchedule } from '../../serverops/values';
 import { formatTask, summarizeTask } from '../format';
 import { openSession, requireStr, resolveTimeZone, ToolValidationError, type ToolDef } from '../toolkit';
 
@@ -179,7 +179,7 @@ export function taskReadTools(): ToolDef[] {
       description:
         'List tasks across all your projects (or one project via project_id), in list order. ' +
         'By default returns only active (incomplete) tasks; set include_completed: true to also include completed tasks. ' +
-        'Filter by date with either `when` ("today" = overdue + scheduled today; "tomorrow" = scheduled tomorrow; "next7" = overdue + overlap with today..today+6; excludes undated tasks and lists hidden from smart lists with showInSmart="none") ' +
+        'Filter by date with either `when` ("today" = overdue + scheduled today; "tomorrow" = scheduled tomorrow; "next7" = overdue + overlap with today..today+6; excludes undated tasks, subscription tasks, and lists hidden from smart lists with showInSmart="none") ' +
         'OR `from`/`to` (YYYY-MM-DD inclusive schedule overlap; `to` defaults to `from`; excludes undated tasks; ignores showInSmart) — `when` cannot be combined with `from`/`to`. ' +
         'Filter by `tag` (case-insensitive tag name; ignores showInSmart). ' +
         'Pass optional IANA `timezone` to compute "today" for `when` (defaults to the server default timezone; see get_user_profile). ' +
@@ -192,7 +192,7 @@ export function taskReadTools(): ToolDef[] {
             type: 'string',
             enum: ['today', 'tomorrow', 'next7'],
             description:
-              'Smart date window relative to today in `timezone`: "today" (overdue + scheduled today), "tomorrow" (scheduled tomorrow), or "next7" (overdue + today..today+6). Excludes undated tasks and lists with showInSmart="none". Cannot be combined with `from` or `to`.',
+              'Smart date window relative to today in `timezone`: "today" (overdue + scheduled today), "tomorrow" (scheduled tomorrow), or "next7" (overdue + today..today+6). Excludes undated tasks, subscription tasks, and lists with showInSmart="none". Cannot be combined with `from` or `to`.',
           },
           from: {
             type: 'string',
@@ -258,6 +258,7 @@ export function taskReadTools(): ToolDef[] {
           .filter((t) => tag === undefined || hasTag(t, tag))
           .filter((t) => {
             if (when !== undefined) {
+              if (!isNil(t.row.subscription)) return false;
               const sched = rowSchedule(t.row);
               if (sched === null) return false;
               return matchesWhen(sched, when, today!, isOpen(t));

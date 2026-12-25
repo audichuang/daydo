@@ -115,6 +115,7 @@ export const ENTITY_FIELDS: Record<EntityName, Record<string, FieldSpec>> = {
     tags: { kind: 'stringArray', nullable: false, defaultValue: [] },
     assigneeId: { kind: 'string', nullable: true },
     countdown: { kind: 'bool', nullable: false, defaultValue: false, optional: true },
+    subscription: { kind: 'string', nullable: true },
     sortKey: { kind: 'string', nullable: false, defaultValue: '' },
     completedAt: { kind: 'int', nullable: true },
     completedBy: { kind: 'string', nullable: true },

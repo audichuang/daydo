@@ -98,6 +98,8 @@ struct TaskRecord: Codable, Hashable, Sendable, FetchableRecord, PersistableReco
     var tags: [String]
     var assigneeId: String?
     var countdown: Bool = false
+    /// Nullable JSON string for paid-service subscription metadata (LWW as one column).
+    var subscription: String? = nil
     var sortKey: String
     var completedAt: EpochMillis?
     /// Member id who completed the task (cleared on uncomplete).

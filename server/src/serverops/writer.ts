@@ -4,6 +4,7 @@ import { parseReminder } from '../domain/reminders';
 import { MAX_INTERVAL, parseWritableRecurrence } from '../domain/recurrence';
 import { isValidDay, isValidTimeZone } from '../domain/schedule';
 import { isGeneratedKeyValid } from '../domain/sortKey';
+import { validateSubscriptionJson, validateSubscriptionTaskState } from '../domain/subscription';
 import { uuidv7 } from '../domain/uuid';
 import { MAX_ATTACHMENT_BYTES } from '../attachments/r2';
 import {
@@ -26,7 +27,7 @@ import { executeParsedSyncPush } from '../sync/push';
 import type { ScopeStub } from '../scope/api';
 import { serverClock } from '../sync/serverClock';
 import type { Snapshot } from './snapshot';
-import { isNil, sameValue } from './values';
+import { isNil, rowSchedule, sameValue } from './values';
 
 export const NO_DATA_MESSAGE = '請先在 DayDo App 登入並同步一次';
 
@@ -216,6 +217,15 @@ function validateValues(
           fail(field, `unsupported RRULE or INTERVAL above ${MAX_INTERVAL}`);
         }
         break;
+      case 'subscription':
+        if (entity === 'task' && !isNil(v)) {
+          try {
+            validateSubscriptionJson(v);
+          } catch (e) {
+            fail(field, e instanceof Error ? e.message : String(e));
+          }
+        }
+        break;
       case 'ownerId':
         if (entity === 'project' && v !== snapshot.meMemberId) fail(field, 'must be your member id');
         break;
@@ -256,6 +266,29 @@ function validateValues(
         fail('reminders', 'must be empty without a schedule');
       }
       if (!isNil(merged.repeatRule)) fail('repeatRule', 'must be null without a schedule');
+    }
+  }
+  if (
+    all.some(
+      (f) =>
+        f === 'subscription' ||
+        SCHEDULE_FIELD_SET.has(f) ||
+        f === 'repeatRule' ||
+        f === 'repeatFrom' ||
+        f === 'status',
+    ) &&
+    !isNil(merged.subscription)
+  ) {
+    try {
+      const sub = validateSubscriptionJson(merged.subscription);
+      validateSubscriptionTaskState(sub, {
+        schedule: rowSchedule(merged),
+        repeatRule: typeof merged.repeatRule === 'string' && merged.repeatRule !== '' ? merged.repeatRule : null,
+        repeatFrom: typeof merged.repeatFrom === 'string' && merged.repeatFrom !== '' ? merged.repeatFrom : null,
+        isCompleted: Number(merged.status ?? 0) === 2,
+      });
+    } catch (e) {
+      fail('subscription', e instanceof Error ? e.message : String(e));
     }
   }
 }

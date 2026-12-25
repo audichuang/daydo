@@ -177,7 +177,7 @@ public struct WidgetTodayData: Equatable, Sendable {
         // A multi-day task occurs in every date section it spans; the widget lists it once, under the first.
         var seen = Set<String>()
         func items(_ section: TaskSection, overdue: Bool = false, label: (TodoTask) -> String) -> [Item] {
-            section.tasks.filter { seen.insert($0.id).inserted }.map { t in
+            section.tasks.filter { !$0.isSubscription && seen.insert($0.id).inserted }.map { t in
                 Item(task: t, isOverdue: overdue, timeLabel: label(t), isViewer: viewerProjectIds.contains(t.projectId))
             }
         }
@@ -604,7 +604,7 @@ public struct WidgetNextData: Equatable, Sendable {
     ) -> WidgetNextData {
         let today = LocalDay(date: now, in: timeZone)
         let horizon = today.adding(days: 7)
-        let active = tasks.filter { !$0.isCompleted && $0.schedule != nil }
+        let active = tasks.filter { !$0.isCompleted && !$0.isSubscription && $0.schedule != nil }
         func isProjected(_ task: TodoTask) -> Bool {
             CalendarProjection.ProjectedKey(task).map(projectedKeys.contains) ?? false
         }

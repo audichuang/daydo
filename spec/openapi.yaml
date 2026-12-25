@@ -516,7 +516,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/TaskId" }]
     post:
       operationId: complete_task
-      description: Returns the completed task (for repeating tasks, the completed copy).
+      description: Returns the completed task (for repeating tasks, the completed copy). Rejects subscription tasks with 400 Invalid.
       requestBody:
         required: false
         content:
@@ -527,6 +527,7 @@ paths:
                 if_updated_at: { type: integer, description: Optimistic-concurrency token; if the stored updated_at differs, returns the task unchanged. }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
+        "400": { $ref: "#/components/responses/Invalid" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /tasks/{task_id}/uncomplete:
     parameters: [{ $ref: "#/components/parameters/TaskId" }]
@@ -856,6 +857,27 @@ components:
     Tag:
       type: object
       properties: { name: { type: string }, label: { type: string }, color: { type: [string, "null"] }, active_count: { type: integer } }
+    SubscriptionIcon:
+      oneOf:
+        - type: object
+          required: [emoji]
+          additionalProperties: false
+          properties:
+            emoji: { type: string, minLength: 1, description: Non-empty emoji string (up to 64 UTF-8 bytes) }
+        - type: object
+          required: [image]
+          additionalProperties: false
+          properties:
+            image: { type: string, minLength: 4, maxLength: 40000, description: Base64-encoded JPEG thumbnail (180px, at most 40000 base64 characters) }
+    Subscription:
+      type: object
+      required: [amount, currency]
+      additionalProperties: false
+      description: Paid-service subscription metadata. Subscription tasks must be single-day all-day with `start` and a WEEKLY/MONTHLY/YEARLY `repeat` (INTERVAL and UNTIL only, no BYDAY/BYMONTHDAY, no repeat_from).
+      properties:
+        amount: { type: string, pattern: "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$", maxLength: 20, description: Non-negative decimal string }
+        currency: { type: string, pattern: "^[A-Z]{3}$", description: Uppercase 3-letter ISO 4217 currency code }
+        icon: { $ref: "#/components/schemas/SubscriptionIcon" }
     Task:
       type: object
       properties:
@@ -877,6 +899,7 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/ChecklistItem" } }
         assignee_id: { type: [string, "null"] }
         countdown: { type: boolean }
+        subscription: { oneOf: [{ $ref: "#/components/schemas/Subscription" }, { type: "null" }] }
         owner_id: { type: string, readOnly: true, description: Effective task owner member id (assignee if set, otherwise list owner or current user for inbox) }
         sort_key: { type: string }
         completed_at: { type: [integer, "null"] }
@@ -927,6 +950,7 @@ components:
         tags: { type: array, items: { type: string } }
         assignee_id: { type: string }
         countdown: { type: boolean }
+        subscription: { oneOf: [{ $ref: "#/components/schemas/Subscription" }, { type: "null" }] }
         source_raw: { type: string }
         import_note: { type: string }
     UpdateTaskInput:
@@ -949,3 +973,4 @@ components:
         tags: { type: array, items: { type: string } }
         assignee_id: { type: [string, "null"] }
         countdown: { type: boolean }
+        subscription: { oneOf: [{ $ref: "#/components/schemas/Subscription" }, { type: "null" }], description: "Subscription metadata; null clears subscription status." }

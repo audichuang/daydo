@@ -289,6 +289,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
     public var items: [ChecklistItem]
     public var assigneeId: String?
     public var countdown: Bool
+    public var subscription: Subscription?
     public let ownerId: String
     public var sortKey: String
     public var completedAt: EpochMillis?
@@ -330,7 +331,8 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         countdown: Bool = false,
         ownerId: String = "",
         repeatFrom: String? = nil,
-        completedBy: String? = nil
+        completedBy: String? = nil,
+        subscription: Subscription? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -350,6 +352,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         self.items = items
         self.assigneeId = assigneeId
         self.countdown = countdown
+        self.subscription = subscription
         self.sortKey = sortKey
         self.completedAt = completedAt
         self.completedBy = completedBy
@@ -383,6 +386,7 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
         items = try c.decode([ChecklistItem].self, forKey: .items)
         assigneeId = try c.decodeIfPresent(String.self, forKey: .assigneeId)
         countdown = try c.decodeIfPresent(Bool.self, forKey: .countdown) ?? false
+        subscription = try c.decodeIfPresent(Subscription.self, forKey: .subscription)
         ownerId = try c.decodeIfPresent(String.self, forKey: .ownerId) ?? ""
         sortKey = try c.decode(String.self, forKey: .sortKey)
         completedAt = try c.decodeIfPresent(EpochMillis.self, forKey: .completedAt)
@@ -399,11 +403,12 @@ public struct TodoTask: Codable, Hashable, Sendable, Identifiable {
     /// JSON uses `timezone` like ticktick-mcp.
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, content, priority, status, schedule, start, due, allDay, reminders, `repeat`, repeatFrom, tags, items
-        case assigneeId, countdown, ownerId, sortKey, completedAt, completedBy, createdAt, updatedAt, deletedAt, attachments, commentCount, sourceRaw, importNote
+        case assigneeId, countdown, subscription, ownerId, sortKey, completedAt, completedBy, createdAt, updatedAt, deletedAt, attachments, commentCount, sourceRaw, importNote
         case timeZone = "timezone"
     }
 
     public var isCompleted: Bool { status == 2 }
+    public var isSubscription: Bool { subscription != nil }
     public var completedItemCount: Int { items.filter(\.isDone).count }
 }
 

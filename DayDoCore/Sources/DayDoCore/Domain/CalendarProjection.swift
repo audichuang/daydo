@@ -89,10 +89,33 @@ public enum CalendarProjection {
         for task in tasks {
             guard !task.isCompleted,
                   task.deletedAt == nil,
-                  task.repeatFrom != "completion",
                   let sched = task.schedule,
                   sched.startDay <= range.upperBound,
-                  let rrule = task.repeat,
+                  let rrule = task.repeat else {
+                continue
+            }
+
+            if task.isSubscription {
+                let days = SubscriptionSchedule.billingDays(
+                    start: sched.startDay,
+                    rrule: rrule,
+                    in: range,
+                    cap: cap + 1
+                ).filter { $0 > sched.startDay }.prefix(cap)
+                for occDay in days {
+                    let shifted = Schedule.allDay(occDay)
+                    var copy = task
+                    copy.schedule = shifted
+                    if task.start != nil {
+                        copy.start = shifted.apiStart
+                        copy.due = shifted.apiDue
+                    }
+                    out.append(copy)
+                }
+                continue
+            }
+
+            guard task.repeatFrom != "completion",
                   let recurrence = Recurrence(rrule: rrule) else {
                 continue
             }
@@ -185,7 +208,14 @@ public enum CalendarProjection {
         }
         let projected = projectedOccurrences(of: candidates, in: range, cap: cap)
         // Order active real tasks ahead of projected occurrences and completed tasks so real items win tie lanes.
-        let activeBase = baseTasks.filter { !$0.isCompleted }
+        let activeBase = baseTasks.filter { task in
+            guard !task.isCompleted else { return false }
+            if task.isSubscription {
+                guard let startDay = task.schedule?.startDay, let rrule = task.repeat else { return false }
+                return SubscriptionSchedule.includesStartDay(start: startDay, rrule: rrule)
+            }
+            return true
+        }
         let completedBase = baseTasks.filter(\.isCompleted)
         return LoadedTasks(
             tasks: activeBase + projected + completedBase,

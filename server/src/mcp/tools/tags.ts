@@ -3,7 +3,7 @@ import { normalizeTagLabels } from '../../domain/tags';
 import { after } from '../../domain/sortKey';
 import type { Snapshot, SnapshotRow } from '../../serverops/snapshot';
 import { userScope } from '../../sync/scopeName';
-import { bySortKey, compareKeys, isLiveRow } from '../../serverops/values';
+import { bySortKey, compareKeys, isLiveRow, isNil } from '../../serverops/values';
 import { openSession, openWriteSession, requireStr, ToolValidationError, type ToolContext, type ToolDef } from '../toolkit';
 import { parseColor } from './projects';
 
@@ -13,7 +13,15 @@ function ownTags(snapshot: Snapshot, userId: string): SnapshotRow[] {
 
 function formatTag(snapshot: Snapshot, row: Record<string, unknown>) {
   const name = String(row.name);
-  const active = snapshot.liveTasks().filter((t) => Number(t.row.status ?? 0) === 0 && Array.isArray(t.row.tags) && (t.row.tags as unknown[]).includes(name));
+  const active = snapshot
+    .liveTasks()
+    .filter(
+      (t) =>
+        Number(t.row.status ?? 0) === 0 &&
+        isNil(t.row.subscription) &&
+        Array.isArray(t.row.tags) &&
+        (t.row.tags as unknown[]).includes(name),
+    );
   return {
     name,
     label: String(row.label ?? name),

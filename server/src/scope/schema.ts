@@ -101,6 +101,7 @@ export function ensureScopeSchema(sql: SqlStorage): void {
         tags TEXT NOT NULL DEFAULT '[]',
         assigneeId TEXT,
         countdown INTEGER NOT NULL DEFAULT 0,
+        subscription TEXT,
         sortKey TEXT NOT NULL,
         completedAt INTEGER,
         completedBy TEXT,
@@ -234,6 +235,9 @@ export function ensureScopeSchema(sql: SqlStorage): void {
   }
   if (!taskCols.includes('completedBy')) {
     sql.exec('ALTER TABLE task ADD COLUMN completedBy TEXT;');
+  }
+  if (!taskCols.includes('subscription')) {
+    sql.exec('ALTER TABLE task ADD COLUMN subscription TEXT;');
   }
 
   const checklistCols = sql

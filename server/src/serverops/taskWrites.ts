@@ -287,6 +287,7 @@ export interface NewTask {
   repeatFrom?: 'completion' | null;
   assigneeId?: string | null;
   countdown?: boolean;
+  subscription?: string | null;
 }
 
 export interface NewTaskIntentOptions {
@@ -317,6 +318,7 @@ export function newTaskIntents(
   return [
     createTaskIntent(id, columns, {
       ...(task.countdown !== undefined && { countdown: task.countdown }),
+      ...(!isNil(task.subscription) && { subscription: task.subscription }),
       ...(task.repeatRule !== null && { repeatRule: task.repeatRule }),
       ...(task.repeatRule !== null && task.repeatFrom === 'completion' && { repeatFrom: 'completion' }),
       ...(!isNil(task.assigneeId) && { assigneeId: task.assigneeId }),
@@ -380,6 +382,7 @@ export interface TaskPatch {
   tags?: readonly NormalizedTag[];
   subtasks?: readonly string[];
   countdown?: boolean;
+  subscription?: string | null;
 }
 
 /**
@@ -422,6 +425,7 @@ export function patchTaskIntents(
     }),
     ...(patch.assigneeId !== undefined && { assigneeId: patch.assigneeId }),
     ...(patch.countdown !== undefined && { countdown: patch.countdown }),
+    ...(patch.subscription !== undefined && { subscription: patch.subscription }),
     ...(clearedSchedule && { reminders: [], repeatRule: null, repeatFrom: null }),
   };
   const extra: WriteIntent[] = [];

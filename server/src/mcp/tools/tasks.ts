@@ -8,6 +8,12 @@ import {
   scheduleWithDue,
   type Schedule,
 } from '../../domain/schedule';
+import {
+  encodeSubscriptionJson,
+  parseSubscriptionJson,
+  validateSubscriptionTaskState,
+  type Subscription,
+} from '../../domain/subscription';
 import { normalizeTagLabels } from '../../domain/tags';
 import { uuidv7 } from '../../domain/uuid';
 import { snapshotRole, type SnapshotRow } from '../../serverops/snapshot';
@@ -44,6 +50,7 @@ import {
   parseCreateTaskArgs,
   parsePriority,
   parseRepeatFrom,
+  parseSubscriptionArg,
   scheduleContext,
   TASK_FIELDS,
   validateAssignee,
@@ -71,6 +78,13 @@ function repeatingOf(task: SnapshotRow) {
   const rule = typeof task.row.repeatRule === 'string' ? parseRecurrence(task.row.repeatRule) : null;
   const schedule = rowSchedule(task.row);
   return rule !== null && schedule !== null ? { rule, schedule } : null;
+}
+
+/** Rejects completing a subscription task (shared by complete_task and complete_tasks). */
+export function assertNotSubscriptionTask(task: SnapshotRow): void {
+  if (!isNil(task.row.subscription)) {
+    throw new ToolValidationError('task_id', 'Subscription tasks cannot be completed');
+  }
 }
 
 /** Whether completing this task advances to the next occurrence (complete_task and complete_tasks agree). */
@@ -142,6 +156,7 @@ export function taskWriteTools(): ToolDef[] {
         '- `start: ""` removes the date, together with its reminders and repeat. `due: ""` removes only the end.\n' +
         '- `repeat: ""` stops repeating (and clears `repeat_from`). `repeat_from: "completion"` repeats from the completion date; `""` or `null` resets to the scheduled due date. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
         '- `assignee_id` assigns the task to a project member (`""` or `null` clears it; on inbox or personal lists only your own member_id is allowed).\n' +
+        '- `subscription` sets or clears paid-subscription metadata (`null` clears; omitting `icon` preserves any existing icon including images; `icon: null` clears the icon; input accepts emoji icons only). Subscription tasks must remain single-day all-day with `start` and a WEEKLY/MONTHLY/YEARLY `repeat` (no BYDAY/BYMONTHDAY, no `repeat_from`).\n' +
         '- `subtasks` reconciles the checklist to this ordered title list (omit to leave items untouched): items matching an existing exact title keep their id and checked state (duplicates pair in order), unmatched old items are deleted, and unmatched new titles are added unchecked. Prefer add_checklist_item, update_checklist_item, or delete_checklist_item for single-item changes or toggling checked state. `tags` replaces all tags.\n' +
         '- `project_id` must be the task\'s current project; use move_task to move it.',
       inputSchema: {
@@ -175,6 +190,9 @@ export function taskWriteTools(): ToolDef[] {
         const repeatFrom = parseRepeatFrom(args);
         const assigneeId = optNullableString(args, 'assignee_id');
         const countdown = optBoolean(args, 'countdown');
+        // Validate subscription syntax up front before loading a snapshot; existing icon preservation
+        // is resolved once the current task row is read.
+        parseSubscriptionArg(args);
         const subtasks = optStringList(args, 'subtasks');
         const rawTags = optStringList(args, 'tags');
         if (allDay !== undefined && start === undefined && nonBlank(due) === undefined) {
@@ -215,9 +233,44 @@ export function taskWriteTools(): ToolDef[] {
           if (repeatRule) throw new ToolValidationError('repeat', NEEDS_DATE('repeat'));
         }
 
+        const parsedSub = parseSubscriptionArg(args, task.row.subscription);
+        const existingSub = parseSubscriptionJson(task.row.subscription);
+        let effectiveSub: Subscription | null;
+        let subscriptionPatch: string | null | undefined;
+        if (parsedSub === undefined) {
+          effectiveSub = existingSub;
+          subscriptionPatch = undefined;
+        } else if (parsedSub === null) {
+          effectiveSub = null;
+          subscriptionPatch = null;
+        } else {
+          effectiveSub = parsedSub;
+          subscriptionPatch = encodeSubscriptionJson(parsedSub);
+        }
+
+        const curRepeat = typeof task.row.repeatRule === 'string' && task.row.repeatRule !== '' ? task.row.repeatRule : null;
+        const clearedSchedule = next === null && cur !== null;
+        const effectiveRepeat = clearedSchedule ? null : repeatRule !== undefined ? repeatRule : curRepeat;
+        const curRepeatFrom = task.row.repeatFrom === 'completion' ? 'completion' : null;
+        const effectiveRepeatFrom =
+          effectiveRepeat === null ? null : repeatFrom !== undefined ? repeatFrom : curRepeatFrom;
+        if (effectiveSub !== null) {
+          try {
+            validateSubscriptionTaskState(effectiveSub, {
+              schedule,
+              repeatRule: effectiveRepeat,
+              repeatFrom: effectiveRepeatFrom,
+              isCompleted: num(task, 'status') === 2,
+            });
+          } catch (e) {
+            throw new ToolValidationError('subscription', e instanceof Error ? e.message : String(e));
+          }
+        }
+
         const tags = rawTags === undefined ? undefined : normalizeTagLabels(rawTags);
         const patch = {
-          title, content, priority, schedule: next, reminders, repeatRule, repeatFrom, assigneeId, countdown, tags, subtasks,
+          title, content, priority, schedule: next, reminders, repeatRule, repeatFrom, assigneeId, countdown,
+          subscription: subscriptionPatch, tags, subtasks,
         };
         const intents = patchTaskIntents(snapshot, ctx.userId, task, patch, now);
         if (intents === null) throw new Error('Nothing to update: give at least one field to change');
@@ -242,6 +295,7 @@ export function taskWriteTools(): ToolDef[] {
         const { snapshot } = session;
         const task = taskIn(snapshot, taskId, projectId);
         requireWritableList(snapshot, projectId);
+        assertNotSubscriptionTask(task);
         if (num(task, 'status') === 2) return formatTask(snapshot, task);
         return completeSingleOpenTask(session, task, defaultTimeZoneOf(ctx));
       },

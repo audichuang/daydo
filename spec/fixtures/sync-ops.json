@@ -2,7 +2,7 @@
   "ops" : [
     {
       "entity" : "member",
-      "entityId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "color",
         "createdAt",
@@ -12,13 +12,13 @@
         "name",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0000:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0000:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755c-7610-a089-a44638719950",
+      "opId" : "01a2abd1-83a0-7141-aef8-30b19240b2b5",
       "row" : {
-        "color" : "#F27474",
+        "color" : "#C77DDB",
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "id" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "initial" : "我",
         "isMe" : true,
         "name" : "我",
@@ -27,7 +27,7 @@
     },
     {
       "entity" : "project",
-      "entityId" : "01a26afd-755c-713f-a1b2-2f862519c8e3",
+      "entityId" : "01a2abd1-83a0-71c8-bd0f-17031e31f781",
       "fields" : [
         "createdAt",
         "icon",
@@ -42,18 +42,18 @@
         "updatedAt",
         "viewMode"
       ],
-      "hlc" : "1794715200000:0001:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0001:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755c-7299-9dee-8d090c38876b",
+      "opId" : "01a2abd1-83a0-7101-a6dc-34a38b708361",
       "row" : {
         "createdAt" : 1794715200000,
         "icon" : "inbox",
-        "id" : "01a26afd-755c-713f-a1b2-2f862519c8e3",
+        "id" : "01a2abd1-83a0-71c8-bd0f-17031e31f781",
         "isInbox" : true,
         "kind" : "TASK",
         "name" : "收件匣",
         "notifyMode" : "all",
-        "ownerId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "ownerId" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "showInSmart" : "all",
         "sortKey" : "i",
         "updatedAt" : 1794715200000,
@@ -62,7 +62,7 @@
     },
     {
       "entity" : "projectMember",
-      "entityId" : "01a26afd-755c-713f-a1b2-2f862519c8e3:01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-83a0-71c8-bd0f-17031e31f781:01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "createdAt",
         "memberId",
@@ -70,20 +70,20 @@
         "role",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0002:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0002:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755e-7e93-9518-f72daab5a5ff",
+      "opId" : "01a2abd1-83a1-77c9-9363-4245f948a0d3",
       "row" : {
         "createdAt" : 1794715200000,
-        "memberId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
-        "projectId" : "01a26afd-755c-713f-a1b2-2f862519c8e3",
+        "memberId" : "01a2abd1-839f-723f-8b40-0b123c188593",
+        "projectId" : "01a2abd1-83a0-71c8-bd0f-17031e31f781",
         "role" : "owner",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "project",
-      "entityId" : "01a26afd-755e-7196-bbb1-84e1f3565bd7",
+      "entityId" : "01a2abd1-83a1-792c-9546-617497f4e4a0",
       "fields" : [
         "color",
         "createdAt",
@@ -98,18 +98,18 @@
         "updatedAt",
         "viewMode"
       ],
-      "hlc" : "1794715200000:0003:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0003:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755e-750d-a76c-3ef323d5b9be",
+      "opId" : "01a2abd1-83a1-7190-923c-728413b0ad38",
       "row" : {
         "color" : "#4AA8E8",
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-755e-7196-bbb1-84e1f3565bd7",
+        "id" : "01a2abd1-83a1-792c-9546-617497f4e4a0",
         "isInbox" : false,
         "kind" : "TASK",
         "name" : "工作",
         "notifyMode" : "all",
-        "ownerId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "ownerId" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "showInSmart" : "all",
         "sortKey" : "r",
         "updatedAt" : 1794715200000,
@@ -118,7 +118,7 @@
     },
     {
       "entity" : "projectMember",
-      "entityId" : "01a26afd-755e-7196-bbb1-84e1f3565bd7:01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-83a1-792c-9546-617497f4e4a0:01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "createdAt",
         "memberId",
@@ -126,20 +126,20 @@
         "role",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0004:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0004:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755e-72da-b062-309ec34ece62",
+      "opId" : "01a2abd1-83a2-72c5-b82e-17dd882bd9c5",
       "row" : {
         "createdAt" : 1794715200000,
-        "memberId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
-        "projectId" : "01a26afd-755e-7196-bbb1-84e1f3565bd7",
+        "memberId" : "01a2abd1-839f-723f-8b40-0b123c188593",
+        "projectId" : "01a2abd1-83a1-792c-9546-617497f4e4a0",
         "role" : "owner",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "project",
-      "entityId" : "01a26afd-755e-7928-b011-e35af9bbb681",
+      "entityId" : "01a2abd1-83a2-7c98-868b-c21ec8415a0b",
       "fields" : [
         "color",
         "createdAt",
@@ -154,18 +154,18 @@
         "updatedAt",
         "viewMode"
       ],
-      "hlc" : "1794715200000:0005:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0005:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755f-7627-a1ed-1d71dde495d7",
+      "opId" : "01a2abd1-83a2-7f09-94bc-5e7ea63f0ce9",
       "row" : {
         "color" : "#E98A5B",
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-755e-7928-b011-e35af9bbb681",
+        "id" : "01a2abd1-83a2-7c98-868b-c21ec8415a0b",
         "isInbox" : false,
         "kind" : "TASK",
         "name" : "個人",
         "notifyMode" : "all",
-        "ownerId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "ownerId" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "showInSmart" : "all",
         "sortKey" : "v",
         "updatedAt" : 1794715200000,
@@ -174,7 +174,7 @@
     },
     {
       "entity" : "projectMember",
-      "entityId" : "01a26afd-755e-7928-b011-e35af9bbb681:01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-83a2-7c98-868b-c21ec8415a0b:01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "createdAt",
         "memberId",
@@ -182,20 +182,20 @@
         "role",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0006:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0006:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-755f-705a-9ae5-e896e4164097",
+      "opId" : "01a2abd1-83a2-796d-8687-0b08ed3daa3a",
       "row" : {
         "createdAt" : 1794715200000,
-        "memberId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
-        "projectId" : "01a26afd-755e-7928-b011-e35af9bbb681",
+        "memberId" : "01a2abd1-839f-723f-8b40-0b123c188593",
+        "projectId" : "01a2abd1-83a2-7c98-868b-c21ec8415a0b",
         "role" : "owner",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "project",
-      "entityId" : "01a26afd-755f-7958-b8f4-84e2296d9d84",
+      "entityId" : "01a2abd1-83a3-7534-bef2-a09e8a3c17c0",
       "fields" : [
         "color",
         "createdAt",
@@ -210,18 +210,18 @@
         "updatedAt",
         "viewMode"
       ],
-      "hlc" : "1794715200000:0007:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0007:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7560-722c-972b-1fa217cd2765",
+      "opId" : "01a2abd1-83a3-7935-b838-5e886e45e5c3",
       "row" : {
         "color" : "#C77DDB",
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-755f-7958-b8f4-84e2296d9d84",
+        "id" : "01a2abd1-83a3-7534-bef2-a09e8a3c17c0",
         "isInbox" : false,
         "kind" : "TASK",
         "name" : "購物",
         "notifyMode" : "all",
-        "ownerId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "ownerId" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "showInSmart" : "all",
         "sortKey" : "x",
         "updatedAt" : 1794715200000,
@@ -230,7 +230,7 @@
     },
     {
       "entity" : "projectMember",
-      "entityId" : "01a26afd-755f-7958-b8f4-84e2296d9d84:01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-83a3-7534-bef2-a09e8a3c17c0:01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "createdAt",
         "memberId",
@@ -238,20 +238,20 @@
         "role",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0008:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0008:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7560-71e9-991f-cd2f0a65108f",
+      "opId" : "01a2abd1-83a3-7987-b88f-eabf16a77ced",
       "row" : {
         "createdAt" : 1794715200000,
-        "memberId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
-        "projectId" : "01a26afd-755f-7958-b8f4-84e2296d9d84",
+        "memberId" : "01a2abd1-839f-723f-8b40-0b123c188593",
+        "projectId" : "01a2abd1-83a3-7534-bef2-a09e8a3c17c0",
         "role" : "owner",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "project",
-      "entityId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+      "entityId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
       "fields" : [
         "color",
         "createdAt",
@@ -266,18 +266,18 @@
         "updatedAt",
         "viewMode"
       ],
-      "hlc" : "1794715200000:0009:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0009:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7561-7319-93ec-7c14ada94c6a",
+      "opId" : "01a2abd1-83b2-738b-9f7f-fc96a147d940",
       "row" : {
         "color" : "#4AA8E8",
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "id" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "isInbox" : false,
         "kind" : "TASK",
         "name" : "旅行計畫",
         "notifyMode" : "all",
-        "ownerId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "ownerId" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "showInSmart" : "all",
         "sortKey" : "y",
         "updatedAt" : 1794715200000,
@@ -286,7 +286,7 @@
     },
     {
       "entity" : "projectMember",
-      "entityId" : "01a26afd-7560-7b71-81b7-ec703fa5283f:01a26afd-755b-7d66-b366-6336c06c45ba",
+      "entityId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1:01a2abd1-839f-723f-8b40-0b123c188593",
       "fields" : [
         "createdAt",
         "memberId",
@@ -294,20 +294,20 @@
         "role",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0010:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0010:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7561-717c-b4dc-70a4f9a2e3d8",
+      "opId" : "01a2abd1-83b3-72f6-9f9d-fe6a7814f415",
       "row" : {
         "createdAt" : 1794715200000,
-        "memberId" : "01a26afd-755b-7d66-b366-6336c06c45ba",
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "memberId" : "01a2abd1-839f-723f-8b40-0b123c188593",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "role" : "owner",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "projectInvite",
-      "entityId" : "01a26afd-7562-7211-89c2-b549ff46df3f",
+      "entityId" : "01a2abd1-83bf-7466-9bc2-e7192506c5ee",
       "fields" : [
         "createdAt",
         "email",
@@ -317,14 +317,14 @@
         "status",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0011:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0011:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7562-77e9-a2b1-61e78ed3c44b",
+      "opId" : "01a2abd1-83bf-70a1-b81d-e8f703b81205",
       "row" : {
         "createdAt" : 1794715200000,
         "email" : "family@example.com",
-        "id" : "01a26afd-7562-7211-89c2-b549ff46df3f",
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "id" : "01a2abd1-83bf-7466-9bc2-e7192506c5ee",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "role" : "editor",
         "status" : "pending",
         "updatedAt" : 1794715200000
@@ -340,9 +340,9 @@
         "sortKey",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0012:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0012:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7563-7987-acb3-f2045e2d418c",
+      "opId" : "01a2abd1-83c9-705b-8bda-c2b51c527d29",
       "row" : {
         "createdAt" : 1794715200000,
         "label" : "讀書",
@@ -353,7 +353,7 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7563-7cc0-bcde-880fb7b257c6",
+      "entityId" : "01a2abd1-83ca-7f2a-b043-ef601bfc3867",
       "fields" : [
         "content",
         "countdown",
@@ -374,18 +374,18 @@
         "title",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0013:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0013:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7564-7457-bbd0-4fd298fb4175",
+      "opId" : "01a2abd1-83ca-7b21-a872-a87ebffce58e",
       "row" : {
         "content" : "帶筆記本",
         "countdown" : true,
         "createdAt" : 1794715200000,
         "endDay" : "2026-11-15",
         "endMinute" : 1230,
-        "id" : "01a26afd-7563-7cc0-bcde-880fb7b257c6",
+        "id" : "01a2abd1-83ca-7f2a-b043-ef601bfc3867",
         "priority" : 3,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
           "TRIGGER:-PT15M"
         ],
@@ -404,7 +404,7 @@
     },
     {
       "entity" : "checklistItem",
-      "entityId" : "01a26afd-7564-7320-94be-1c10d6aea611",
+      "entityId" : "01a2abd1-83ca-7112-947b-75460d9a2dc5",
       "fields" : [
         "createdAt",
         "id",
@@ -414,15 +414,15 @@
         "title",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0014:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0014:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7564-7af4-8a02-7cb22bf8a4e2",
+      "opId" : "01a2abd1-83cb-7e84-842d-bd48330548a9",
       "row" : {
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-7564-7320-94be-1c10d6aea611",
+        "id" : "01a2abd1-83ca-7112-947b-75460d9a2dc5",
         "sortKey" : "i",
         "status" : 0,
-        "taskId" : "01a26afd-7563-7cc0-bcde-880fb7b257c6",
+        "taskId" : "01a2abd1-83ca-7f2a-b043-ef601bfc3867",
         "title" : "準備章節摘要",
         "updatedAt" : 1794715200000
       }
@@ -437,9 +437,9 @@
         "sortKey",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0015:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0015:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7566-7fe5-80ef-2a01972ceb66",
+      "opId" : "01a2abd1-83d4-7ea5-8329-97dabbd404f9",
       "row" : {
         "createdAt" : 1794715200000,
         "label" : "重要",
@@ -454,9 +454,9 @@
       "fields" : [
         "color"
       ],
-      "hlc" : "1794715200000:0016:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0016:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7566-739b-94c6-ffc530b6435a",
+      "opId" : "01a2abd1-83d5-7393-804b-9af3067123ff",
       "row" : {
         "color" : "#E98A5B",
         "createdAt" : 1794715200000,
@@ -468,7 +468,7 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+      "entityId" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
       "fields" : [
         "content",
         "countdown",
@@ -488,16 +488,16 @@
         "title",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0017:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0017:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7567-7445-abaf-9285c8dbe2f5",
+      "opId" : "01a2abd1-83dd-700c-8bf0-062c45bc5117",
       "row" : {
         "content" : "",
         "countdown" : false,
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+        "id" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
         "priority" : 0,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
 
         ],
@@ -517,21 +517,21 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+      "entityId" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
       "fields" : [
         "repeatFrom",
         "repeatRule"
       ],
-      "hlc" : "1794715200000:0018:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0018:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-7568-73cf-8115-7591fb59bca5",
+      "opId" : "01a2abd1-83e6-740a-acf0-abbe95351215",
       "row" : {
         "content" : "",
         "countdown" : false,
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+        "id" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
         "priority" : 0,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
 
         ],
@@ -549,22 +549,22 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+      "entityId" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
       "fields" : [
         "startDay",
         "startMinute",
         "timeZone"
       ],
-      "hlc" : "1794715200000:0019:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0019:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-756a-7bca-81a4-38da2df7f44c",
+      "opId" : "01a2abd1-83ed-7dd4-8bc8-01ad2d9c4ad8",
       "row" : {
         "content" : "",
         "countdown" : false,
         "createdAt" : 1794715200000,
-        "id" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+        "id" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
         "priority" : 0,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
 
         ],
@@ -579,7 +579,7 @@
     },
     {
       "entity" : "task",
-      "entityId" : "5cb118b8-338d-5a18-9ba4-4976335f2ef5",
+      "entityId" : "e034be0b-2989-595f-ad70-350f9be77443",
       "fields" : [
         "completedAt",
         "completedBy",
@@ -601,20 +601,20 @@
         "title",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0020:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0020:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-756b-79a4-a8fb-0cb5ecdf6349",
+      "opId" : "01a2abd1-83f4-77e1-a81f-28fa101fb282",
       "row" : {
         "completedAt" : 1794715200000,
-        "completedBy" : "01a26afd-755b-7d66-b366-6336c06c45ba",
+        "completedBy" : "01a2abd1-839f-723f-8b40-0b123c188593",
         "content" : "帶筆記本",
         "countdown" : true,
         "createdAt" : 1794715200000,
         "endDay" : "2026-11-15",
         "endMinute" : 1230,
-        "id" : "5cb118b8-338d-5a18-9ba4-4976335f2ef5",
+        "id" : "e034be0b-2989-595f-ad70-350f9be77443",
         "priority" : 3,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
           "TRIGGER:-PT15M"
         ],
@@ -632,7 +632,7 @@
     },
     {
       "entity" : "checklistItem",
-      "entityId" : "17097317-dba4-5284-a44c-54413fe6335a",
+      "entityId" : "d3da232b-f1e8-5c96-a55e-15dcce774759",
       "fields" : [
         "createdAt",
         "id",
@@ -642,39 +642,39 @@
         "title",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0021:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0021:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-756b-7f3c-8ab8-f50561fa611c",
+      "opId" : "01a2abd1-83f5-7d1c-9013-9537c47ebb68",
       "row" : {
         "createdAt" : 1794715200000,
-        "id" : "17097317-dba4-5284-a44c-54413fe6335a",
+        "id" : "d3da232b-f1e8-5c96-a55e-15dcce774759",
         "sortKey" : "i",
         "status" : 0,
-        "taskId" : "5cb118b8-338d-5a18-9ba4-4976335f2ef5",
+        "taskId" : "e034be0b-2989-595f-ad70-350f9be77443",
         "title" : "準備章節摘要",
         "updatedAt" : 1794715200000
       }
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7563-7cc0-bcde-880fb7b257c6",
+      "entityId" : "01a2abd1-83ca-7f2a-b043-ef601bfc3867",
       "fields" : [
         "endDay",
         "startDay",
         "updatedAt"
       ],
-      "hlc" : "1794715200000:0022:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0022:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-756c-7185-9217-4ad487e5fa64",
+      "opId" : "01a2abd1-83f6-79a3-9e85-20138f8e3ba8",
       "row" : {
         "content" : "帶筆記本",
         "countdown" : true,
         "createdAt" : 1794715200000,
         "endDay" : "2026-11-22",
         "endMinute" : 1230,
-        "id" : "01a26afd-7563-7cc0-bcde-880fb7b257c6",
+        "id" : "01a2abd1-83ca-7f2a-b043-ef601bfc3867",
         "priority" : 3,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
           "TRIGGER:-PT15M"
         ],
@@ -693,21 +693,141 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+      "entityId" : "01a2abd1-83fa-7c6d-98ac-fab956a41ba8",
+      "fields" : [
+        "content",
+        "countdown",
+        "createdAt",
+        "id",
+        "priority",
+        "projectId",
+        "reminders",
+        "repeatRule",
+        "sortKey",
+        "startDay",
+        "status",
+        "subscription",
+        "tags",
+        "title",
+        "updatedAt"
+      ],
+      "hlc" : "1794715200000:0023:01a2abd1-839b-78a9-b454-5d196b23e408",
+      "op" : "upsert",
+      "opId" : "01a2abd1-83fb-7126-ab33-595b3b5d0391",
+      "row" : {
+        "content" : "",
+        "countdown" : false,
+        "createdAt" : 1794715200000,
+        "id" : "01a2abd1-83fa-7c6d-98ac-fab956a41ba8",
+        "priority" : 0,
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
+        "reminders" : [
+
+        ],
+        "repeatRule" : "RRULE:FREQ=MONTHLY",
+        "sortKey" : "4",
+        "startDay" : "2026-11-15",
+        "status" : 0,
+        "subscription" : "{\"amount\":\"19.99\",\"currency\":\"USD\",\"icon\":{\"image\":\"/9j/2w==\"}}",
+        "tags" : [
+
+        ],
+        "title" : "雲端音樂",
+        "updatedAt" : 1794715200000
+      }
+    },
+    {
+      "entity" : "task",
+      "entityId" : "01a2abd1-8400-71fb-bb14-0e512edce3b8",
+      "fields" : [
+        "content",
+        "countdown",
+        "createdAt",
+        "id",
+        "priority",
+        "projectId",
+        "reminders",
+        "repeatRule",
+        "sortKey",
+        "startDay",
+        "status",
+        "subscription",
+        "tags",
+        "title",
+        "updatedAt"
+      ],
+      "hlc" : "1794715200000:0024:01a2abd1-839b-78a9-b454-5d196b23e408",
+      "op" : "upsert",
+      "opId" : "01a2abd1-8400-7d2a-aa32-adc339809c83",
+      "row" : {
+        "content" : "",
+        "countdown" : false,
+        "createdAt" : 1794715200000,
+        "id" : "01a2abd1-8400-71fb-bb14-0e512edce3b8",
+        "priority" : 0,
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
+        "reminders" : [
+
+        ],
+        "repeatRule" : "RRULE:FREQ=YEARLY",
+        "sortKey" : "2",
+        "startDay" : "2026-11-16",
+        "status" : 0,
+        "subscription" : "{\"amount\":\"190\",\"currency\":\"TWD\",\"icon\":{\"emoji\":\"🎵\"}}",
+        "tags" : [
+
+        ],
+        "title" : "試用服務",
+        "updatedAt" : 1794715200000
+      }
+    },
+    {
+      "entity" : "task",
+      "entityId" : "01a2abd1-8400-71fb-bb14-0e512edce3b8",
+      "fields" : [
+        "subscription"
+      ],
+      "hlc" : "1794715200000:0025:01a2abd1-839b-78a9-b454-5d196b23e408",
+      "op" : "upsert",
+      "opId" : "01a2abd1-8406-7398-a5b7-0a2ab20e2476",
+      "row" : {
+        "content" : "",
+        "countdown" : false,
+        "createdAt" : 1794715200000,
+        "id" : "01a2abd1-8400-71fb-bb14-0e512edce3b8",
+        "priority" : 0,
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
+        "reminders" : [
+
+        ],
+        "repeatRule" : "RRULE:FREQ=YEARLY",
+        "sortKey" : "2",
+        "startDay" : "2026-11-16",
+        "status" : 0,
+        "tags" : [
+
+        ],
+        "title" : "試用服務",
+        "updatedAt" : 1794715200000
+      }
+    },
+    {
+      "entity" : "task",
+      "entityId" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
       "fields" : [
         "deletedAt"
       ],
-      "hlc" : "1794715200000:0023:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0026:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "upsert",
-      "opId" : "01a26afd-756d-7da2-93bb-611887908561",
+      "opId" : "01a2abd1-840a-74a5-ac54-b9bfffaae666",
       "row" : {
         "content" : "",
         "countdown" : false,
         "createdAt" : 1794715200000,
         "deletedAt" : 1794715200000,
-        "id" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+        "id" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
         "priority" : 0,
-        "projectId" : "01a26afd-7560-7b71-81b7-ec703fa5283f",
+        "projectId" : "01a2abd1-83b2-78d7-9af3-d5a823e07df1",
         "reminders" : [
 
         ],
@@ -722,13 +842,13 @@
     },
     {
       "entity" : "task",
-      "entityId" : "01a26afd-7566-7d14-8c36-f0255360c3d1",
+      "entityId" : "01a2abd1-83dd-7cab-b04f-3b2acd69d8a9",
       "fields" : [
 
       ],
-      "hlc" : "1794715200000:0024:01a26afd-7558-791c-a598-7e07b6467a2b",
+      "hlc" : "1794715200000:0027:01a2abd1-839b-78a9-b454-5d196b23e408",
       "op" : "delete",
-      "opId" : "01a26afd-756e-712f-9572-5a8b5bf11342",
+      "opId" : "01a2abd1-840c-72f7-8e86-d26f0ecea758",
       "row" : {
 
       }

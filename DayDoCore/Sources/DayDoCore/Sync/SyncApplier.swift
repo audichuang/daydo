@@ -128,6 +128,7 @@ enum SyncApplier {
                 FieldSpec("tags", default: .array([])),
                 FieldSpec("assigneeId"),
                 FieldSpec("countdown", default: .bool(false)),
+                FieldSpec("subscription"),
                 FieldSpec("sortKey", default: .string("")),
                 FieldSpec("completedAt"),
                 FieldSpec("completedBy"),

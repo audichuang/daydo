@@ -10,7 +10,7 @@ import {
   ToolValidationError,
   type ToolDef,
 } from '../toolkit';
-import { completeSingleOpenTask, isRepeatingOpen } from './tasks';
+import { assertNotSubscriptionTask, completeSingleOpenTask, isRepeatingOpen } from './tasks';
 import { parseCreateTaskArgs, TASK_FIELDS, validateAssignee } from './taskInput';
 import { idOf, num, PROJECT_ID } from './tasksRead';
 
@@ -143,6 +143,7 @@ export function taskBatchTools(): ToolDef[] {
           const task = liveById.get(taskId);
           if (!task) throw new Error(`Unknown task_id '${taskId}'`);
           requireWritableList(snapshot, String(task.row.projectId));
+          assertNotSubscriptionTask(task);
           validated.push(task);
         }
 

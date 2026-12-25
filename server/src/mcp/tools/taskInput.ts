@@ -2,6 +2,12 @@
 import { validateRepeat } from '../../domain/recurrence';
 import { parseReminderCsv } from '../../domain/reminders';
 import { scheduleFromAPI, type Schedule, type ScheduleContext } from '../../domain/schedule';
+import {
+  encodeSubscriptionJson,
+  parseMcpSubscriptionInput,
+  validateSubscriptionTaskState,
+  type Subscription,
+} from '../../domain/subscription';
 import { normalizeTagLabels } from '../../domain/tags';
 import type { Snapshot } from '../../serverops/snapshot';
 import type { NewTask } from '../../serverops/taskWrites';
@@ -80,6 +86,18 @@ export function parseRepeatFrom(args: Record<string, unknown>): 'completion' | n
   return 'completion';
 }
 
+export function parseSubscriptionArg(
+  args: Record<string, unknown>,
+  existingRaw?: unknown,
+): Subscription | null | undefined {
+  if (!Object.hasOwn(args, 'subscription') || args.subscription === undefined) return undefined;
+  try {
+    return parseMcpSubscriptionInput(args.subscription, { existingRaw });
+  } catch (e) {
+    throw new ToolValidationError('subscription', e instanceof Error ? e.message : String(e));
+  }
+}
+
 /**
  * Validates that `assigneeId` may be assigned on `projectId`: must be a live projectMember on
  * shared lists; on inbox or personal lists only the caller's own `meMemberId` is allowed.
@@ -155,6 +173,11 @@ export const TASK_FIELDS = {
     type: 'boolean',
     description: 'Show a day countdown badge on the task row (only shown when the task has a date). Defaults to false on create.',
   },
+  subscription: {
+    type: ['object', 'null'],
+    description:
+      'Paid subscription metadata: { amount (non-negative decimal string), currency (3-letter uppercase ISO 4217), icon?: { emoji: string } }. Pass null on update_task to clear; on update_task omitting icon preserves any existing icon (including images), while icon: null clears it. Subscription tasks must be single-day all-day with start and a WEEKLY/MONTHLY/YEARLY repeat (INTERVAL and UNTIL only, no BYDAY/BYMONTHDAY, no repeat_from).',
+  },
   subtasks: {
     type: 'array',
     items: { type: 'string' },
@@ -192,6 +215,7 @@ export function parseCreateTaskArgs(args: Record<string, unknown>, ctx: ToolCont
   const parsedRepeatFrom = parseRepeatFrom(args);
   const assigneeId = optNullableString(args, 'assignee_id') ?? null;
   const countdown = optBoolean(args, 'countdown');
+  const parsedSub = parseSubscriptionArg(args);
   const subtasks = optStringList(args, 'subtasks') ?? [];
   const tags = normalizeTagLabels(optStringList(args, 'tags') ?? []);
   let schedule: Schedule | null;
@@ -226,8 +250,23 @@ export function parseCreateTaskArgs(args: Record<string, unknown>, ctx: ToolCont
     throw new ToolValidationError('repeat', e instanceof Error ? e.message : String(e));
   }
   const repeatFrom = repeatRule !== null && parsedRepeatFrom === 'completion' ? 'completion' : null;
+  let subscription: string | undefined;
+  if (parsedSub !== undefined && parsedSub !== null) {
+    try {
+      validateSubscriptionTaskState(parsedSub, {
+        schedule,
+        repeatRule,
+        repeatFrom,
+        isCompleted: false,
+      });
+      subscription = encodeSubscriptionJson(parsedSub);
+    } catch (e) {
+      throw new ToolValidationError('subscription', e instanceof Error ? e.message : String(e));
+    }
+  }
   return {
     projectId, title, content, priority, reminders, tags, subtasks, schedule, repeatRule, repeatFrom, assigneeId,
     ...(countdown !== undefined && { countdown }),
+    ...(subscription !== undefined && { subscription }),
   };
 }

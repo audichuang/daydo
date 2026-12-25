@@ -1,5 +1,6 @@
 // Output shapes for MCP tools (spec/mcp.md 8): snake_case project, task and tag objects.
 import { scheduleToAPI, type Schedule } from '../domain/schedule';
+import { formatSubscriptionForMcp } from '../domain/subscription';
 import type { Snapshot, SnapshotRow } from '../serverops/snapshot';
 import { bySortKey, compareKeys, isLiveRow } from '../serverops/values';
 import { isOwner } from '../sync/access';
@@ -150,6 +151,7 @@ export function formatTask(snapshot: Snapshot, t: SnapshotRow) {
     repeat: nil(r.repeatRule as string | null | undefined),
     repeat_from: nil(r.repeatFrom as string | null | undefined),
     countdown: r.countdown === true,
+    subscription: formatSubscriptionForMcp(r.subscription),
     tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
     assignee_id: assigneeId,
     owner_id: taskOwnerId(snapshot, r),

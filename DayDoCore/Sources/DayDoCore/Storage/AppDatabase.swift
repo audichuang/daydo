@@ -388,6 +388,16 @@ final class AppDatabase: Sendable {
                 arguments: [SyncEngine.pullCursorsMetaKey]
             )
         }
+        m.registerMigration("v12") { db in
+            try db.alter(table: "task") { t in
+                t.add(column: "subscription", .text)
+            }
+            // Reset pull cursors so tasks synced before v12 re-pull the subscription column.
+            try db.execute(
+                sql: "DELETE FROM meta WHERE key = ?",
+                arguments: [SyncEngine.pullCursorsMetaKey]
+            )
+        }
         return m
     }
 }

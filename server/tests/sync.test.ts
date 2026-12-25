@@ -593,6 +593,16 @@ describe('sync merge', () => {
     );
     expect(completedCopy.completedBy).toBe(meEntry.state.row.id);
 
+    // Verify subscription task and cleared subscription task from fixture
+    const subEntry = entries.find((e) => e.entity === 'task' && e.state.row.title === '雲端音樂')!;
+    expect(serializePublicRow('task', subEntry.state.row, subEntry.state.purgedAt).subscription).toBe(
+      '{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}',
+    );
+    const clearedSubEntry = entries.find((e) => e.entity === 'task' && e.state.row.title === '試用服務')!;
+    expect(
+      serializePublicRow('task', clearedSubEntry.state.row, clearedSubEntry.state.purgedAt).subscription,
+    ).toBeUndefined();
+
     // Verify cleared + soft-deleted + purged task
     const purgedEntry = entries.find(
       (e) => e.entity === 'task' && e.state.purgedAt !== null,

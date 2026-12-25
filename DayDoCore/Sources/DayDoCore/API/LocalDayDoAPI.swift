@@ -136,7 +136,8 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
                 },
                 commentCount: counts[r.id] ?? 0, sourceRaw: r.sourceRaw, importNote: r.importNote,
                 countdown: r.countdown, ownerId: resolvedOwnerIds[r.id] ?? "",
-                repeatFrom: r.repeatFrom, completedBy: r.completedBy)
+                repeatFrom: r.repeatFrom, completedBy: r.completedBy,
+                subscription: r.subscription.flatMap(Subscription.decodeJSON))
         }
     }
 
@@ -144,7 +145,7 @@ final class LocalDayDoAPI: DayDoAPI, @unchecked Sendable {
 
     func project(_ db: Database, _ p: ProjectRecord) throws -> Project {
         let members = try String.fetchAll(db, sql: "SELECT memberId FROM projectMember WHERE projectId = ? AND deletedAt IS NULL ORDER BY createdAt", arguments: [p.id])
-        let active = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE projectId = ? AND deletedAt IS NULL AND status = 0", arguments: [p.id]) ?? 0
+        let active = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE projectId = ? AND deletedAt IS NULL AND status = 0 AND subscription IS NULL", arguments: [p.id]) ?? 0
         let myRole = try resolveMyRole(db, project: p)
         return Project(id: p.id, name: p.name, color: p.color, icon: p.icon, folderId: p.folderId, viewMode: p.viewMode, kind: p.kind,
                        isInbox: p.isInbox, ownerId: p.ownerId, sortKey: p.sortKey, showInSmart: p.showInSmart, notifyMode: p.notifyMode,
@@ -862,10 +863,11 @@ extension LocalDayDoAPI {
 // MARK: - Task queries
 
 extension LocalDayDoAPI {
-    func fetchActive(_ db: Database, query: TaskQuery, smartOnly: Bool) throws -> [TodoTask] {
+    func fetchActive(_ db: Database, query: TaskQuery, smartOnly: Bool, includeSubscriptions: Bool = false) throws -> [TodoTask] {
         let live = try liveProjectIds(db, smartOnly: smartOnly)
         var req = TaskRecord.filter(Column("deletedAt") == nil)
         if !query.includeCompleted { req = req.filter(Column("status") == 0) }
+        if !includeSubscriptions { req = req.filter(Column("subscription") == nil) }
         if let pid = query.projectId { req = req.filter(Column("projectId") == pid) }
         var recs = try req.order(Column("sortKey")).fetchAll(db).filter { live.contains($0.projectId) || $0.projectId == query.projectId }
         if let tag = query.tag?.lowercased() { recs = recs.filter { $0.tags.contains(tag) } }
@@ -943,6 +945,7 @@ extension LocalDayDoAPI {
         let recs = try TaskRecord.filter(
             Column("deletedAt") == nil
                 && Column("status") == 2
+                && Column("subscription") == nil
                 && Column("completedAt") >= start
                 && Column("completedAt") < end
         )
@@ -951,7 +954,7 @@ extension LocalDayDoAPI {
     }
 
     public func listTasks(_ query: TaskQuery) async throws -> [TodoTask] {
-        try await writer.read { db in try self.fetchActive(db, query: query, smartOnly: false) }
+        try await writer.read { db in try self.fetchActive(db, query: query, smartOnly: false, includeSubscriptions: true) }
     }
 
     public func listSections(_ scope: TaskScope, limit: Int?, memberId: String?, today referenceDay: LocalDay?) async throws -> [TaskSection] {
@@ -1015,7 +1018,7 @@ extension LocalDayDoAPI {
 
     func completed(_ db: Database, projectId: String?, limit: Int) throws -> [TodoTask] {
         let live = try liveProjectIds(db, smartOnly: false)
-        var req = TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 2 && live.contains(Column("projectId")))
+        var req = TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 2 && Column("subscription") == nil && live.contains(Column("projectId")))
         if let projectId { req = req.filter(Column("projectId") == projectId) }
         let recs = try req.order(Column("completedAt").desc).limit(limit).fetchAll(db)
         return try tasks(db, recs)
@@ -1056,7 +1059,7 @@ extension LocalDayDoAPI {
             let inboxId = try self.inbox(db).id
             func count(_ f: (Schedule) -> Bool) -> Int { smart.filter { $0.schedule.map(f) ?? false }.count }
             let overdue = count { $0.lastDay < today }
-            let completed = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE deletedAt IS NULL AND status = 2") ?? 0
+            let completed = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE deletedAt IS NULL AND status = 2 AND subscription IS NULL") ?? 0
             let trash = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE deletedAt IS NOT NULL") ?? 0
             return SmartCounts(
                 today: overdue + count { $0.occurs(on: today) },
@@ -1087,6 +1090,19 @@ extension LocalDayDoAPI {
         }()
         let validatedRepeatFrom: String? = try input.repeatFrom.flatMap { try Self.validateRepeatFrom($0) }
         let repeatFrom: String? = rrule != nil ? validatedRepeatFrom : nil
+        let subscriptionJSON: String?
+        if let sub = input.subscription {
+            try Subscription.validateTask(
+                subscription: sub,
+                schedule: schedule,
+                repeatRule: rrule,
+                repeatFrom: repeatFrom,
+                status: 0
+            )
+            subscriptionJSON = try sub.encodedJSON()
+        } else {
+            subscriptionJSON = nil
+        }
         let now = now()
         return try await writer.write { db in
             let pid = try input.projectId ?? self.inbox(db).id
@@ -1099,6 +1115,7 @@ extension LocalDayDoAPI {
                                priority: (input.priority ?? .none).rawValue, status: 0,
                                reminders: reminders, repeatRule: rrule, repeatFrom: repeatFrom, tags: tags, assigneeId: input.assigneeId,
                                countdown: input.countdown ?? false,
+                               subscription: subscriptionJSON,
                                sortKey: SortKey.before(first), completedAt: nil,
                                sourceRaw: input.sourceRaw, importNote: input.importNote,
                                createdAt: now, updatedAt: now)
@@ -1197,6 +1214,31 @@ extension LocalDayDoAPI {
                 t.assigneeId = a
             }
             if let countdown = input.countdown { t.countdown = countdown }
+            var activeSubscription: Subscription?
+            switch input.subscription {
+            case .unset:
+                if let raw = t.subscription {
+                    guard let existing = Subscription.decodeJSON(raw) else {
+                        throw DayDoError.invalid("Existing subscription metadata is invalid")
+                    }
+                    activeSubscription = existing
+                }
+            case .clear:
+                t.subscription = nil
+            case let .set(sub):
+                try sub.validate()
+                t.subscription = try sub.encodedJSON()
+                activeSubscription = sub
+            }
+            if let sub = activeSubscription {
+                try Subscription.validateTask(
+                    subscription: sub,
+                    schedule: t.schedule,
+                    repeatRule: t.repeatRule,
+                    repeatFrom: t.repeatFrom,
+                    status: t.status
+                )
+            }
             t.updatedAt = now
             try self.saveTask(db, t)
             if let subs = input.subtasks {
@@ -1226,6 +1268,9 @@ extension LocalDayDoAPI {
             var t = try self.taskRecord(db, id)
             let p = try self.projectRecord(db, t.projectId)
             try self.requirePermission(.writeTasks, in: db, project: p)
+            if t.subscription != nil {
+                throw DayDoError.invalid("Subscription tasks cannot be completed")
+            }
             if t.status == 2 { return try self.task(db, t) }
             if let expected = ifUpdatedAt, t.updatedAt != expected {
                 return try self.task(db, t)
@@ -1402,7 +1447,7 @@ extension LocalDayDoAPI {
         return try await writer.write { db in
             var n = 0
             var permissionCache: [String: Bool] = [:]
-            for var t in try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 0 && idSet.contains(Column("id"))).fetchAll(db) {
+            for var t in try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 0 && Column("subscription") == nil && idSet.contains(Column("id"))).fetchAll(db) {
                 guard try self.canWriteTasks(projectId: t.projectId, in: db, cache: &permissionCache) else { continue }
                 guard let s = t.schedule?.localized(to: self.clock.timeZone()), s.lastDay < today else { continue }
                 // Keep the shape; land the last day on today.
@@ -1468,7 +1513,7 @@ extension LocalDayDoAPI {
     public func listTags() async throws -> [Tag] {
         try await writer.read { db in
             let recs = try TagRecord.filter(Column("deletedAt") == nil).order(Column("sortKey")).fetchAll(db)
-            let tasks = try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 0).fetchAll(db)
+            let tasks = try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 0 && Column("subscription") == nil).fetchAll(db)
             var counts: [String: Int] = [:]
             for t in tasks { for tag in t.tags { counts[tag, default: 0] += 1 } }
             return recs.map { Tag(name: $0.name, label: $0.label, color: $0.color, activeCount: counts[$0.name] ?? 0) }
@@ -1711,12 +1756,28 @@ extension LocalDayDoAPI {
 
     public func upcomingReminders(limit: Int = 60) async throws -> [ScheduledReminder] {
         let now = clock.now()
+        let tz = clock.timeZone()
         return try await writer.read { db in
             let live = try self.liveProjectIds(db, smartOnly: false)
             let recs = try TaskRecord.filter(Column("deletedAt") == nil && Column("status") == 0 && Column("startDay") != nil).fetchAll(db)
             var out: [ScheduledReminder] = []
             for t in recs where live.contains(t.projectId) && !t.reminders.isEmpty {
                 guard let s = t.schedule else { continue }
+                if t.subscription != nil {
+                    guard let rrule = t.repeatRule else { continue }
+                    for trig in t.reminders {
+                        guard let r = Reminder(trigger: trig),
+                              let next = SubscriptionSchedule.nextReminderFireDate(
+                                  start: s.startDay,
+                                  rrule: rrule,
+                                  reminder: r,
+                                  after: now,
+                                  in: tz
+                              ) else { continue }
+                        out.append(ScheduledReminder(id: "\(t.id)|\(trig)", taskId: t.id, title: t.title, body: "全天", fireDate: next.fireDate))
+                    }
+                    continue
+                }
                 for trig in t.reminders {
                     guard let r = Reminder(trigger: trig) else { continue }
                     let fire = r.fireDate(for: s)

@@ -67,13 +67,14 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
     public var tags: [String]?
     public var assigneeId: String?
     public var countdown: Bool?
+    public var subscription: Subscription?
     public var sourceRaw: String?
     public var importNote: String?
 
     /// JSON uses `timezone` like ticktick-mcp.
     enum CodingKeys: String, CodingKey {
         case projectId, title, content, priority, start, due, allDay, schedule, reminders, reminder, `repeat`, repeatFrom
-        case subtasks, tags, assigneeId, countdown, sourceRaw, importNote
+        case subtasks, tags, assigneeId, countdown, subscription, sourceRaw, importNote
         case timeZone = "timezone"
     }
 
@@ -82,12 +83,13 @@ public struct CreateTaskInput: Codable, Hashable, Sendable {
                 schedule: Schedule? = nil, reminders: [String]? = nil, reminder: String? = nil, repeat: String? = nil,
                 repeatFrom: String? = nil,
                 subtasks: [String]? = nil, tags: [String]? = nil, assigneeId: String? = nil,
-                countdown: Bool? = nil,
+                countdown: Bool? = nil, subscription: Subscription? = nil,
                 sourceRaw: String? = nil, importNote: String? = nil) {
         self.projectId = projectId; self.title = title; self.content = content; self.priority = priority
         self.start = start; self.due = due; self.allDay = allDay; self.timeZone = timeZone; self.schedule = schedule
         self.reminders = reminders; self.reminder = reminder; self.repeat = `repeat`; self.repeatFrom = repeatFrom; self.subtasks = subtasks
-        self.tags = tags; self.assigneeId = assigneeId; self.countdown = countdown; self.sourceRaw = sourceRaw; self.importNote = importNote
+        self.tags = tags; self.assigneeId = assigneeId; self.countdown = countdown; self.subscription = subscription
+        self.sourceRaw = sourceRaw; self.importNote = importNote
     }
 }
 
@@ -99,7 +101,8 @@ extension CreateTaskInput {
         self.init(projectId: task.projectId, title: task.title, content: task.content, priority: task.priority,
                   schedule: task.schedule, reminders: task.reminders, repeat: normalizedRepeat,
                   repeatFrom: normalizedRepeat != nil ? task.repeatFrom : nil,
-                  subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown)
+                  subtasks: task.items.map(\.title), tags: task.tags, countdown: task.countdown,
+                  subscription: task.subscription)
     }
 }
 
@@ -128,13 +131,14 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
     public var tags: [String]?
     public var assigneeId: Patch<String> = .unset
     public var countdown: Bool?
+    public var subscription: Patch<Subscription> = .unset
 
     public init(taskId: String) { self.taskId = taskId }
 
     enum CodingKeys: String, CodingKey {
         case taskId, projectId, title, content, priority, start, due, allDay, schedule
         case timeZone = "timezone"
-        case reminders, reminder, `repeat`, repeatFrom, subtasks, tags, assigneeId, countdown
+        case reminders, reminder, `repeat`, repeatFrom, subtasks, tags, assigneeId, countdown, subscription
     }
 
     public init(from decoder: Decoder) throws {
@@ -157,6 +161,7 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags)
         assigneeId = try c.decode(Patch<String>.self, forKey: .assigneeId)
         countdown = try c.decodeIfPresent(Bool.self, forKey: .countdown)
+        subscription = try c.decode(Patch<Subscription>.self, forKey: .subscription)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -179,6 +184,7 @@ public struct UpdateTaskInput: Codable, Hashable, Sendable {
         try c.encodeIfPresent(tags, forKey: .tags)
         try c.encode(assigneeId, forKey: .assigneeId)
         try c.encodeIfPresent(countdown, forKey: .countdown)
+        try c.encode(subscription, forKey: .subscription)
     }
 }
 

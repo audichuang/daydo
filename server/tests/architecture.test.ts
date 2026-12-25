@@ -601,6 +601,17 @@ describe('architecture guards', () => {
       expect(src, `${rel} must call newRowPreconditionDenial`).toMatch(/\bnewRowPreconditionDenial\(/);
     }
   });
+
+  it('complete_task and complete_tasks share assertNotSubscriptionTask and format.ts strips image base64 via formatSubscriptionForMcp', () => {
+    const tasksSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/tasks.ts'), 'utf8');
+    const batchSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/taskBatch.ts'), 'utf8');
+    const formatSrc = readFileSync(path.join(serverDir, 'src/mcp/format.ts'), 'utf8');
+    expect(tasksSrc).toMatch(/export function assertNotSubscriptionTask\b/);
+    expect(tasksSrc).toMatch(/\bassertNotSubscriptionTask\(/);
+    expect(batchSrc).toMatch(/import\s*\{[^}]*\bassertNotSubscriptionTask\b[^}]*\}\s*from\s*['"]\.\/tasks['"]/);
+    expect(batchSrc).toMatch(/\bassertNotSubscriptionTask\(/);
+    expect(formatSrc).toMatch(/\bformatSubscriptionForMcp\(/);
+  });
 });
 
 describe('MCP result cap', () => {

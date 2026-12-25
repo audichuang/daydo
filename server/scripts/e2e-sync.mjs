@@ -418,7 +418,7 @@ async function runFixtureScenario({ baseUrl, jwks }) {
   assert.equal(projectEntities.has('tag'), false);
   assert.equal(projectEntities.has('projectMember'), true);
   assert.equal(projectEntities.has('projectInvite'), false);
-  assert.equal(backfillSlice.rows.length, 7); // 1 project + 1 owner projectMember + 3 tasks + 2 checklistItems
+  assert.equal(backfillSlice.rows.length, 9); // 1 project + 1 owner projectMember + 5 tasks + 2 checklistItems
 }
 
 async function runLwwScenario({ baseUrl, jwks }) {
