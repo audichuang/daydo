@@ -111,8 +111,10 @@ struct PageCurl: View, @MainActor Animatable {
                 .concatenating(CGAffineTransform(a: widen, b: 0, c: 0, d: m, tx: 0, ty: d0 - s0 * m))
                 .concatenating(fromFold)
         }
-        /// One strip of the roll between two arc lengths; `paint` gets how squarely it faces the eye (0...1).
-        func strips(from: CGFloat, to: CGFloat, paint: (inout GraphicsContext, CGFloat) -> Void) {
+        /// Draws the roll strip by strip between two arc lengths. `paint` gets a tint whose strength follows how
+        /// squarely the paper faces the eye (0...1), graded within the strip so no steps show.
+        typealias Tint = (Color, (CGFloat) -> CGFloat) -> GraphicsContext.Shading
+        func strips(from: CGFloat, to: CGFloat, paint: (inout GraphicsContext, Tint) -> Void) {
             let count = 28
             for i in 0..<count {
                 let s0 = from + (to - from) * CGFloat(i) / CGFloat(count)
@@ -124,7 +126,12 @@ struct PageCurl: View, @MainActor Animatable {
                 var strip = context
                 strip.clip(to: band(d0 - overlap, d1 + overlap))
                 strip.concatenate(bend(s0, s1, d0, d1, height: radius * (1 - cos(middle))))
-                paint(&strip, abs(cos(middle)))
+                paint(&strip) { color, strength in
+                    .linearGradient(
+                        Gradient(colors: [s0, s1].map { color.opacity(strength(abs(cos($0 / radius)))) }),
+                        startPoint: CGPoint(x: 0, y: s0).applying(fromFold), endPoint: CGPoint(x: 0, y: s1).applying(fromFold)
+                    )
+                }
             }
         }
 
@@ -137,22 +144,23 @@ struct PageCurl: View, @MainActor Animatable {
 
             // The roll's shadow on the page below, deepest right under its lower edge.
             let edge = past < quarter ? radius * sin(past / radius) : radius
-            let reach = h * 0.19 * min(1, past / quarter)
+            let lift = min(1, past / quarter)
+            let reach = h * 0.19 * lift, depth = lift * (1 - drop)
             var shadow = context
             shadow.clip(to: sheet)
             shadow.concatenate(fromFold)
             shadow.fill(
                 Path(CGRect(x: -far, y: edge * 0.6, width: 2 * far, height: edge * 0.4 + reach)),
                 with: .linearGradient(
-                    Gradient(colors: [shade.opacity(0.26 * (1 - drop)), shade.opacity(0.09 * (1 - drop)), shade.opacity(0)]),
+                    Gradient(colors: [shade.opacity(0.26 * depth), shade.opacity(0.09 * depth), shade.opacity(0)]),
                     startPoint: CGPoint(x: 0, y: edge * 0.9), endPoint: CGPoint(x: 0, y: edge + reach)
                 )
             )
-            strips(from: 0, to: quarter) { strip, facing in
+            strips(from: 0, to: quarter) { strip, tint in
                 strip.draw(page, in: card)
                 // Raised paper catches light, or a dark page would lift without an edge to see.
-                strip.fill(sheet, with: .color(paperBack.opacity(0.5 * (1 - facing))))
-                strip.fill(sheet, with: .color(shade.opacity(0.2 * pow(1 - facing, 1.6))))
+                strip.fill(sheet, with: tint(paperBack) { 0.5 * (1 - $0) })
+                strip.fill(sheet, with: tint(shade) { 0.2 * pow(1 - $0, 1.6) })
             }
 
         case .back:
@@ -162,9 +170,9 @@ struct PageCurl: View, @MainActor Animatable {
                 Gradient(colors: [shade.opacity(0.10 * (1 - drop)), shade.opacity(0.20 * drop)]),
                 startPoint: CGPoint(x: 0, y: quarter).applying(fromFold), endPoint: CGPoint(x: 0, y: past).applying(fromFold)
             )
-            strips(from: quarter, to: half) { strip, facing in
+            strips(from: quarter, to: half) { strip, tint in
                 strip.fill(sheet, with: .color(paperBack))
-                strip.fill(sheet, with: .color(shade.opacity(0.34 * (1 - 0.75 * drop) * pow(1 - facing, 1.25))))
+                strip.fill(sheet, with: tint(shade) { 0.34 * (1 - 0.75 * drop) * pow(1 - $0, 1.25) })
                 strip.fill(sheet, with: light)
             }
             if past > half {
