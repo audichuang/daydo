@@ -159,10 +159,13 @@ final class MonthPageTurn {
     ) {
         // Less paper left to turn takes less time, but never a snap.
         let left = abs(end - progress)
-        let duration = self.duration * (speed == nil ? 1 : max(0.6, left))
-        let animation = speed.map { Motion.pageCurlRelease(duration: duration, speed: left > 0 ? $0 / left : 0) }
-        withAnimation(animation ?? Motion.pageCurlRun(duration: duration)) {
-            progress = end
+        // None left takes none: the days stay untappable until the turn ends.
+        let duration = self.duration * (speed == nil ? 1 : left.squareRoot())
+        if left > 0 {
+            let animation = speed.map { Motion.pageCurlRelease(duration: duration, speed: $0 / left) }
+            withAnimation(animation ?? Motion.pageCurlRun(duration: duration)) {
+                progress = end
+            }
         }
         revealTask = after(duration * 0.7) { _ in
             withAnimation(Motion.count(false)) { onReveal(month) }

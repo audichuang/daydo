@@ -79,9 +79,11 @@ struct CalendarScreen: View {
         isActive ? currentReload : nil
     }
 
-    /// The month on show came in as a neighbour of the last one loaded.
+    /// The last load covers the month on show and both months the next turn can uncover.
     private var pageIsLoaded: Bool {
-        guard let loaded = query.loadedKey, let first = cache.gridDays(for: shownMonth).first, let last = cache.gridDays(for: shownMonth).last else { return false }
+        guard let loaded = query.loadedKey,
+              let first = MonthLayout.gridDays(for: shownMonth.adding(months: -1)).first,
+              let last = MonthLayout.gridDays(for: shownMonth.adding(months: 1)).last else { return false }
         let wanted = currentReload
         return loaded.member == wanted.member && loaded.completed == wanted.completed
             && loaded.range.contains(first) && loaded.range.contains(last)

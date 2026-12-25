@@ -161,6 +161,21 @@ final class SubscriptionFeatureTests: XCTestCase {
         XCTAssertEqual(untouched.title, "音樂串流")
     }
 
+    /// The days ignore taps while a turn runs, so a page already pulled all the way must end it at once.
+    func testPageReleasedWithNothingLeftToTurnEndsAtOnce() async throws {
+        let dec = LocalDay(year: 2026, month: 12, day: 1), jan = LocalDay(year: 2027, month: 1, day: 1)
+        for (pulled, completes) in [(1.0, true), (0.0, false)] {
+            let state = MonthPageTurn(duration: Motion.deskPadTurnDuration)
+            var landed: [LocalDay] = []
+            state.beginDrag(from: dec, to: jan)
+            state.drag(pulled)
+            state.release(complete: completes, onCommitMonth: { _ in }, onLand: { landed.append($0) })
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertFalse(state.isAnimating)
+            XCTAssertEqual(landed, [completes ? jan : dec])
+        }
+    }
+
     func testDraggedPageFollowsFingerAndFallsBackOrTurns() {
         let state = MonthPageTurn(duration: Motion.deskPadTurnDuration)
         let dec = LocalDay(year: 2026, month: 12, day: 1), nov = LocalDay(year: 2026, month: 11, day: 1)

@@ -341,8 +341,12 @@ import Testing
 
         let monthVP = CalendarProjection.Viewport(mode: .month, selected: sel, shownMonth: shown)
         #expect(monthVP.visibleDays.isEmpty)
-        // Month pages turn under the finger, so both neighbouring grids are loaded: 9/27 ... 2027-01-02.
-        #expect(monthVP.queryRange() == day("2026-09-27")...day("2027-01-02"))
+        #expect(monthVP.queryRange() == day("2026-08-30")...day("2027-02-06"))
+        // Two quick turns either way must uncover a month that was loaded before the first one.
+        for step in [-2, 2] {
+            let uncovered = MonthLayout.gridDays(for: shown.adding(months: step))
+            #expect(monthVP.queryRange().contains(uncovered.first!) && monthVP.queryRange().contains(uncovered.last!))
+        }
 
         let yearVP = CalendarProjection.Viewport(mode: .year, selected: day("2025-03-05"), shownMonth: shown)
         #expect(yearVP.visibleDays.isEmpty)
