@@ -1444,7 +1444,9 @@ struct CalendarScreen: View {
                     Rectangle().padding(.top, hiddenTop)
                 }
                 .allowsHitTesting(!turning)
-                .accessibilityHidden(true, isEnabled: turning)
+                // Hiding and showing the same grid again leaves its days unreachable by touch in VoiceOver. Going
+                // forward the grid is the month being opened, so only the old month under a backward turn hides.
+                .accessibilityHidden(true, isEnabled: turning && !monthTurn.isForward)
                 .id("month-\(pageSequence)-\(shown)")
                 .transition(.opacity)
             if turning, let curling = monthTurn.curlingMonth {

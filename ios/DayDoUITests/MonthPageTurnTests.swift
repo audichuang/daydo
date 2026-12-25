@@ -47,6 +47,8 @@ final class MonthPageTurnTests: XCTestCase {
         XCTAssertEqual(title.label, current, "A short pull must fall back")
         pull(isPad ? -330 : -220)
         XCTAssertNotEqual(title.label, current, "A long pull must turn the page")
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS ' 日 週'")).element(boundBy: 10)
+        XCTAssertTrue(day.isHittable, "Days must stay reachable by touch in VoiceOver after a turn")
         shot("month-turn-after")
 
         // Back again: the previous month rolls down from the top.
