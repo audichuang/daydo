@@ -10,7 +10,7 @@ import {
 export const DEFAULT_APP_STORE_COUNTRY = 'tw';
 export const APP_STORE_TIMEOUT_MS = 5_000;
 export const MAX_APP_STORE_LOOKUPS_PER_BATCH = 5;
-export const MAX_APP_STORE_SEARCH_BYTES = 256 * 1024;
+export const MAX_APP_STORE_SEARCH_BYTES = 2 * 1024 * 1024;
 export const MAX_APP_STORE_REDIRECTS = 3;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -34,7 +34,7 @@ export type AppStoreLookupResult =
   | { ok: false; reason: string };
 
 /**
- * Only https URLs on `itunes.apple.com` or `*.mzstatic.com` (default port, no userinfo) are
+ * Only https URLs on `apps.apple.com` or `*.mzstatic.com` (default port, no userinfo) are
  * allowed. Checked on the initial request and every manual redirect hop.
  */
 export function isAllowedAppleUrl(raw: string | URL): URL | null {
@@ -48,7 +48,7 @@ export function isAllowedAppleUrl(raw: string | URL): URL | null {
   if (url.username !== '' || url.password !== '') return null;
   if (url.port !== '' && url.port !== '443') return null;
   const host = url.hostname.toLowerCase();
-  if (host === 'itunes.apple.com' || MZSTATIC_HOST_RE.test(host)) return url;
+  if (host === 'apps.apple.com' || MZSTATIC_HOST_RE.test(host)) return url;
   return null;
 }
 
@@ -241,15 +241,34 @@ async function fetchAppleBytes(
   }
 }
 
-interface ItunesSearchEntry {
-  trackName?: unknown;
-  artworkUrl100?: unknown;
-  artworkUrl60?: unknown;
-  artworkUrl512?: unknown;
+interface SearchLockup {
+  title?: unknown;
+  icon?: { template?: unknown } | null;
+}
+
+const SEARCH_DATA_RE = /<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/;
+
+/** Reads the top five apps out of an App Store search page; null when the page has no readable data. */
+function parseSearchPage(html: string): SearchLockup[] | null {
+  const json = SEARCH_DATA_RE.exec(html)?.[1];
+  if (json === undefined) return null;
+  try {
+    const page = JSON.parse(json) as {
+      data: { data: { shelves: { items?: { lockup?: SearchLockup | null }[] }[] } }[];
+    };
+    return page.data
+      .flatMap((entry) => entry.data.shelves)
+      .flatMap((shelf) => shelf.items ?? [])
+      .flatMap((item) => (item.lockup ? [item.lockup] : []))
+      .slice(0, 5);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Looks up `query` on the iTunes Search API (country `tw` by default), picks the first of the top
+ * Looks up `query` on the App Store search page (country `tw` by default; Apple answers the iTunes
+ * Search API with HTTP 429 when called from Cloudflare Workers), picks the first of the top
  * results that plausibly matches `query`, downloads its 180x180bb.jpg artwork from `*.mzstatic.com`,
  * verifies JPEG magic bytes and the T1 base64 size limit, and returns base64 or a failure reason.
  * Never throws.
@@ -266,33 +285,21 @@ export async function lookupAppStoreIcon(
   const timeoutMs = options.timeoutMs ?? APP_STORE_TIMEOUT_MS;
   const signal = AbortSignal.timeout(timeoutMs);
 
-  const searchUrl = new URL('https://itunes.apple.com/search');
+  const searchUrl = new URL(`https://apps.apple.com/${country}/iphone/search`);
   searchUrl.searchParams.set('term', trimmed);
-  searchUrl.searchParams.set('country', country);
-  searchUrl.searchParams.set('entity', 'software');
-  searchUrl.searchParams.set('limit', '5');
 
   const searchRes = await fetchAppleBytes(
     searchUrl,
     MAX_APP_STORE_SEARCH_BYTES,
     doFetch,
     signal,
-    'application/json',
+    'text/html',
   );
   if (!searchRes.ok) return { ok: false, reason: `search failed (${searchRes.reason})` };
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(searchRes.bytes));
-  } catch {
-    return { ok: false, reason: 'invalid search JSON' };
-  }
-
-  const results =
-    typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { results?: unknown }).results)
-      ? ((parsed as { results: unknown[] }).results as ItunesSearchEntry[])
-      : [];
-  const nameOf = (r: ItunesSearchEntry | null) => (typeof r?.trackName === 'string' ? r.trackName.trim() : '');
+  const results = parseSearchPage(new TextDecoder().decode(searchRes.bytes));
+  if (!results) return { ok: false, reason: 'search failed (unreadable page)' };
+  const nameOf = (r: SearchLockup | null) => (typeof r?.title === 'string' ? r.title.trim() : '');
   // Plan names ("YouTube Premium") often rank another app first, so look a few results down.
   const wanted = tokenize(trimmed).join('');
   const match =
@@ -307,19 +314,12 @@ export async function lookupAppStoreIcon(
   }
   const trackName = nameOf(match);
 
-  const rawArtwork =
-    typeof match.artworkUrl100 === 'string'
-      ? match.artworkUrl100
-      : typeof match.artworkUrl60 === 'string'
-        ? match.artworkUrl60
-        : typeof match.artworkUrl512 === 'string'
-          ? match.artworkUrl512
-          : null;
-  if (!rawArtwork) {
+  const template = match.icon?.template;
+  if (typeof template !== 'string') {
     return { ok: false, reason: 'matching result had no artwork URL' };
   }
 
-  const artworkUrl = rewriteArtworkUrl180(rawArtwork);
+  const artworkUrl = rewriteArtworkUrl180(template.replace('{w}x{h}{c}.{f}', '180x180bb.jpg'));
   if (!artworkUrl) {
     return { ok: false, reason: 'artwork URL host or format is not allowed' };
   }

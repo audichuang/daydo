@@ -85,6 +85,14 @@ const SAMPLE_JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 
 const SAMPLE_JPEG_2_B64 = Buffer.from(SAMPLE_JPEG_2).toString('base64');
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
 
+function searchPage(apps: { trackName: string; artworkUrl100: string }[]): string {
+  const items = apps.map((app) => ({
+    lockup: { title: app.trackName, icon: { template: app.artworkUrl100.replace('100x100bb.jpg', '{w}x{h}{c}.{f}') } },
+  }));
+  const data = { data: [{ data: { shelves: [{ items }] } }] };
+  return `<html><script type="application/json" id="serialized-server-data">${JSON.stringify(data)}</script></html>`;
+}
+
 function makeAppStoreFetch(
   catalog: Record<string, { trackName: string; artworkUrl100: string; bytes?: Uint8Array } | null>,
   recorded: string[] = [],
@@ -93,22 +101,10 @@ function makeAppStoreFetch(
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     recorded.push(urlStr);
     const url = new URL(urlStr);
-    if (url.hostname === 'itunes.apple.com' && url.pathname === '/search') {
+    if (url.hostname === 'apps.apple.com' && url.pathname === '/tw/iphone/search') {
       const term = (url.searchParams.get('term') ?? '').toLowerCase();
       const entry = catalog[term];
-      if (!entry) {
-        return new Response(JSON.stringify({ resultCount: 0, results: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          resultCount: 1,
-          results: [{ trackName: entry.trackName, artworkUrl100: entry.artworkUrl100 }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
+      return new Response(searchPage(entry ? [entry] : []), { headers: { 'Content-Type': 'text/html' } });
     }
     for (const entry of Object.values(catalog)) {
       if (!entry) continue;
@@ -376,23 +372,23 @@ describe('list_subscriptions MCP tool', () => {
 });
 
 describe('appStoreIcon security, rewriting, matching, and validation', () => {
-  it('allows only https itunes.apple.com and *.mzstatic.com', () => {
-    expect(isAllowedAppleUrl('https://itunes.apple.com/search?term=Netflix')?.hostname).toBe('itunes.apple.com');
+  it('allows only https apps.apple.com and *.mzstatic.com', () => {
+    expect(isAllowedAppleUrl('https://apps.apple.com/search?term=Netflix')?.hostname).toBe('apps.apple.com');
     expect(isAllowedAppleUrl('https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg')?.hostname).toBe(
       'is1-ssl.mzstatic.com',
     );
     expect(isAllowedAppleUrl('https://a.b.mzstatic.com/x')?.hostname).toBe('a.b.mzstatic.com');
 
     for (const bad of [
-      'http://itunes.apple.com/search',
+      'http://apps.apple.com/search',
       'http://is1-ssl.mzstatic.com/image/100x100bb.jpg',
       'https://mzstatic.com/image/100x100bb.jpg',
       'https://evilmzstatic.com/100x100bb.jpg',
       'https://is1-ssl.mzstatic.com.evil.com/100x100bb.jpg',
-      'https://itunes.apple.com.evil.com/search',
+      'https://apps.apple.com.evil.com/search',
       'https://127.0.0.1/100x100bb.jpg',
-      'https://user:pass@itunes.apple.com/search',
-      'https://itunes.apple.com:8443/search',
+      'https://user:pass@apps.apple.com/search',
+      'https://apps.apple.com:8443/search',
       'javascript:alert(1)',
     ]) {
       expect(isAllowedAppleUrl(bad), bad).toBeNull();
@@ -406,7 +402,7 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     expect(
       rewriteArtworkUrl180('https://is2-ssl.mzstatic.com/image/thumb/Purple/512x512bb.png')?.toString(),
     ).toBe('https://is2-ssl.mzstatic.com/image/thumb/Purple/180x180bb.jpg');
-    expect(rewriteArtworkUrl180('https://itunes.apple.com/image/100x100bb.jpg')).toBeNull();
+    expect(rewriteArtworkUrl180('https://apps.apple.com/image/100x100bb.jpg')).toBeNull();
     expect(rewriteArtworkUrl180('https://evil.example/image/100x100bb.jpg')).toBeNull();
     expect(rewriteArtworkUrl180('https://is1-ssl.mzstatic.com/image/not-sized.jpg')).toBeNull();
   });
@@ -451,8 +447,8 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
       { trackName: 'YouTube', artworkUrl100: 'https://is1-ssl.mzstatic.com/yt/100x100bb.jpg' },
     ];
     const fetchStub = (async (input: RequestInfo | URL) =>
-      String(input).includes('itunes.apple.com')
-        ? new Response(JSON.stringify({ results }))
+      String(input).includes('apps.apple.com')
+        ? new Response(searchPage(results))
         : new Response(SAMPLE_JPEG)) as typeof fetch;
     expect(await lookupAppStoreIcon('YouTube', { fetch: fetchStub })).toMatchObject({ matchedName: 'YouTube' });
   });
@@ -470,13 +466,22 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     expect(await lookupAppStoreIcon('Netflix', { fetch: fetchStub })).toMatchObject({ ok: false });
   });
 
+  it.each(['<html></html>', '<script type="application/json" id="serialized-server-data">{"data":[{}]}</script>'])(
+    'reports a search page it cannot read: %s',
+    async (html) => {
+      const fetchStub = (async () => new Response(html)) as typeof fetch;
+      expect(await lookupAppStoreIcon('Netflix', { fetch: fetchStub })).toEqual({
+        ok: false,
+        reason: 'search failed (unreadable page)',
+      });
+    },
+  );
+
   it('refuses a 206 partial image', async () => {
     const fetchStub = (async (input: RequestInfo | URL) =>
-      String(input).includes('itunes.apple.com')
+      String(input).includes('apps.apple.com')
         ? new Response(
-            JSON.stringify({
-              results: [{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }],
-            }),
+            searchPage([{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }]),
           )
         : new Response(SAMPLE_JPEG, { status: 206 })) as typeof fetch;
     expect(await lookupAppStoreIcon('Netflix', { fetch: fetchStub })).toMatchObject({ ok: false });
@@ -489,7 +494,7 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     ];
     const fetchStub = (async (input: RequestInfo | URL) => {
       const u = String(input);
-      if (u.includes('itunes.apple.com')) return new Response(JSON.stringify({ results }), { status: 200 });
+      if (u.includes('apps.apple.com')) return new Response(searchPage(results), { status: 200 });
       return u.includes('/right/') ? new Response(SAMPLE_JPEG) : new Response(null, { status: 404 });
     }) as typeof fetch;
     expect(await lookupAppStoreIcon('YouTube Premium', { fetch: fetchStub })).toMatchObject({ ok: true, matchedName: 'YouTube' });
@@ -515,7 +520,7 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     const okRes = await lookupAppStoreIcon('Netflix', { fetch: okFetch });
     expect(okRes).toEqual({ ok: true, imageBase64: SAMPLE_JPEG_B64, matchedName: 'Netflix' });
     expect(calls).toEqual([
-      'https://itunes.apple.com/search?term=Netflix&country=tw&entity=software&limit=5',
+      'https://apps.apple.com/tw/iphone/search?term=Netflix',
       'https://is1-ssl.mzstatic.com/image/thumb/AppIcon/180x180bb.jpg',
     ]);
 
@@ -524,11 +529,9 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     const evilRedirectFetch = (async (input: RequestInfo | URL) => {
       const u = String(input);
       redirectCalls.push(u);
-      if (u.includes('itunes.apple.com')) {
+      if (u.includes('apps.apple.com')) {
         return new Response(
-          JSON.stringify({
-            results: [{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }],
-          }),
+          searchPage([{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }]),
           { status: 200 },
         );
       }
@@ -543,11 +546,9 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
     const appleRedirectFetch = (async (input: RequestInfo | URL) => {
       const u = String(input);
       appleRedirectCalls.push(u);
-      if (u.includes('itunes.apple.com')) {
+      if (u.includes('apps.apple.com')) {
         return new Response(
-          JSON.stringify({
-            results: [{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }],
-          }),
+          searchPage([{ trackName: 'Netflix', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg' }]),
           { status: 200 },
         );
       }
@@ -628,7 +629,7 @@ describe('appStoreIcon security, rewriting, matching, and validation', () => {
       { fetch: makeAppStoreFetch(catalog, calls) },
     );
     // Only 5 unique apps fetched (each = 1 search + 1 artwork = 10 calls total)
-    expect(calls.filter((u) => u.includes('itunes.apple.com'))).toHaveLength(MAX_APP_STORE_LOOKUPS_PER_BATCH);
+    expect(calls.filter((u) => u.includes('apps.apple.com'))).toHaveLength(MAX_APP_STORE_LOOKUPS_PER_BATCH);
     expect(results[0]?.ok).toBe(true);
     expect(results[1]).toEqual(results[0]);
     expect(results[2]).toEqual(results[0]);
@@ -692,7 +693,7 @@ describe('MCP write tools with app_store icons', () => {
     expect(created.json.subscription).toEqual({ amount: '390', currency: 'TWD', icon: { image: true } });
     expect(created.json.icon_note).toBeUndefined();
     expect(created.text).not.toContain(SAMPLE_JPEG_B64);
-    expect(events).toEqual(['fetch:itunes.apple.com', 'fetch:is1-ssl.mzstatic.com', 'push']);
+    expect(events).toEqual(['fetch:apps.apple.com', 'fetch:is1-ssl.mzstatic.com', 'push']);
     expect(pulled(await h.pull('u-a'), 'task', created.json.id)?.subscription).toBe(
       `{"amount":"390","currency":"TWD","icon":{"image":"${SAMPLE_JPEG_B64}"}}`,
     );
@@ -802,7 +803,7 @@ describe('MCP write tools with app_store icons', () => {
       ],
     });
     expect(res.isError, res.text).toBe(false);
-    expect(calls.filter((u) => u.includes('itunes.apple.com'))).toHaveLength(MAX_APP_STORE_LOOKUPS_PER_BATCH);
+    expect(calls.filter((u) => u.includes('apps.apple.com'))).toHaveLength(MAX_APP_STORE_LOOKUPS_PER_BATCH);
 
     // S1a and S1b share the deduplicated lookup; S2..S5 succeed; S6 exceeds cap and gets icon_note
     expect(res.json).toHaveLength(7);
