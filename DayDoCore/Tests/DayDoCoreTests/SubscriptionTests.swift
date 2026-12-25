@@ -656,4 +656,112 @@ import Testing
             }
         }
     }
+
+    // MARK: - Resume Decision & UI Formatting Helpers (T2)
+
+    @Test func resumeDecisionRemovesUntilWhenNoChargeSkippedAndCreatesNewWhenSkipped() {
+        let start = d("2026-01-15")
+        let stoppedOnDec10 = SubscriptionSchedule.stoppedRRule("RRULE:FREQ=MONTHLY", on: d("2026-12-10"))!
+
+        // Resumed Dec 12: next charge is Dec 15 (none in Dec 11...Dec 11) -> remove UNTIL in place.
+        #expect(
+            SubscriptionSchedule.resumeAction(start: start, rrule: stoppedOnDec10, today: d("2026-12-12"))
+                == .removeUntil(newRRule: "RRULE:FREQ=MONTHLY")
+        )
+
+        // Resumed Dec 15 (on the billing day itself): Dec 15 is today (unbilled, not skipped) -> remove UNTIL in place.
+        #expect(
+            SubscriptionSchedule.resumeAction(start: start, rrule: stoppedOnDec10, today: d("2026-12-15"))
+                == .removeUntil(newRRule: "RRULE:FREQ=MONTHLY")
+        )
+
+        // Resumed Dec 16: Dec 15 fell strictly between Dec 10 and Dec 16 -> keep history, create new starting today.
+        #expect(
+            SubscriptionSchedule.resumeAction(start: start, rrule: stoppedOnDec10, today: d("2026-12-16"))
+                == .createNew(startDay: d("2026-12-16"), rrule: "RRULE:FREQ=MONTHLY")
+        )
+
+        // Stopped today and resumed today -> remove UNTIL in place.
+        let stoppedToday = SubscriptionSchedule.stoppedRRule("RRULE:FREQ=MONTHLY;INTERVAL=3", on: d("2026-12-25"))!
+        #expect(
+            SubscriptionSchedule.resumeAction(start: start, rrule: stoppedToday, today: d("2026-12-25"))
+                == .removeUntil(newRRule: "RRULE:FREQ=MONTHLY;INTERVAL=3")
+        )
+
+        // Stopped before very first start day, resumed after start day -> start day was skipped -> createNew.
+        let stoppedBeforeStart = SubscriptionSchedule.stoppedRRule("RRULE:FREQ=MONTHLY", on: d("2026-01-10"))!
+        #expect(
+            SubscriptionSchedule.resumeAction(start: d("2026-01-15"), rrule: stoppedBeforeStart, today: d("2026-01-20"))
+                == .createNew(startDay: d("2026-01-20"), rrule: "RRULE:FREQ=MONTHLY")
+        )
+    }
+
+    @Test func amountParsingFormattingAndCycleHelpers() {
+        // Locale decimal separator handling (dot & comma)
+        #expect(SubscriptionSchedule.parseAmount("19.99", locale: Locale(identifier: "en_US")) == "19.99")
+        #expect(SubscriptionSchedule.parseAmount("1,200", locale: Locale(identifier: "en_US")) == "1200")
+        #expect(SubscriptionSchedule.parseAmount("19,99", locale: Locale(identifier: "de_DE")) == "19.99")
+        #expect(SubscriptionSchedule.parseAmount("1.234,50", locale: Locale(identifier: "de_DE")) == "1234.50")
+        #expect(SubscriptionSchedule.parseAmount("007", locale: Locale(identifier: "en_US")) == "7")
+        #expect(SubscriptionSchedule.parseAmount(".5", locale: Locale(identifier: "en_US")) == "0.5")
+        #expect(SubscriptionSchedule.parseAmount("-10", locale: Locale(identifier: "en_US")) == nil)
+        #expect(SubscriptionSchedule.parseAmount("", locale: Locale(identifier: "en_US")) == nil)
+
+        // Currency formatting decimals
+        #expect(SubscriptionSchedule.formatAmount(Decimal(390), currency: "TWD") == "NT$390")
+        #expect(SubscriptionSchedule.formatAmount(Decimal(1200), currency: "JPY") == "¥1,200")
+        #expect(SubscriptionSchedule.formatAmount(Decimal(string: "19.99")!, currency: "USD") == "$19.99")
+
+        // Presets and unlisted cycles
+        #expect(SubscriptionSchedule.cyclePreset(for: "RRULE:FREQ=MONTHLY;INTERVAL=3") == .quarterly)
+        #expect(SubscriptionSchedule.cycleLabel(for: "RRULE:FREQ=MONTHLY;INTERVAL=2") == "每 2 個月")
+        #expect(SubscriptionSchedule.cyclePreset(for: "RRULE:FREQ=MONTHLY;INTERVAL=2") == nil)
+
+        // Tilt is deterministic per id and non-zero
+        let tilt = SubscriptionSchedule.stableTiltDegrees(for: "task-abc")
+        #expect(tilt == SubscriptionSchedule.stableTiltDegrees(for: "task-abc"))
+        #expect(abs(tilt) >= 2.0)
+    }
+
+    @Test func upcomingFallbackAndCurrencyGroupedAmountSort() async throws {
+        let api = try await makeAPI(now: d("2026-12-29").date(minute: 12 * 60, in: taipei))
+        _ = try await api.createTask(CreateTaskInput(
+            title: "音樂串流",
+            start: "2026-12-05",
+            allDay: true,
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "168", currency: "TWD")
+        ))
+        _ = try await api.createTask(CreateTaskInput(
+            title: "影音平台",
+            start: "2026-12-10",
+            allDay: true,
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "390", currency: "TWD")
+        ))
+        _ = try await api.createTask(CreateTaskInput(
+            title: "AI 助理",
+            start: "2026-12-03",
+            allDay: true,
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "20", currency: "USD")
+        ))
+        let all = try await api.listTasks(TaskQuery())
+        let decSummary = SubscriptionSchedule.monthSummary(tasks: all, month: d("2026-12-01"), today: d("2026-12-29"))
+        // All Dec charges are already billed on Dec 29.
+        #expect(decSummary.occurrences.filter { !$0.isBilled }.isEmpty)
+
+        let nextUp = SubscriptionSchedule.upcomingOccurrences(
+            tasks: all,
+            after: d("2026-12-31"),
+            today: d("2026-12-29")
+        )
+        #expect(nextUp.map(\.task.title) == ["AI 助理", "音樂串流", "影音平台"])
+        #expect(nextUp.map(\.billingDay) == [d("2027-01-03"), d("2027-01-05"), d("2027-01-10")])
+
+        let grouped = SubscriptionSchedule.groupByCurrencyForAmountSort(nextUp)
+        #expect(grouped.map(\.currency) == ["TWD", "USD"])
+        #expect(grouped[0].occurrences.map(\.task.title) == ["影音平台", "音樂串流"])
+        #expect(grouped[1].occurrences.map(\.task.title) == ["AI 助理"])
+    }
 }

@@ -510,4 +510,397 @@ public enum SubscriptionSchedule {
         }
         return SubscriptionMonthSummary(month: first, totalsByCurrency: sortedTotals, occurrences: occurrences)
     }
+
+    /// Decision when resuming a stopped subscription so skipped billing periods are never
+    /// retroactively counted as past charges.
+    public enum ResumeAction: Equatable, Sendable {
+        /// No billing date fell strictly between `UNTIL` and `today`; remove `UNTIL` in place.
+        case removeUntil(newRRule: String)
+        /// At least one billing date fell strictly between `UNTIL` and `today`; keep the
+        /// stopped task as history and create a new subscription starting on `today`.
+        case createNew(startDay: LocalDay, rrule: String)
+    }
+
+    /// Determines whether resuming a stopped subscription can remove `UNTIL` in place or must
+    /// preserve the stopped record as history and open a new subscription starting `today`.
+    public static func resumeAction(
+        start: LocalDay,
+        rrule: String,
+        today: LocalDay
+    ) -> ResumeAction? {
+        guard let rec = Subscription.validateRule(rrule),
+              let resumed = resumedRRule(rrule) else {
+            return nil
+        }
+        guard let until = rec.until else {
+            return .removeUntil(newRRule: resumed)
+        }
+        let gapStart = until.adding(days: 1)
+        let gapEnd = today.adding(days: -1)
+        if gapStart <= gapEnd {
+            let skipped = billingDays(start: start, rrule: resumed, in: gapStart...gapEnd, cap: 1)
+            if !skipped.isEmpty {
+                return .createNew(startDay: today, rrule: resumed)
+            }
+        }
+        return .removeUntil(newRRule: resumed)
+    }
+
+    /// Standard billing cycles offered in the subscription editor.
+    public enum CyclePreset: String, CaseIterable, Identifiable, Hashable, Sendable {
+        case weekly = "RRULE:FREQ=WEEKLY"
+        case monthly = "RRULE:FREQ=MONTHLY"
+        case quarterly = "RRULE:FREQ=MONTHLY;INTERVAL=3"
+        case semiannual = "RRULE:FREQ=MONTHLY;INTERVAL=6"
+        case yearly = "RRULE:FREQ=YEARLY"
+
+        public var id: String { rawValue }
+
+        public var rrule: String { rawValue }
+
+        public var label: String {
+            switch self {
+            case .weekly: "每週"
+            case .monthly: "每月"
+            case .quarterly: "每 3 個月"
+            case .semiannual: "每 6 個月"
+            case .yearly: "每年"
+            }
+        }
+    }
+
+    public static func cyclePreset(for rrule: String) -> CyclePreset? {
+        guard let rec = Subscription.validateRule(rrule) else { return nil }
+        switch (rec.frequency, rec.interval) {
+        case (.weekly, 1): return .weekly
+        case (.monthly, 1): return .monthly
+        case (.monthly, 3): return .quarterly
+        case (.monthly, 6): return .semiannual
+        case (.yearly, 1): return .yearly
+        default: return nil
+        }
+    }
+
+    /// Human-readable Traditional Chinese label for any valid subscription RRULE,
+    /// including unlisted stored intervals (e.g. `INTERVAL=2`).
+    public static func cycleLabel(for rrule: String) -> String {
+        if let preset = cyclePreset(for: rrule) {
+            return preset.label
+        }
+        guard let rec = Subscription.validateRule(rrule) else { return rrule }
+        switch rec.frequency {
+        case .weekly: return "每 \(rec.interval) 週"
+        case .monthly: return "每 \(rec.interval) 個月"
+        case .yearly: return "每 \(rec.interval) 年"
+        case .daily: return "每日"
+        }
+    }
+
+    /// Replaces frequency/interval with `newBaseRRule` while preserving any existing `UNTIL`.
+    public static func rrulePreservingUntil(from existing: String?, replacingWith newBaseRRule: String) -> String {
+        guard var next = Subscription.validateRule(newBaseRRule) else { return newBaseRRule }
+        if let existing, let until = untilDay(of: existing) {
+            next.until = until
+        }
+        return next.rrule
+    }
+
+    /// Sort mode for the subscription list below the calendar pad.
+    public enum SortMode: String, CaseIterable, Hashable, Sendable {
+        case date
+        case amount
+
+        public var label: String {
+            switch self {
+            case .date: "依日期"
+            case .amount: "依金額"
+            }
+        }
+    }
+
+    public struct CurrencyOccurrenceGroup: Hashable, Sendable, Identifiable {
+        public var currency: String
+        public var occurrences: [SubscriptionOccurrence]
+        public var id: String { currency }
+
+        public init(currency: String, occurrences: [SubscriptionOccurrence]) {
+            self.currency = currency
+            self.occurrences = occurrences
+        }
+    }
+
+    public static func sortOccurrences(
+        _ occurrences: [SubscriptionOccurrence],
+        by mode: SortMode
+    ) -> [SubscriptionOccurrence] {
+        switch mode {
+        case .date:
+            return occurrences.sorted { a, b in
+                if a.billingDay != b.billingDay { return a.billingDay < b.billingDay }
+                if a.task.sortKey != b.task.sortKey { return a.task.sortKey < b.task.sortKey }
+                return a.task.id < b.task.id
+            }
+        case .amount:
+            return occurrences.sorted { a, b in
+                if a.subscription.currency != b.subscription.currency {
+                    return currencyOrderIndex(a.subscription.currency) < currencyOrderIndex(b.subscription.currency)
+                }
+                let aAmt = a.subscription.decimalAmount ?? .zero
+                let bAmt = b.subscription.decimalAmount ?? .zero
+                if aAmt != bAmt { return aAmt > bAmt }
+                if a.billingDay != b.billingDay { return a.billingDay < b.billingDay }
+                return a.task.id < b.task.id
+            }
+        }
+    }
+
+    /// Groups occurrences by currency (each sorted by descending amount) when sorting by amount
+    /// across multiple currencies.
+    public static func groupByCurrencyForAmountSort(
+        _ occurrences: [SubscriptionOccurrence]
+    ) -> [CurrencyOccurrenceGroup] {
+        let sorted = sortOccurrences(occurrences, by: .amount)
+        var groups: [CurrencyOccurrenceGroup] = []
+        for occ in sorted {
+            if let last = groups.last, last.currency == occ.subscription.currency {
+                groups[groups.count - 1].occurrences.append(occ)
+            } else {
+                groups.append(CurrencyOccurrenceGroup(currency: occ.subscription.currency, occurrences: [occ]))
+            }
+        }
+        return groups
+    }
+
+    /// Next upcoming billing occurrence strictly after `exclusiveAfter` for each active subscription,
+    /// used when the current calendar month has no remaining charges.
+    public static func upcomingOccurrences(
+        tasks: [TodoTask],
+        after exclusiveAfter: LocalDay,
+        today: LocalDay,
+        limit: Int = 12
+    ) -> [SubscriptionOccurrence] {
+        guard limit > 0 else { return [] }
+        let searchFrom = exclusiveAfter.adding(days: 1)
+        var out: [SubscriptionOccurrence] = []
+        for task in tasks {
+            guard task.deletedAt == nil,
+                  !task.isCompleted,
+                  let sub = task.subscription,
+                  let startDay = task.schedule?.startDay,
+                  let rrule = task.repeat,
+                  !isStopped(rrule, on: today),
+                  let nextDay = nextBillingDay(start: startDay, rrule: rrule, onOrAfter: searchFrom) else {
+                continue
+            }
+            out.append(SubscriptionOccurrence(
+                task: task,
+                subscription: sub,
+                billingDay: nextDay,
+                isBilled: nextDay < today,
+                isToday: nextDay == today
+            ))
+        }
+        return Array(sortOccurrences(out, by: .date).prefix(limit))
+    }
+
+    /// Active (non-deleted) subscriptions that have been stopped (`UNTIL <= today`).
+    public static func stoppedSubscriptions(from tasks: [TodoTask], today: LocalDay) -> [TodoTask] {
+        tasks.filter { task in
+            guard task.deletedAt == nil,
+                  !task.isCompleted,
+                  task.isSubscription,
+                  let rrule = task.repeat else {
+                return false
+            }
+            return isStopped(rrule, on: today)
+        }
+        .sorted { a, b in
+            let au = a.repeat.flatMap(untilDay(of:))
+            let bu = b.repeat.flatMap(untilDay(of:))
+            if au != bu {
+                switch (au, bu) {
+                case let (l?, r?): return l > r
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): break
+                }
+            }
+            return a.sortKey < b.sortKey
+        }
+    }
+
+    /// Common currencies ordered with TWD, JPY, USD first as requested.
+    public static let commonCurrencies: [(code: String, name: String)] = [
+        ("TWD", "新台幣 (TWD)"),
+        ("JPY", "日圓 (JPY)"),
+        ("USD", "美元 (USD)"),
+        ("EUR", "歐元 (EUR)"),
+        ("HKD", "港幣 (HKD)"),
+        ("GBP", "英鎊 (GBP)"),
+        ("CNY", "人民幣 (CNY)"),
+        ("KRW", "韓元 (KRW)"),
+        ("SGD", "新加坡幣 (SGD)"),
+        ("AUD", "澳幣 (AUD)"),
+        ("CAD", "加幣 (CAD)"),
+        ("CHF", "瑞士法郎 (CHF)"),
+    ]
+
+    private static let zeroDecimalCurrencies: Set<String> = [
+        "TWD", "JPY", "KRW", "VND", "IDR", "HUF", "CLP", "ISK", "PYG", "UGX", "RWF", "XOF", "XAF", "XPF",
+    ]
+    private static let threeDecimalCurrencies: Set<String> = [
+        "KWD", "BHD", "OMR", "JOD", "TND", "IQD", "LYD",
+    ]
+
+    public static func currencyOrderIndex(_ currency: String) -> Int {
+        if let idx = commonCurrencies.firstIndex(where: { $0.code == currency }) {
+            return idx
+        }
+        return commonCurrencies.count
+    }
+
+    public static func currencyDecimalPlaces(_ currency: String) -> Int {
+        if zeroDecimalCurrencies.contains(currency) { return 0 }
+        if threeDecimalCurrencies.contains(currency) { return 3 }
+        return 2
+    }
+
+    public static func currencySymbol(_ currency: String) -> String {
+        switch currency {
+        case "TWD": "NT$"
+        case "JPY": "¥"
+        case "USD": "$"
+        case "EUR": "€"
+        case "GBP": "£"
+        case "HKD": "HK$"
+        case "CNY": "CN¥"
+        case "KRW": "₩"
+        case "SGD": "S$"
+        case "AUD": "A$"
+        case "CAD": "C$"
+        case "CHF": "CHF "
+        default: "\(currency) "
+        }
+    }
+
+    /// Formats a `Decimal` amount using exact decimal arithmetic and currency-appropriate
+    /// fraction digits (none for TWD/JPY, 2 for USD/EUR/etc.).
+    public static func formatAmount(_ amount: Decimal, currency: String) -> String {
+        let decimals = currencyDecimalPlaces(currency)
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.decimalSeparator = "."
+        formatter.minimumFractionDigits = decimals
+        formatter.maximumFractionDigits = decimals
+        let number = NSDecimalNumber(decimal: amount)
+        let body = formatter.string(from: number) ?? number.stringValue
+        return currencySymbol(currency) + body
+    }
+
+    /// Parses user-entered amount text using the active locale's decimal separator (also accepting `.`),
+    /// returning a canonical dot-decimal string validated by `Subscription.isValidAmount`.
+    public static func parseAmount(_ raw: String, locale: Locale = .current) -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        s = s.replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\u{00A0}", with: "")
+            .replacingOccurrences(of: "\u{202F}", with: "")
+        let decSep = locale.decimalSeparator ?? "."
+        let grpSep = locale.groupingSeparator
+        if let grpSep, grpSep != decSep {
+            s = s.replacingOccurrences(of: grpSep, with: "")
+        }
+        if decSep != "." {
+            if s.contains(decSep) {
+                s = s.replacingOccurrences(of: decSep, with: ".")
+            }
+        }
+        // Reject negative signs or scientific notation explicitly.
+        guard !s.hasPrefix("-"), !s.hasPrefix("+") else { return nil }
+        if s.hasPrefix(".") {
+            s = "0" + s
+        }
+        let parts = s.split(separator: ".", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 1 || parts.count == 2 else { return nil }
+        let intDigits = String(parts[0])
+        guard !intDigits.isEmpty, intDigits.allSatisfy(\.isASCII), intDigits.allSatisfy(\.isNumber) else {
+            return nil
+        }
+        let trimmedInt = String(intDigits.drop(while: { $0 == "0" }))
+        let normalizedInt = trimmedInt.isEmpty ? "0" : trimmedInt
+        let canonical: String
+        if parts.count == 2 {
+            let fracDigits = String(parts[1])
+            guard !fracDigits.isEmpty, fracDigits.allSatisfy(\.isASCII), fracDigits.allSatisfy(\.isNumber) else {
+                return nil
+            }
+            canonical = "\(normalizedInt).\(fracDigits)"
+        } else {
+            canonical = normalizedInt
+        }
+        return Subscription.isValidAmount(canonical) ? canonical : nil
+    }
+
+    /// Stable FNV-1a 64-bit hash used for deterministic icon tilt and fallback colors.
+    private static func fnv1a(_ text: String) -> UInt64 {
+        var hash: UInt64 = 14695981039346656037
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return hash
+    }
+
+    private static let tiltAngles: [Double] = [-5.5, -4.2, -2.8, 2.8, 4.2, 5.5]
+
+    /// Stable slight tilt angle in degrees per subscription task (never random per render).
+    public static func stableTiltDegrees(for taskId: String) -> Double {
+        let h = fnv1a(taskId)
+        return tiltAngles[Int(h % UInt64(tiltAngles.count))]
+    }
+
+    /// Stable palette index for first-letter fallback icon color.
+    public static func fallbackColorIndex(for title: String, paletteCount: Int) -> Int {
+        guard paletteCount > 0 else { return 0 }
+        let key = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return Int(fnv1a(key) % UInt64(paletteCount))
+    }
+
+    /// Formats a billing date for subscription rows, e.g. `"明天 · 1月18日 週一"` or `"1月18日 週一"`.
+    public static func relativeBillingDateText(_ day: LocalDay, today: LocalDay) -> String {
+        let weekday = "週" + LocalDay.weekdaySymbols[day.weekday]
+        let datePart = day.year == today.year
+            ? "\(day.month)月\(day.day)日 \(weekday)"
+            : "\(day.year)年\(day.month)月\(day.day)日 \(weekday)"
+        let diff = today.days(until: day)
+        switch diff {
+        case 0: return "今天 · \(datePart)"
+        case 1: return "明天 · \(datePart)"
+        case -1: return "昨天 · \(datePart)"
+        default: return datePart
+        }
+    }
+
+    /// VoiceOver label for a calendar day cell with one or more subscription charges,
+    /// e.g. `"1月15日，Spotify，已扣款"`.
+    public static func dayCellAccessibilityLabel(
+        day: LocalDay,
+        occurrences: [SubscriptionOccurrence],
+        isToday: Bool
+    ) -> String {
+        var parts = ["\(day.month)月\(day.day)日"]
+        if isToday { parts.append("今天") }
+        for occ in occurrences {
+            parts.append(occ.task.title)
+            if occ.isBilled {
+                parts.append("已扣款")
+            } else if occ.isToday {
+                parts.append("今天扣款")
+            }
+        }
+        return parts.joined(separator: "，")
+    }
 }

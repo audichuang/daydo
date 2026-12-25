@@ -53,7 +53,16 @@ struct AgendaRow: View {
         let project = model.project(task.projectId)
         let owner = partnerOwner(for: task, show: showOwnerAvatar, members: model.members)
         return HStack(alignment: .top, spacing: 0) {
-            if isProjected {
+            if task.isSubscription {
+                SubscriptionIconView(
+                    icon: task.subscription?.icon,
+                    title: task.title,
+                    size: SubscriptionMetrics.searchRowIconSize
+                )
+                .padding(.top, 10)
+                .frame(width: 44, alignment: .top)
+                .accessibilityHidden(true)
+            } else if isProjected {
                 Image(systemName: "repeat")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.flatRowTertiary)
@@ -141,7 +150,15 @@ struct AgendaRow: View {
         let project = model.project(task.projectId)
         let owner = partnerOwner(for: task, show: showOwnerAvatar, members: model.members)
         return HStack(alignment: .top, spacing: 12) {
-            if isProjected {
+            if task.isSubscription {
+                SubscriptionIconView(
+                    icon: task.subscription?.icon,
+                    title: task.title,
+                    size: SubscriptionMetrics.searchRowIconSize
+                )
+                .frame(width: 32, height: 34)
+                .accessibilityHidden(true)
+            } else if isProjected {
                 Image(systemName: "repeat")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.textTertiary)
@@ -224,7 +241,16 @@ struct TimelineAgendaRow: View {
             .frame(width: 48 * textScale, alignment: .trailing)
             .padding(.top, 12)
             VStack(spacing: 0) {
-                Circle().strokeBorder(isProjected ? Palette.textTertiary : Palette.textSecondary, lineWidth: 1.5).frame(width: 14, height: 14).padding(.top, 16)
+                if task.isSubscription {
+                    SubscriptionIconView(
+                        icon: task.subscription?.icon,
+                        title: task.title,
+                        size: SubscriptionMetrics.calendarInlineIconSize
+                    )
+                    .padding(.top, 15)
+                } else {
+                    Circle().strokeBorder(isProjected ? Palette.textTertiary : Palette.textSecondary, lineWidth: 1.5).frame(width: 14, height: 14).padding(.top, 16)
+                }
                 if !last { Rectangle().fill(Palette.separator).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             .frame(width: 14)

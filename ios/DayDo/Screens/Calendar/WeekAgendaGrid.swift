@@ -309,6 +309,13 @@ struct WeekAgendaGrid: View {
                 Rectangle()
                     .fill(Palette.eventBarStripe(colorHex, completed: isDone))
                     .frame(width: 2.5)
+                if task.isSubscription {
+                    SubscriptionIconView(
+                        icon: task.subscription?.icon,
+                        title: task.title,
+                        size: min(rowHeight - 4, SubscriptionMetrics.calendarInlineIconSize)
+                    )
+                }
                 Text(task.title)
                     .font(.system(size: titleFontSize, weight: .medium))
                     .foregroundStyle(Palette.eventBarText(colorHex, completed: isDone))

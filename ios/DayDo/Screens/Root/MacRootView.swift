@@ -42,6 +42,7 @@ struct MacRootView: View {
                 switch shown {
                 case .tasks: tasksColumns
                 case .calendar: NavigationStack(path: $calendarPath) { CalendarScreen() }
+                case .subscriptions: SubscriptionsScreen()
                 case .settings: SettingsScreen()
                 case .search: EmptyView()
                 }

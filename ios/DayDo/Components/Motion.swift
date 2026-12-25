@@ -113,6 +113,19 @@ enum Motion {
         reduced: .easeOut(duration: 0.25)
     )
 
+    /// Subscription desk-pad month page-curl roll over the wire rings (~0.65s).
+    static let pageCurlDuration: Double = 0.65
+    static let pageCurl = MotionToken(
+        full: .timingCurve(0.24, 0.08, 0.22, 1.0, duration: pageCurlDuration),
+        reduced: .easeOut(duration: 0.18)
+    )
+
+    /// Tactile pop when selecting a charge day on the subscription calendar.
+    static let subscriptionPop = MotionToken(
+        full: .spring(response: 0.28, dampingFraction: 0.62),
+        reduced: .easeOut(duration: 0.15)
+    )
+
     static func rowTransition(_ reduceMotion: Bool) -> AnyTransition {
         reduceMotion
             ? .opacity

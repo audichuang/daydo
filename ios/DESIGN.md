@@ -12,6 +12,7 @@
 - 滑動動作圓鈕（淺深色固定同色）：白圖示用 `Palette.swipeForeground`（置頂黃底用深色 `Palette.swipePinText` `#1A1206`）；清單抽屜用 `swipePin`（`#F7B500`）、`swipeEdit`（`#FF8A1E`）、`swipeDelete`（`#F2555A`）；任務列右滑用 `swipeComplete`（`#2BB673`），左滑用 `swipeDate`（`#4772FA`）、`swipeMove`（`#8B6CE8`）、`swipeDelete`（`#F2555A`）。
 - 重複任務未來預覽：日曆長條、時間區塊、週清單與 Widget 的未來發生日使用 `Palette.projectedOccurrenceOpacity`（0.65，與 `CalendarProjection.projectedOccurrenceOpacity` 共用）淡化呈現；清單列不顯示勾選框，標題與日期採次要／註記灰階。
 - 深色值不動。改版只調淺色，深色是使用者已經習慣的樣子。
+- 訂閱桌曆紙卡：`Palette.paperCard`（淺色 `#FFFFFF`／深色 `#1C1D20`）、背面捲頁 `Palette.paperBack`（`#F6F6F8`／`#25272B`）、底部露出的紙緣 `Palette.paperStackMid`／`paperStackBack`、活頁環金屬漸層 `Palette.paperRingMetalLight`／`Mid`／`Dark` 與裝訂孔 `Palette.paperPunchHole`；已扣款角標勾選 `Palette.subscriptionBilled`（淺色 `#22A06B`／深色 `#34D399`）；今天實心圈 `Palette.subscriptionTodayFill`／`subscriptionTodayText`；無圖示服務首字底色走 `Palette.subscriptionFallbackColor(for:)`。
 
 ## 灰字三階
 
@@ -50,6 +51,8 @@
 ## 圓角
 
 只用 6 種：28 sheet、16 卡片、12 內層卡與輸入框、8 控制項、6 Mac 工具列按鈕（桌面慣例）、4 日曆長條與檔案徽章；圓的用 `Capsule`／`Circle`。`cornerRadius:` 與 `.card(` 後的數字由 `ArchitectureTests` 擋。
+
+訂閱頁額外視覺常數收在 `SubscriptionMetrics`（`Theme.swift`）：桌曆紙卡圓角 `padCornerRadius`（20）；服務圖示連續圓角比例 `iconCornerRatio`（邊長的 0.24）；尺寸依場域分別為桌曆格手機 `34pt`／大螢幕 `46pt`、列表列 `38pt`、挑選器 `44pt`、編輯頁主圖示 `76pt`、主日曆長條 `14pt`、搜尋列 `22pt`；頁首大金額字級手機 `42pt`／大螢幕 `38pt`（多幣別 `32pt`），角標日期字級手機 `10pt`／大螢幕 `11pt`。
 
 ## 間距
 

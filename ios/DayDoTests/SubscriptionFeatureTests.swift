@@ -1,0 +1,215 @@
+import UIKit
+import XCTest
+@testable import DayDo
+import DayDoCore
+
+@MainActor
+final class SubscriptionFeatureTests: XCTestCase {
+    private func makeModel(isMac: Bool = false) async throws -> (AppModel, DeviceStore) {
+        let store = try DeviceStore.inMemory()
+        try await store.bootstrap()
+        let model = AppModel(
+            store: store,
+            tokenStore: InMemorySyncTokenStore(),
+            syncEnabled: false,
+            isMac: isMac
+        )
+        await model.reloadData()
+        model.isSignedIn = true
+        model.ready = true
+        return (model, store)
+    }
+
+    func testSubscriptionRoutingAcrossEntryPointsAndShells() async throws {
+        for isMac in [false, true] {
+            let (model, store) = try await makeModel(isMac: isMac)
+            let subTask = try await store.api.createTask(CreateTaskInput(
+                title: "音樂串流",
+                schedule: .allDay(model.today),
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(amount: "168", currency: "TWD", icon: .emoji("🎵"))
+            ))
+            let normalTask = try await store.api.createTask(CreateTaskInput(
+                title: "一般任務",
+                schedule: .allDay(model.today)
+            ))
+            await model.reloadData()
+
+            XCTAssertTrue(model.isSubscriptionTask(subTask.id))
+            XCTAssertFalse(model.isSubscriptionTask(normalTask.id))
+
+            // 1. openTask routes subscriptions to the subscription editor instead of TaskDetailSheet/inline detail.
+            model.setInlineTaskDetailSupported(true)
+            model.tab = .search
+            model.openTask(subTask.id)
+            XCTAssertEqual(model.editingSubscription, .edit(taskId: subTask.id))
+            XCTAssertNil(model.detailTaskId)
+            XCTAssertNil(model.selectedTaskId)
+            XCTAssertNil(model.searchInspectorTaskId)
+            XCTAssertTrue(model.hasActiveRootSheet)
+
+            // 2. Notification arriving while subscription editor is open queues behind it and flushes on dismiss.
+            model.openDetailFromNotification(normalTask.id)
+            XCTAssertEqual(model.pendingDetailTaskId, normalTask.id)
+            XCTAssertNil(model.detailTaskId)
+
+            model.dismissSubscriptionEditor()
+            XCTAssertFalse(model.hasActiveRootSheet)
+            model.flushPendingPresentations()
+            XCTAssertNil(model.pendingDetailTaskId)
+            // Normal task opens through regular task detail routing (search inline or sheet).
+            XCTAssertTrue(model.searchInspectorTaskId == normalTask.id || model.detailTaskId == normalTask.id)
+            model.dismissDetailSheet()
+            model.closeInlineDetail(.search, showing: normalTask.id)
+
+            // 3. openCalendarTask routes subscriptions to the subscription editor instead of calendar inspector.
+            model.tab = .calendar
+            model.openCalendarTask(subTask.id)
+            XCTAssertEqual(model.editingSubscription, .edit(taskId: subTask.id))
+            XCTAssertNil(model.calendarInspectorTaskId)
+            model.dismissSubscriptionEditor()
+
+            // 4. openDetailFromNotification & widget task deep link route subscriptions to the subscription editor.
+            model.openDetailFromNotification(subTask.id)
+            XCTAssertEqual(model.editingSubscription, .edit(taskId: subTask.id))
+            XCTAssertNil(model.detailTaskId)
+            model.dismissSubscriptionEditor()
+
+            model.handleWidgetDeepLink(.task(subTask.id))
+            XCTAssertEqual(model.editingSubscription, .edit(taskId: subTask.id))
+            XCTAssertNil(model.detailTaskId)
+            model.dismissSubscriptionEditor()
+
+            // 5. toggleComplete is a no-op for subscription tasks.
+            model.toggleComplete(subTask)
+            await model.waitForCompletions()
+            let reloaded = try await store.api.getTask(id: subTask.id)
+            XCTAssertFalse(reloaded.isCompleted)
+        }
+    }
+
+    func testDeleteProjectConfirmationMentionsSubscriptions() async throws {
+        let (model, store) = try await makeModel()
+        let work = try await store.api.createProject(CreateProjectInput(name: "工具"))
+        await model.reloadData()
+        let emptyProject = try XCTUnwrap(model.project(work.id))
+        XCTAssertFalse(model.deleteProjectConfirmationMessage(for: emptyProject).contains("訂閱"))
+
+        _ = try await store.api.createTask(CreateTaskInput(
+            projectId: work.id,
+            title: "筆記工具",
+            schedule: .allDay(model.today),
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "10", currency: "USD")
+        ))
+        await model.reloadData()
+        let withSubOnly = try XCTUnwrap(model.project(work.id))
+        let msgSubOnly = model.deleteProjectConfirmationMessage(for: withSubOnly)
+        XCTAssertTrue(msgSubOnly.contains("1 項訂閱"), msgSubOnly)
+
+        _ = try await store.api.createTask(CreateTaskInput(
+            projectId: work.id,
+            title: "一般任務"
+        ))
+        await model.reloadData()
+        let withBoth = try XCTUnwrap(model.project(work.id))
+        let msgBoth = model.deleteProjectConfirmationMessage(for: withBoth)
+        XCTAssertTrue(msgBoth.contains("1 項任務"), msgBoth)
+        XCTAssertTrue(msgBoth.contains("1 項訂閱"), msgBoth)
+    }
+
+    func testIconEncodingRespectsSizeAndBase64Limit() async throws {
+        // Generate a large high-frequency noisy non-square image (640x400) to stress JPEG encoding.
+        let size = CGSize(width: 640, height: 400)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let noisy = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            var seed: UInt64 = 123456789
+            for y in stride(from: 0, to: 400, by: 4) {
+                for x in stride(from: 0, to: 640, by: 4) {
+                    seed = seed &* 6364136223846793005 &+ 1
+                    let r = CGFloat((seed >> 16) & 0xFF) / 255
+                    let g = CGFloat((seed >> 24) & 0xFF) / 255
+                    let b = CGFloat((seed >> 32) & 0xFF) / 255
+                    UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: x, y: y, width: 4, height: 4))
+                }
+            }
+        }
+
+        let b64 = try XCTUnwrap(SubscriptionIconCache.encodeSquareJPEG(from: noisy))
+        XCTAssertLessThanOrEqual(b64.count, Subscription.maxImageBase64Length)
+        XCTAssertTrue(Subscription.isValidBase64Image(b64))
+
+        let maybeDecoded = await SubscriptionIconCache.shared.decodeImage(base64: b64)
+        let decoded = try XCTUnwrap(maybeDecoded)
+        XCTAssertEqual(decoded.size.width, decoded.size.height)
+        XCTAssertLessThanOrEqual(decoded.size.width, CGFloat(SubscriptionIconCache.targetPixelSize))
+
+        // Tiny limit triggers adaptive compression/downscaling and still stays within bound.
+        let tight = try XCTUnwrap(SubscriptionIconCache.encodeSquareJPEG(from: noisy, maxBase64Length: 6_000))
+        XCTAssertLessThanOrEqual(tight.count, 6_000)
+        XCTAssertTrue(Subscription.isValidBase64Image(tight))
+    }
+
+    func testAppStoreSearchURLCountryFallbackAndParsing() throws {
+        XCTAssertEqual(AppStoreSearchResponse.resolvedCountryCode(locale: Locale(identifier: "zh_TW")), "tw")
+        XCTAssertEqual(AppStoreSearchResponse.resolvedCountryCode(locale: Locale(identifier: "ja_JP")), "jp")
+        XCTAssertEqual(AppStoreSearchResponse.resolvedCountryCode(locale: Locale(identifier: "en_AQ")), "tw")
+
+        let url = try XCTUnwrap(AppStoreSearchResponse.searchURL(term: "Spotify", country: "tw", limit: 12))
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.host, "itunes.apple.com")
+        XCTAssertEqual(components.path, "/search")
+        let queryMap = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(queryMap, ["term": "Spotify", "entity": "software", "limit": "12", "country": "tw"])
+        XCTAssertNil(AppStoreSearchResponse.searchURL(term: "   ", country: "tw"))
+
+        let sampleJSON = """
+        {
+          "resultCount": 4,
+          "results": [
+            {
+              "trackId": 324684580,
+              "trackName": "Spotify: Music and Podcasts",
+              "artworkUrl512": "https://is1-ssl.mzstatic.com/image/512.jpg",
+              "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100.jpg"
+            },
+            {
+              "trackId": 324684580,
+              "trackName": "Spotify Duplicate",
+              "artworkUrl100": "https://is1-ssl.mzstatic.com/image/dup.jpg"
+            },
+            {
+              "trackId": 1002,
+              "trackName": "Insecure App",
+              "artworkUrl100": "http://example.com/icon.jpg"
+            },
+            {
+              "trackId": 1003,
+              "trackName": "Fallback Artwork App",
+              "artworkUrl60": "https://is1-ssl.mzstatic.com/image/60.jpg"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let parsed = try AppStoreSearchResponse.parse(data: sampleJSON)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertEqual(parsed[0].id, 324684580)
+        XCTAssertEqual(parsed[0].name, "Spotify: Music and Podcasts")
+        XCTAssertEqual(parsed[0].artworkURL.absoluteString, "https://is1-ssl.mzstatic.com/image/512.jpg")
+        XCTAssertEqual(parsed[1].id, 1003)
+        XCTAssertEqual(parsed[1].artworkURL.absoluteString, "https://is1-ssl.mzstatic.com/image/60.jpg")
+    }
+
+    func testStubAppStoreSearchReturnsValidLocalEncodedIcon() async throws {
+        let results = try await StubAppStoreIconSearch.shared.search(term: "音樂")
+        XCTAssertFalse(results.isEmpty)
+        let first = try XCTUnwrap(results.first)
+        let b64 = try await StubAppStoreIconSearch.shared.fetchEncodedIcon(for: first)
+        XCTAssertTrue(Subscription.isValidBase64Image(b64))
+        XCTAssertLessThanOrEqual(b64.count, Subscription.maxImageBase64Length)
+    }
+}

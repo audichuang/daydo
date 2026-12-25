@@ -28,6 +28,13 @@ struct PadIconRail: View {
                 identifier: "rail.calendar"
             )
             tabButton(
+                .subscriptions,
+                label: "訂閱",
+                icon: "creditcard",
+                selectedIcon: "creditcard.fill",
+                identifier: "rail.subscriptions"
+            )
+            tabButton(
                 .search,
                 label: "搜尋",
                 icon: "magnifyingglass",

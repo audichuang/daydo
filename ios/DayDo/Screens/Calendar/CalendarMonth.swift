@@ -56,6 +56,8 @@ struct WeekRowBar: Equatable {
     var colorHex: String?
     var isCompleted: Bool
     var isProjected: Bool = false
+    var isSubscription: Bool = false
+    var subscriptionIcon: SubscriptionIcon? = nil
     /// Regular (iPad/Mac) leading time prefix ("10:00 ") for single-day timed events.
     var leadingTimePrefix: String
     var startColumn: Int
@@ -263,6 +265,8 @@ final class CalendarDerivedCache {
                     colorHex: map[bar.task.projectId],
                     isCompleted: bar.task.isCompleted,
                     isProjected: projected,
+                    isSubscription: bar.task.isSubscription,
+                    subscriptionIcon: bar.task.subscription?.icon,
                     leadingTimePrefix: leadingPrefix,
                     startColumn: bar.startColumn,
                     endColumn: bar.endColumn,
@@ -620,14 +624,22 @@ struct WeekRow: View, Equatable {
                     Button(action: { open(bar.taskId) }) {
                         HStack(spacing: 0) {
                             Rectangle().fill(Palette.eventBarStripe(bar.colorHex, completed: done)).frame(width: stripeWidth)
+                            if bar.isSubscription {
+                                SubscriptionIconView(
+                                    icon: bar.subscriptionIcon,
+                                    title: bar.title,
+                                    size: min(barHeight - 2, SubscriptionMetrics.calendarInlineIconSize)
+                                )
+                                .padding(.leading, 3)
+                            }
                             if fillsHeight {
                                 titleText
                                     .monospacedDigit()
-                                    .padding(.leading, 4)
+                                    .padding(.leading, bar.isSubscription ? 3 : 4)
                                     .padding(.trailing, 3)
                             } else {
                                 titleText
-                                    .padding(.leading, 3)
+                                    .padding(.leading, bar.isSubscription ? 2 : 3)
                                     .padding(.trailing, 3)
                             }
                             Spacer(minLength: 0)

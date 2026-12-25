@@ -85,6 +85,9 @@ enum DebugLaunch {
         case "compose": model.composing = ComposeRequest(day: model.today)
         case "settings": model.tab = .settings
 #if DEBUG
+        case "subscriptions":
+            await seedSubscriptions(into: model)
+            model.tab = .subscriptions
         case "invite":
             model.invitePrompt = PendingInvitePrompt(
                 code: "preview",
@@ -101,4 +104,91 @@ enum DebugLaunch {
         default: break
         }
     }
+
+#if DEBUG
+    private static func seedSubscriptions(into model: AppModel) async {
+        let today = model.today
+        let cloudIcon = SubscriptionIconCache.makeSymbolIconBase64(symbol: "icloud.fill", backgroundRGB: (0.18, 0.54, 0.94))
+        let musicIcon = SubscriptionIconCache.makeSymbolIconBase64(symbol: "music.note", backgroundRGB: (0.12, 0.72, 0.36))
+        let videoIcon = SubscriptionIconCache.makeSymbolIconBase64(symbol: "play.rectangle.fill", backgroundRGB: (0.86, 0.16, 0.18))
+
+        let billedDay: LocalDay = today.day > 3
+            ? LocalDay(year: today.year, month: today.month, day: max(1, today.day - 3))
+            : today.adding(days: -5)
+        let upcomingOne = today.adding(days: 2)
+        let stackedDay = today.adding(days: 5)
+        let stoppedStart = today.adding(months: -2)
+        let stoppedUntil = today.adding(days: -7)
+        let stoppedRRule = SubscriptionSchedule.stoppedRRule("RRULE:FREQ=MONTHLY", on: stoppedUntil)
+            ?? "RRULE:FREQ=MONTHLY"
+
+        let seeds: [CreateTaskInput] = [
+            CreateTaskInput(
+                title: "雲端空間",
+                content: "200GB 家庭方案",
+                schedule: .allDay(billedDay),
+                reminders: [Reminder(offsetSeconds: -15 * 3600).trigger],
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(
+                    amount: "90",
+                    currency: "TWD",
+                    icon: cloudIcon.map(SubscriptionIcon.image) ?? .emoji("☁️")
+                )
+            ),
+            CreateTaskInput(
+                title: "音樂串流",
+                content: "家庭共享",
+                schedule: .allDay(today),
+                reminders: [Reminder(offsetSeconds: 9 * 3600).trigger],
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(
+                    amount: "168",
+                    currency: "TWD",
+                    icon: musicIcon.map(SubscriptionIcon.image) ?? .emoji("🎵")
+                )
+            ),
+            CreateTaskInput(
+                title: "影音平台",
+                content: "標準方案",
+                schedule: .allDay(upcomingOne),
+                reminders: [Reminder(offsetSeconds: -15 * 3600).trigger],
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(
+                    amount: "390",
+                    currency: "TWD",
+                    icon: videoIcon.map(SubscriptionIcon.image) ?? .emoji("🎬")
+                )
+            ),
+            CreateTaskInput(
+                title: "AI 助理",
+                content: "Plus 月付",
+                schedule: .allDay(stackedDay),
+                reminders: [],
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(amount: "20.00", currency: "USD", icon: .emoji("✨"))
+            ),
+            CreateTaskInput(
+                title: "筆記工具",
+                content: "雲端同步",
+                schedule: .allDay(stackedDay),
+                reminders: [],
+                repeat: "RRULE:FREQ=MONTHLY",
+                subscription: Subscription(amount: "10.00", currency: "USD", icon: .emoji("📝"))
+            ),
+            CreateTaskInput(
+                title: "健身房會員",
+                content: "暫停使用",
+                schedule: .allDay(stoppedStart),
+                reminders: [],
+                repeat: stoppedRRule,
+                subscription: Subscription(amount: "1288", currency: "TWD", icon: .emoji("🏋️"))
+            ),
+        ]
+
+        for input in seeds {
+            _ = try? await model.api.createTask(input)
+        }
+        await model.reloadData()
+    }
+#endif
 }

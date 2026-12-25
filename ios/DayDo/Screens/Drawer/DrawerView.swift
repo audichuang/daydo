@@ -190,6 +190,20 @@ struct DrawerView: View {
                     if model.projects.contains(where: \.isShared) {
                         smartRow(.assigned, "指派給我", "person", model.counts.assignedToMe)
                     }
+                    if !isSidebar {
+                        row(
+                            icon: Image(systemName: "creditcard"),
+                            title: "訂閱",
+                            count: nil,
+                            current: model.tab == .subscriptions,
+                            indent: false
+                        ) {
+                            swipedId = nil
+                            model.tab = .subscriptions
+                            close()
+                        }
+                        .accessibilityIdentifier("drawer.subscriptions")
+                    }
 
                     HStack {
                         Text("清單").txt(12, .semibold).foregroundStyle(Palette.textTertiary)
@@ -296,7 +310,7 @@ struct DrawerView: View {
             .disabled(renameText.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .confirmationDialog(
-            "刪除「\(deletingProject?.name ?? "")」？清單內的任務會移到垃圾桶。",
+            deletingProject.map { model.deleteProjectConfirmationMessage(for: $0) } ?? "",
             isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }),
             titleVisibility: .visible
         ) {

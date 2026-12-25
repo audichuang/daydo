@@ -26,6 +26,8 @@ struct RegularSplitView: View {
             PadTaskColumns()
         case .calendar:
             CalendarScreen()
+        case .subscriptions:
+            SubscriptionsScreen()
         case .search:
             PadSearchColumns(path: $searchPath)
         case .settings:

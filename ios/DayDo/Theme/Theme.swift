@@ -51,6 +51,38 @@ enum Palette {
     static let stickyBackground = dynamic(dark: "#2B2617", light: "#FFF7D1")
     static let stickySeparator = dynamic(dark: "#403923", light: "#EDE0A8")
     static let stickyControl = dynamic(dark: "#3A331E", light: "#F5E9B4")
+    // Subscription desk-pad paper and metallic wire rings (light + dark equivalents).
+    static let paperCard = dynamic(dark: "#1C1D20", light: "#FFFFFF")
+    static let paperBack = dynamic(dark: "#25272B", light: "#F6F6F8")
+    static let paperCurlHighlight = dynamic(dark: "#383B42", light: "#FFFFFF")
+    static let paperCurlCrease = dynamic(dark: "#181A1E", light: "#DFE2E7")
+    static let paperCurlRim = dynamic(dark: "#4A4E57", light: "#CFD4DC")
+    static let paperCurlCastShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.48, lightAlpha: 0.18)
+    static let paperStackMid = dynamic(dark: "#16171A", light: "#F7F8FA")
+    static let paperStackBack = dynamic(dark: "#121316", light: "#ECEEF1")
+    static let paperShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.48, lightAlpha: 0.08)
+    static let paperEdgeBorder = dynamic(dark: "#2A2D32", light: "#E5E7EB")
+    static let paperRingMetalLight = dynamic(dark: "#80868E", light: "#F0F2F5")
+    static let paperRingMetalMid = dynamic(dark: "#565B63", light: "#B8BDC4")
+    static let paperRingMetalDark = dynamic(dark: "#32363C", light: "#7C828B")
+    static let paperPunchHole = dynamic(dark: "#0B0C0E", light: "#C6CBD2")
+    static let paperPunchRim = dynamic(dark: "#2E3136", light: "#FFFFFF")
+    static let subscriptionBilled = dynamic(dark: "#34D399", light: "#22A06B")
+    static let subscriptionTodayFill = dynamic(dark: "#F1F3F2", light: "#111314")
+    static let subscriptionTodayText = dynamic(dark: "#0E0F10", light: "#FFFFFF")
+    static let subscriptionBadgeShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.38, lightAlpha: 0.14)
+    static let subscriptionFallbackPalette: [String] = [
+        "#E05A47", "#E68A2E", "#2F9E68", "#2E86DE",
+        "#6C5CE7", "#D65DB1", "#1B9AAA", "#576574",
+    ]
+    static func subscriptionFallbackColor(for title: String) -> Color {
+        let idx = SubscriptionSchedule.fallbackColorIndex(for: title, paletteCount: subscriptionFallbackPalette.count)
+        return Color(hex: subscriptionFallbackPalette[idx])
+    }
+    static func subscriptionFallbackText(for title: String) -> Color {
+        let idx = SubscriptionSchedule.fallbackColorIndex(for: title, paletteCount: subscriptionFallbackPalette.count)
+        return Color(hex: AccentColors.onAccentHex(subscriptionFallbackPalette[idx]))
+    }
     static let card = dynamic(dark: "#18191B", light: "#FFFFFF")
     // Light uses #F4F5F7 so nested cards on white sheets stay distinct.
     static let raised = dynamic(dark: "#1F2123", light: "#F4F5F7")
@@ -465,4 +497,31 @@ extension View {
     func card(_ radius: CGFloat = 16, color: Color = Palette.card) -> some View {
         background(color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
+}
+
+/// Visual tokens for the subscription calendar, service icons, and hero total (see ios/DESIGN.md).
+enum SubscriptionMetrics {
+    /// Hero monthly total above the desk pad (editorial display size outside the 8-step scale).
+    static let heroAmountPhone: CGFloat = 42
+    static let heroAmountRegular: CGFloat = 38
+    /// Secondary line when multiple currencies are displayed.
+    static let heroMultiCurrencySize: CGFloat = 32
+    /// Continuous squircle corner ratio matching iOS app icons.
+    static let iconCornerRatio: CGFloat = 0.24
+    /// Desk-pad corner radius matching rounded paper card feel.
+    static let padCornerRadius: CGFloat = 20
+    /// Service icon sizes across contexts.
+    static let padIconPhone: CGFloat = 34
+    static let padIconRegular: CGFloat = 46
+    static let rowIconSize: CGFloat = 38
+    static let pickerIconSize: CGFloat = 44
+    static let editorIconSize: CGFloat = 76
+    static let calendarInlineIconSize: CGFloat = 14
+    static let searchRowIconSize: CGFloat = 22
+    /// Compact day badge pinned to the lower right of a calendar icon.
+    static let dayBadgeFontPhone: CGFloat = 10
+    static let dayBadgeFontRegular: CGFloat = 11
+    static let dayBadgeCheckSize: CGFloat = 8
+    /// Stacked count pill (`+N`) for multi-subscription days.
+    static let stackCountFontSize: CGFloat = 9
 }

@@ -170,6 +170,12 @@ struct RootView: View {
             TaskDetailSheet(taskId: ref.id)
                 .environment(model)
         }
+        .sheet(item: Binding(get: { model.editingSubscription }, set: { if $0 == nil { model.dismissSubscriptionEditor() } }), onDismiss: {
+            model.flushPendingPresentations()
+        }) { req in
+            SubscriptionEditorSheet(request: req)
+                .environment(model)
+        }
         .sheet(item: $model.composing, onDismiss: {
             model.flushPendingPresentations()
         }) { req in
@@ -263,6 +269,11 @@ struct CompactTabContent: View {
                     .accessibilityElement(children: activeTab == .calendar ? .contain : .ignore)
                     .accessibilityHidden(activeTab != .calendar)
                     .zIndex(activeTab == .calendar ? 1 : 0)
+                    .transition(.opacity)
+            }
+            if activeTab == .subscriptions {
+                SubscriptionsScreen()
+                    .zIndex(1)
                     .transition(.opacity)
             }
             if mountedTabs.contains(.search) || activeTab == .search {

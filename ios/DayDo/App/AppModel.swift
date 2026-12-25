@@ -59,6 +59,8 @@ final class AppModel {
     var folders: [Folder] = []
     var tags: [Tag] = []
     var members: [Member] = []
+    var subscriptionTasks: [TodoTask] = []
+    private(set) var subscriptionTaskIds: Set<String> = []
     var counts = SmartCounts(today: 0, tomorrow: 0, next7Days: 0, inbox: 0, assignedToMe: 0, completed: 0, trash: 0)
 
     /// Bumped after every write or sync change; screens reload with `.task(id: revision)`.
@@ -141,7 +143,7 @@ final class AppModel {
             case .tasks: self = .tasks
             case .calendar: self = .calendar
             case .search: self = .search
-            case .settings: return nil
+            case .settings, .subscriptions: return nil
             }
         }
     }
@@ -349,6 +351,10 @@ final class AppModel {
     /// - Otherwise, present `TaskDetailSheet` via `detailTaskId`.
     func openTask(_ id: String, sectionId: String? = nil, focusIfAlreadyInline: Bool = false) {
         guard !hasActiveRootSheet else { return }
+        if isSubscriptionTask(id) {
+            editingSubscription = .edit(taskId: id)
+            return
+        }
         let mountedTab = mountedWorkspaceTab
         if supportsInlineTaskDetail && mountedTab == .calendar && calendarInspectorTaskId == id {
             if tab == .search { tab = .calendar }
@@ -410,6 +416,10 @@ final class AppModel {
     /// right-side calendar inspector (`calendarInspectorTaskId`), while compact width opens a sheet.
     func openCalendarTask(_ id: String) {
         guard !hasActiveRootSheet else { return }
+        if isSubscriptionTask(id) {
+            editingSubscription = .edit(taskId: id)
+            return
+        }
         if isMac || supportsInlineTaskDetail {
             setInlineDetail(id, in: .calendar)
         } else {
@@ -420,7 +430,7 @@ final class AppModel {
     /// Opens a task's detail without replacing a sheet that is already open.
     func openDetailFromNotification(_ id: String) {
         onRevealMainWindow?()
-        if detailTaskId == id { return }
+        if detailTaskId == id || editingSubscription == .edit(taskId: id) { return }
         if hasActiveRootSheet {
             pendingDetailTaskId = id
         } else {
@@ -433,9 +443,13 @@ final class AppModel {
     func openTaskFromStickyNote(_ id: String) {
         guard isSignedIn else { return }
         onRevealMainWindow?()
-        if detailTaskId == id { return }
+        if detailTaskId == id || editingSubscription == .edit(taskId: id) { return }
         if hasActiveRootSheet {
             pendingDetailTaskId = id
+            return
+        }
+        if isSubscriptionTask(id) {
+            openTask(id)
             return
         }
         if isMac && tab == .calendar && calendarInspectorTaskId == nil {
@@ -504,8 +518,45 @@ final class AppModel {
     }
 
     func openComposerForCurrentScope() {
+        if tab == .subscriptions {
+            openSubscriptionEditor(.create())
+            return
+        }
         guard canComposeForCurrentScope else { return }
         openComposer(composeRequest(for: scope))
+    }
+
+    func openSubscriptionEditor(_ request: SubscriptionEditorRequest) {
+        guard !hasActiveRootSheet else { return }
+        editingSubscription = request
+    }
+
+    func dismissSubscriptionEditor() {
+        editingSubscription = nil
+    }
+
+    @discardableResult
+    func createSubscription(_ input: CreateTaskInput) async -> TodoTask? {
+        await perform { try await $0.createTask(input) }
+    }
+
+    func isSubscriptionTask(_ id: String) -> Bool {
+        subscriptionTaskIds.contains(id)
+    }
+
+    func subscriptionCount(inProject projectId: String) -> Int {
+        subscriptionTasks.filter { $0.projectId == projectId }.count
+    }
+
+    func deleteProjectConfirmationMessage(for project: Project) -> String {
+        let subCount = subscriptionCount(inProject: project.id)
+        if subCount > 0 {
+            if project.activeCount > 0 {
+                return "刪除「\(project.name)」？清單內的 \(project.activeCount) 項任務與 \(subCount) 項訂閱會移到垃圾桶。"
+            }
+            return "刪除「\(project.name)」？清單內的 \(subCount) 項訂閱會移到垃圾桶。"
+        }
+        return "刪除「\(project.name)」？清單內的任務會移到垃圾桶。"
     }
 
     func openEditProject(_ id: String) {
@@ -672,6 +723,7 @@ final class AppModel {
 
     var hasActiveRootSheet: Bool {
         detailTaskId != nil
+            || editingSubscription != nil
             || composing != nil
             || editingProjectId != nil
             || sharingProjectId != nil
@@ -697,6 +749,7 @@ final class AppModel {
             openComposeFromWidget(projectId: pendingWidgetComposeProjectId)
         }
     }
+    private(set) var editingSubscription: SubscriptionEditorRequest?
     var composing: ComposeRequest?
     var editingProjectId: String?
     var sharingProjectId: String?
@@ -1078,12 +1131,17 @@ final class AppModel {
             async let t = api.listTags()
             async let m = api.listMembers()
             async let c = api.smartCounts()
-            let (newProjects, newFolders, newTags, newMembers, newCounts) = try await (p, f, t, m, c)
+            async let active = api.listTasks(TaskQuery(includeCompleted: false))
+            let (newProjects, newFolders, newTags, newMembers, newCounts, activeTasks) = try await (p, f, t, m, c, active)
+            let newSubs = activeTasks.filter(\.isSubscription)
+            let newSubIds = Set(newSubs.map(\.id))
             if projects != newProjects { projects = newProjects }
             if folders != newFolders { folders = newFolders }
             if tags != newTags { tags = newTags }
             if members != newMembers { members = newMembers }
             if counts != newCounts { counts = newCounts }
+            if subscriptionTasks != newSubs { subscriptionTasks = newSubs }
+            if subscriptionTaskIds != newSubIds { subscriptionTaskIds = newSubIds }
             await refreshSelectedTask()
         } catch {
             errorMessage = error.localizedDescription
@@ -1282,7 +1340,7 @@ final class AppModel {
 
     /// Completes or uncompletes a task while preventing double-tap re-entry.
     func toggleComplete(_ task: TodoTask) {
-        guard !isSignOutLocked, task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }
+        guard !isSignOutLocked, !task.isSubscription, task.deletedAt == nil, !isViewer(projectId: task.projectId) else { return }
         let id = task.id
         guard completingLocks[id] == nil else { return }
         if task.isCompleted {
@@ -1662,12 +1720,15 @@ final class AppModel {
         folders = []
         tags = []
         members = []
+        subscriptionTasks = []
+        subscriptionTaskIds = []
         counts = SmartCounts(today: 0, tomorrow: 0, next7Days: 0, inbox: 0, assignedToMe: 0, completed: 0, trash: 0)
         scope = .smart(.today)
         tab = .tasks
         drawerOpen = false
         hasPushedNavigation = false
         detailTaskId = nil
+        editingSubscription = nil
         clearInlineDetails()
         togglingChecklistItems.removeAll()
         visibleTaskRows = []
@@ -2012,7 +2073,7 @@ final class AppModel {
     }
 }
 
-enum MainTab: Hashable { case tasks, calendar, search, settings }
+enum MainTab: Hashable { case tasks, calendar, subscriptions, search, settings }
 
 struct TaskRowSelection: Hashable {
     var sectionId: String

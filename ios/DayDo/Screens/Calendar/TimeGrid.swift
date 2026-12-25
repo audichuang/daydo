@@ -444,12 +444,20 @@ struct TimeGrid: View {
         return Button(action: { openTask(t.id) }) {
             HStack(spacing: 0) {
                 Rectangle().fill(Palette.eventBarStripe(colorHex, completed: done)).frame(width: 2)
+                if t.isSubscription {
+                    SubscriptionIconView(
+                        icon: t.subscription?.icon,
+                        title: t.title,
+                        size: SubscriptionMetrics.calendarInlineIconSize
+                    )
+                    .padding(.leading, 3)
+                }
                 Text(t.title)
                     .font(.system(size: isRegular && !Platform.isMac ? 12 : 11, weight: .medium))
                     .foregroundStyle(Palette.eventBarText(colorHex, completed: done))
                     .strikethrough(done)
                     .lineLimit(1)
-                    .padding(.leading, 4)
+                    .padding(.leading, t.isSubscription ? 3 : 4)
                     .padding(.trailing, showAvatar ? 2 : 4)
                 Spacer(minLength: 0)
                 if showAvatar, let owner {
@@ -572,7 +580,7 @@ struct TimeGrid: View {
         guard point.x >= gutter, point.x < gutter + colW * CGFloat(days.count),
               point.y >= 0, point.y <= hourH * 24 else { return false }
         if let hit = hitBlock(at: point, colW: colW) {
-            guard !isProjected(hit.block.task) else { return false }
+            guard !isProjected(hit.block.task), !hit.block.task.isSubscription else { return false }
             return !model.isViewer(projectId: hit.block.task.projectId)
         }
         return !isViewerFilter
@@ -585,6 +593,7 @@ struct TimeGrid: View {
         }
         if let hit = hitBlock(at: point, colW: colW) {
             guard !isProjected(hit.block.task),
+                  !hit.block.task.isSubscription,
                   let schedule = hit.block.task.schedule,
                   let moveResult = TimeGridDrag.moveSchedule(schedule, sourceColumnDay: hit.day, targetColumnDay: hit.day, minuteDelta: 0) else {
                 dragLock.isActive = false

@@ -244,6 +244,12 @@ struct DayDoApp: App {
                 }
                 .keyboardShortcut("4", modifiers: .command)
                 .disabled(!model.isSignedIn || model.hasActiveRootSheet)
+                Button("訂閱") {
+                    guard model.isSignedIn, !model.hasActiveRootSheet else { return }
+                    model.tab = .subscriptions
+                }
+                .keyboardShortcut("5", modifiers: .command)
+                .disabled(!model.isSignedIn || model.hasActiveRootSheet)
                 if Platform.isMac {
                     Divider()
                     Button("上一頁") {

@@ -23,7 +23,7 @@ struct TaskRow: View {
     var onSwipeDelete: ((TodoTask) -> Void)? = nil
 
     private var canSwipe: Bool {
-        swipedId != nil && !inTrash && !model.isViewer(projectId: task.projectId)
+        swipedId != nil && !inTrash && !model.isViewer(projectId: task.projectId) && !task.isSubscription
     }
 
     private var isSelected: Bool {
@@ -56,15 +56,26 @@ struct TaskRow: View {
         let project = showProject ? model.project(task.projectId) : nil
         let line = dateLine
         return HStack(alignment: .top, spacing: 0) {
-            Button { toggle() } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: 15)
-                    .padding(.top, 9)
-                    .frame(width: 32, alignment: .top)
-                    .contentShape(Rectangle())
+            if task.isSubscription {
+                SubscriptionIconView(
+                    icon: task.subscription?.icon,
+                    title: task.title,
+                    size: SubscriptionMetrics.searchRowIconSize - 4
+                )
+                .padding(.top, 8)
+                .frame(width: 32, alignment: .top)
+                .accessibilityHidden(true)
+            } else {
+                Button { toggle() } label: {
+                    TaskCheckbox(done: isDone, priority: task.priority, size: 15)
+                        .padding(.top, 9)
+                        .frame(width: 32, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+                .disabled(inTrash || model.isViewer(projectId: task.projectId))
+                .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             }
-            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
-            .disabled(inTrash || model.isViewer(projectId: task.projectId))
-            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
                 model.openTask(task.id, sectionId: selectsInline ? sectionId : nil)
@@ -136,20 +147,31 @@ struct TaskRow: View {
         let pad: CGFloat = compact ? 7 : 10
         let inlineProject = !hasPadMeta && showProject ? model.project(task.projectId) : nil
         return HStack(alignment: .top, spacing: 0) {
-            Button {
-                if closeOpenSwipeIfNeeded() { return }
-                toggle()
-            } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: 18)
-                    .padding(.top, pad + 1)
-                    .frame(width: 44, alignment: .top)
-                    .frame(minHeight: 44, alignment: .top)
-                    .contentShape(Rectangle())
+            if task.isSubscription {
+                SubscriptionIconView(
+                    icon: task.subscription?.icon,
+                    title: task.title,
+                    size: SubscriptionMetrics.searchRowIconSize
+                )
+                .padding(.top, pad)
+                .frame(width: 44, alignment: .top)
+                .accessibilityHidden(true)
+            } else {
+                Button {
+                    if closeOpenSwipeIfNeeded() { return }
+                    toggle()
+                } label: {
+                    TaskCheckbox(done: isDone, priority: task.priority, size: 18)
+                        .padding(.top, pad + 1)
+                        .frame(width: 44, alignment: .top)
+                        .frame(minHeight: 44, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+                .hoverEffect(.highlight)
+                .disabled(inTrash || model.isViewer(projectId: task.projectId))
+                .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             }
-            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
-            .hoverEffect(.highlight)
-            .disabled(inTrash || model.isViewer(projectId: task.projectId))
-            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
                 if closeOpenSwipeIfNeeded() { return }
@@ -283,20 +305,31 @@ struct TaskRow: View {
         let compact = model.compact
         let pad: CGFloat = compact ? 9 : 12
         HStack(alignment: .top, spacing: 0) {
-            Button {
-                if closeOpenSwipeIfNeeded() { return }
-                toggle()
-            } label: {
-                TaskCheckbox(done: isDone, priority: task.priority, size: 20)
-                    .padding(.top, pad + 1)
-                    .frame(width: 48, alignment: .top)
-                    .frame(minHeight: 44, alignment: .top)
-                    .contentShape(Rectangle())
+            if task.isSubscription {
+                SubscriptionIconView(
+                    icon: task.subscription?.icon,
+                    title: task.title,
+                    size: SubscriptionMetrics.searchRowIconSize
+                )
+                .padding(.top, pad)
+                .frame(width: 48, alignment: .top)
+                .accessibilityHidden(true)
+            } else {
+                Button {
+                    if closeOpenSwipeIfNeeded() { return }
+                    toggle()
+                } label: {
+                    TaskCheckbox(done: isDone, priority: task.priority, size: 20)
+                        .padding(.top, pad + 1)
+                        .frame(width: 48, alignment: .top)
+                        .frame(minHeight: 44, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press(scale: 0.9, opacity: 0.85))
+                .hoverEffect(.highlight)
+                .disabled(inTrash || model.isViewer(projectId: task.projectId))
+                .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
             }
-            .buttonStyle(.press(scale: 0.9, opacity: 0.85))
-            .hoverEffect(.highlight)
-            .disabled(inTrash || model.isViewer(projectId: task.projectId))
-            .accessibilityLabel((isDone ? "取消完成：" : "完成：") + task.title)
 
             Button {
                 if closeOpenSwipeIfNeeded() { return }
@@ -541,6 +574,15 @@ struct TaskContextMenu: View {
             if !isViewer {
                 Button("還原", systemImage: "arrow.uturn.backward") { Task { await model.restoreTask(id: id) } }
                 Button("永久刪除", systemImage: "trash", role: .destructive) { Task { await model.purgeTask(id: id) } }
+            }
+        } else if task.isSubscription {
+            Button("編輯訂閱", systemImage: "pencil") {
+                model.openSubscriptionEditor(.edit(taskId: id))
+            }
+            if !isViewer {
+                Button("刪除", systemImage: "trash", role: .destructive) {
+                    Task { await model.deleteTask(id: id) }
+                }
             }
         } else if !isViewer {
             if Platform.isMac {

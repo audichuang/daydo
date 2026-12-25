@@ -209,7 +209,11 @@ struct EditListSheet: View {
         }
         .background(Palette.card)
         .adaptiveSheet(detents: [.large], macSize: CGSize(width: 440, height: 540))
-        .confirmationDialog("刪除「\(name)」？清單內的任務會移到垃圾桶。", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog(
+            original.map { model.deleteProjectConfirmationMessage(for: $0) } ?? "刪除「\(name)」？清單內的任務會移到垃圾桶。",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
             Button("刪除清單", role: .destructive) {
                 guard let id = original?.id else { return }
                 Task { await model.deleteProject(id: id); dismiss() }
