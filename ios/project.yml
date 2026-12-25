@@ -59,6 +59,8 @@ targets:
           UIColorName: LaunchBackground
           UIImageName: LaunchLogo
         UIStatusBarStyle: UIStatusBarStyleLightContent
+        # Without it iPhones hold hand-drawn animation (the page turn) to 60 frames a second.
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait

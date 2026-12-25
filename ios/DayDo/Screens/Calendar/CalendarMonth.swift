@@ -150,8 +150,9 @@ final class CalendarDerivedCache {
     private var dayItemsKey: (Int, String?, LocalDay)?
     private var cachedDayItems: [TodoTask] = []
 
-    private var monthWeeksKey: (Int, String?, LocalDay, Int, Int, Bool)?
-    private var cachedMonthWeeks: [WeekRowModel] = []
+    private var monthWeeksKey: (Int, String?, Int)?
+    /// By month: a page turn shows two at once, and each would push the other out of a single slot.
+    private var cachedMonthWeeks: [LocalDay: (lanes: Int, inlineOverflow: Bool, weeks: [WeekRowModel])] = [:]
 
     private var busyKey: (Int, String?, Int)?
     private var cachedBusyDays: Set<LocalDay> = []
@@ -240,14 +241,13 @@ final class CalendarDerivedCache {
         let first = month.firstOfMonth
         let (cVer, map) = resolveColorMap(for: projects)
         let clampedLanes = max(0, maxLanes)
-        if let key = monthWeeksKey,
-           key.0 == tasksVersion,
-           key.1 == projectFilter,
-           key.2 == first,
-           key.3 == cVer,
-           key.4 == clampedLanes,
-           key.5 == inlineOverflow {
-            return cachedMonthWeeks
+        let key = (tasksVersion, projectFilter, cVer)
+        if monthWeeksKey.map({ $0 != key }) ?? true {
+            monthWeeksKey = key
+            cachedMonthWeeks = [:]
+        }
+        if let hit = cachedMonthWeeks[first], hit.lanes == clampedLanes, hit.inlineOverflow == inlineOverflow {
+            return hit.weeks
         }
         let days = gridDays(for: first)
         let items = filteredTasks(tasksVersion: tasksVersion, projectFilter: projectFilter, tasks: tasks)
@@ -286,8 +286,7 @@ final class CalendarDerivedCache {
                 rowHeight: rowHeight
             )
         }
-        monthWeeksKey = (tasksVersion, projectFilter, first, cVer, clampedLanes, inlineOverflow)
-        cachedMonthWeeks = weeks
+        cachedMonthWeeks[first] = (clampedLanes, inlineOverflow, weeks)
         return weeks
     }
 

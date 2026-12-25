@@ -17,7 +17,7 @@ struct SubscriptionDeskPad: View {
     var onSelectDay: (LocalDay) -> Void
     var onStepMonth: (Int) -> Void
     /// A dragged page was let go; true when it should go over.
-    var onReleaseTurn: (Bool) -> Void
+    var onReleaseTurn: (_ complete: Bool, _ speed: CGFloat) -> Void
     var onJumpToday: () -> Void
 
     private enum DragRole { case turn, ignored }
@@ -66,7 +66,7 @@ struct SubscriptionDeskPad: View {
             // The system can take a drag away without `onEnded`; let the page fall back.
             guard !touching else { return }
             dragRole = nil
-            if curlState.isDragging { onReleaseTurn(false) }
+            if curlState.isDragging { onReleaseTurn(false, 0) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: curlState.hapticTrigger)
     }
@@ -87,7 +87,8 @@ struct SubscriptionDeskPad: View {
             }
             .onEnded { value in
                 if curlState.isDragging {
-                    onReleaseTurn(covered(value.translation.width) > 0.3 || covered(value.predictedEndTranslation.width) > 0.6)
+                    let completes = covered(value.translation.width) > 0.3 || covered(value.predictedEndTranslation.width) > 0.6
+                    onReleaseTurn(completes, covered(value.velocity.width))
                 } else if reduceMotion {
                     let dx = value.translation.width
                     guard abs(dx) > 42, abs(dx) > abs(value.translation.height) * 1.4 else { return }

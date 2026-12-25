@@ -186,11 +186,13 @@ final class SubscriptionFeatureTests: XCTestCase {
         XCTAssertTrue(state.isForward)
         state.drag(by: 140, from: dec, isRegular: false)
         XCTAssertFalse(state.isForward)
-        XCTAssertEqual(state.progress, 0.5)
+        // The 20 points it took to grab the page don't count, so it lifts from flat instead of jumping.
+        XCTAssertEqual(state.progress, 1 - 120.0 / 280, accuracy: 0.0001)
         state.release(complete: true, onCommitMonth: { committed.append($0) })
         XCTAssertEqual(committed, [dec, nov])
 
         state.drag(by: -20, from: dec, isRegular: false)
+        XCTAssertEqual(state.progress, 0)
         state.cancel()
         XCTAssertFalse(state.isAnimating)
     }

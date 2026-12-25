@@ -115,14 +115,15 @@ enum Motion {
 
     /// A month page curling over its top edge: the subscription desk pad, and the busier main calendar.
     static let deskPadTurnDuration: Double = 0.78
-    static let calendarTurnDuration: Double = 0.55
-    /// A whole turn from flat to gone.
+    static let calendarTurnDuration: Double = 0.7
+    /// A whole turn from a button.
     static func pageCurlRun(duration: Double) -> Animation {
-        .linear(duration: duration)
+        .timingCurve(0.25, 0.25, 0.6, 1, duration: duration)
     }
-    /// A page let go of partway, or rolling back down.
-    static func pageCurlSettle(duration: Double) -> Animation {
-        .timingCurve(0.3, 0.35, 0.5, 1, duration: duration)
+    /// A page let go of partway. `speed` is the finger's, as shares of the way left per second, held below
+    /// the point where the spring would swing past its end.
+    static func pageCurlRelease(duration: Double, speed: Double) -> Animation {
+        .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: min(max(speed, 0), 2 * .pi / duration))
     }
     /// Stands in for the curl with reduced motion.
     static let pageCurlReduced: Animation = .easeOut(duration: 0.18)

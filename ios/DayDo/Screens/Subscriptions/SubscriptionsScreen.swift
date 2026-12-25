@@ -258,7 +258,7 @@ struct SubscriptionsScreen: View {
             curlState: curlState,
             onSelectDay: toggleDaySelection,
             onStepMonth: stepMonth,
-            onReleaseTurn: releaseTurn(complete:),
+            onReleaseTurn: releaseTurn(complete:speed:),
             onJumpToday: jumpToToday
         )
     }
@@ -314,10 +314,11 @@ struct SubscriptionsScreen: View {
         model.openSubscriptionEditor(.edit(taskId: task.id))
     }
 
-    private func releaseTurn(complete: Bool) {
+    private func releaseTurn(complete: Bool, speed: CGFloat) {
         if complete { selectedDay = nil }
         curlState.release(
             complete: complete,
+            speed: speed,
             onCommitMonth: { shownMonth = $0 },
             onReveal: { listMonth = $0 },
             onLand: { amountMonth = $0 }

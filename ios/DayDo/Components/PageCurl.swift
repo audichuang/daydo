@@ -11,7 +11,7 @@ struct PageCurl: View, @MainActor Animatable {
 
     var layer: Layer
     var progress: CGFloat
-    var page: Image?
+    var page: Image
     var pageSize: CGSize
     /// Space above the page that the sheet may roll into.
     var headroom: CGFloat
@@ -65,13 +65,15 @@ struct PageCurl: View, @MainActor Animatable {
     private static let tiltDegrees = Track(points: [
         (0, -2.5), (0.085, -4.6), (0.17, -5.8), (0.255, -4), (0.383, -2.6), (0.468, -2.1), (0.66, -2.1), (0.77, 0),
     ])
+    /// Nothing is left to see from here on, or an easing turn would leave a thin line standing at the top.
+    private static let gone: CGFloat = 0.97
     /// The lower edge stays at the binding while the rest falls behind it.
-    private static let dropped = Track(points: [(0.68, 0), (0.77, 0.26), (0.85, 0.56), (0.94, 0.9), (1, 1)])
+    private static let dropped = Track(points: [(0.68, 0), (0.77, 0.26), (0.85, 0.56), (0.92, 0.88), (gone, 1)])
 
     var body: some View {
         let side = Self.sideRoom(for: pageSize)
         Canvas { context, _ in
-            guard let page, progress > 0 || layer == .print, progress < 0.999 else { return }
+            guard progress > 0 || layer == .print, progress < Self.gone else { return }
             context.translateBy(x: side, y: headroom)
             draw(page, in: context)
         }

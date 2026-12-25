@@ -79,6 +79,14 @@ struct CalendarScreen: View {
         isActive ? currentReload : nil
     }
 
+    /// The month on show came in as a neighbour of the last one loaded.
+    private var pageIsLoaded: Bool {
+        guard let loaded = query.loadedKey, let first = cache.gridDays(for: shownMonth).first, let last = cache.gridDays(for: shownMonth).last else { return false }
+        let wanted = currentReload
+        return loaded.member == wanted.member && loaded.completed == wanted.completed
+            && loaded.range.contains(first) && loaded.range.contains(last)
+    }
+
     private var currentArrangeReload: ArrangeReload {
         ArrangeReload(project: projectFilter, member: effectiveMemberFilter, revision: model.revision)
     }
@@ -128,6 +136,10 @@ struct CalendarScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(isRegular ? .hidden : .automatic, for: .navigationBar)
         .task(id: activeReload) {
+            // Redrawing the grid halfway through a turn makes the paper stutter.
+            while monthTurn.isAnimating, pageIsLoaded, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
             await load(for: activeReload)
         }
         .task(id: activeArrangeReload) {
@@ -1057,7 +1069,7 @@ struct CalendarScreen: View {
         if mode == .month, monthTurn.isDragging {
             let completes = turns && (dir > 0) == monthTurn.isForward
             if completes { pageShiftHaptic += 1 }
-            monthTurn.release(complete: completes) { _ in applyShift(dir) }
+            monthTurn.release(complete: completes, speed: monthTurn.covered(vx, isRegular: isRegular)) { _ in applyShift(dir) }
         } else if mode == .month {
             // No page in hand: motion is reduced, or something else already ended this turn.
             if turns && reduceMotion { shift(dir) }
@@ -1454,7 +1466,8 @@ struct CalendarScreen: View {
                     turn: monthTurn,
                     cornerRadius: 12,
                     hiddenTop: hiddenTop,
-                    sheet: grid(curling).frame(maxHeight: .infinity, alignment: .top).background(Palette.background)
+                    paper: Palette.background,
+                    sheet: grid(curling)
                 )
                 .id(monthTurn.transitionId)
             }

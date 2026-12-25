@@ -20,6 +20,8 @@ final class MonthPageTurn {
     var transitionId: UInt64 = 0
     var hapticTrigger = 0
 
+    /// How far a finger had gone before the page took hold; left out, or the page would jump that far at once.
+    private var slop: CGFloat = 0
     private var token: UInt64 = 0
     private var revealTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
@@ -88,16 +90,20 @@ final class MonthPageTurn {
     /// Follows a finger `dx` from where it went down. Crossing back over that point turns the other way.
     func drag(by dx: CGFloat, from month: LocalDay, isRegular: Bool) {
         guard dx != 0 else { return }
+        if !isDragging { slop = abs(dx) }
         if !isDragging || isForward != (dx < 0) {
             beginDrag(from: month, to: month.adding(months: dx < 0 ? 1 : -1).firstOfMonth)
         }
-        drag(covered(dx, isRegular: isRegular))
+        drag(covered(dx, isRegular: isRegular) - slop / Self.reach(isRegular))
     }
 
     /// How much of a whole turn a sideways movement covers; negative against the turn's direction.
     func covered(_ dx: CGFloat, isRegular: Bool) -> CGFloat {
-        (isForward ? -dx : dx) / (isRegular ? 420 : 280)
+        (isForward ? -dx : dx) / Self.reach(isRegular)
     }
+
+    /// Sideways distance that turns a whole page.
+    private static func reach(_ isRegular: Bool) -> CGFloat { isRegular ? 420 : 280 }
 
     /// `fraction` is how much of the turn the finger has covered, 0...1.
     func drag(_ fraction: CGFloat) {
@@ -106,8 +112,10 @@ final class MonthPageTurn {
         progress = isForward ? f : 1 - f
     }
 
+    /// `speed` is the finger's, in whole turns per second along the turn's direction; the page carries it on.
     func release(
         complete: Bool,
+        speed: CGFloat = 0,
         onCommitMonth: @MainActor (LocalDay) -> Void,
         onReveal: @escaping @MainActor (LocalDay) -> Void = { _ in },
         onLand: @escaping @MainActor (LocalDay) -> Void = { _ in }
@@ -120,7 +128,13 @@ final class MonthPageTurn {
             hapticTrigger += 1
             onCommitMonth(target)
         }
-        settle(to: isForward == complete ? 1 : 0, landingOn: complete ? target : origin, onReveal: onReveal, onLand: onLand)
+        settle(
+            to: isForward == complete ? 1 : 0,
+            speed: complete ? speed : -speed,
+            landingOn: complete ? target : origin,
+            onReveal: onReveal,
+            onLand: onLand
+        )
     }
 
     private func begin(from currentMonth: LocalDay, to targetMonth: LocalDay) {
@@ -135,18 +149,19 @@ final class MonthPageTurn {
         isAnimating = true
     }
 
+    /// `speed` towards `end` when a finger lets go; nil when a button plays the whole turn.
     private func settle(
         to end: CGFloat,
+        speed: CGFloat? = nil,
         landingOn month: LocalDay,
         onReveal: @escaping @MainActor (LocalDay) -> Void,
         onLand: @escaping @MainActor (LocalDay) -> Void
     ) {
         // Less paper left to turn takes less time, but never a snap.
-        let share = max(0.35, abs(end - progress))
-        let duration = self.duration * share
-        // `PageCurl` carries the pace of a full turn over; anything else eases to a rest.
-        let isFullTurnOver = end == 1 && progress == 0
-        withAnimation(isFullTurnOver ? Motion.pageCurlRun(duration: duration) : Motion.pageCurlSettle(duration: duration)) {
+        let left = abs(end - progress)
+        let duration = self.duration * (speed == nil ? 1 : max(0.6, left))
+        let animation = speed.map { Motion.pageCurlRelease(duration: duration, speed: left > 0 ? $0 / left : 0) }
+        withAnimation(animation ?? Motion.pageCurlRun(duration: duration)) {
             progress = end
         }
         revealTask = after(duration * 0.7) { _ in
@@ -155,7 +170,7 @@ final class MonthPageTurn {
         settleTask = after(duration * 0.94) { _ in
             withAnimation(Motion.count(false)) { onLand(month) }
         }
-        finishTask = after(duration + 0.04) { turn in
+        finishTask = after(speed == nil ? duration + 0.04 : duration * 1.15) { turn in
             turn.isAnimating = false
             turn.underMonth = nil
             turn.curlingMonth = nil
@@ -196,34 +211,40 @@ final class ScrollOffset {
 /// `binding` is what holds the pages (wire rings); the paper's back passes over it, then falls behind it.
 struct CurlingSheet<Sheet: View, Binding: View>: View {
     @Environment(\.self) private var environment
-    @State private var page: Image?
+    @State private var page: UIImage?
 
     /// Read here, not by the screen, so a drag redraws the paper and nothing else.
     var turn: MonthPageTurn
     var cornerRadius: CGFloat
     /// Part of the page scrolled out of sight under a header; the print stays hidden there.
     var hiddenTop: CGFloat = 0
+    /// Fills the page below a short month.
+    var paper: Color = .clear
     var sheet: Sheet
     @ViewBuilder var binding: Binding
 
     var body: some View {
         let progress = turn.progress
-        sheet
-            .opacity(page == nil && progress == 0 ? 1 : 0)
+        // Only the picture goes on screen: building the page as live views as well makes the turn start with a stall.
+        Color.clear
+            .frame(minHeight: page?.size.height)
             .overlay(alignment: .topLeading) {
                 GeometryReader { geo in
                     ZStack(alignment: .topLeading) {
-                        curl(.print, progress: progress, size: geo.size)
-                            .mask(alignment: .top) {
-                                Rectangle()
-                                    .padding(.top, hiddenTop)
-                                    .padding(.horizontal, -PageCurl.sideRoom(for: geo.size))
-                                    .padding(.bottom, -geo.size.height)
-                            }
-                        binding.frame(width: geo.size.width)
-                        curl(.back, progress: progress, size: geo.size)
-                        binding.frame(width: geo.size.width)
-                            .modifier(ShownPastBinding(progress: progress))
+                        if let page {
+                            let size = CGSize(width: geo.size.width, height: page.size.height)
+                            curl(.print, page, progress: progress, size: size)
+                                .mask(alignment: .top) {
+                                    Rectangle()
+                                        .padding(.top, hiddenTop)
+                                        .padding(.horizontal, -PageCurl.sideRoom(for: size))
+                                        .padding(.bottom, -size.height)
+                                }
+                            binding.frame(width: size.width)
+                            curl(.back, page, progress: progress, size: size)
+                            binding.frame(width: size.width)
+                                .modifier(ShownPastBinding(progress: progress))
+                        }
                     }
                     .onAppear { page = picture(size: geo.size) }
                 }
@@ -232,12 +253,12 @@ struct CurlingSheet<Sheet: View, Binding: View>: View {
             .accessibilityHidden(true)
     }
 
-    private func curl(_ layer: PageCurl.Layer, progress: CGFloat, size: CGSize) -> some View {
+    private func curl(_ layer: PageCurl.Layer, _ page: UIImage, progress: CGFloat, size: CGSize) -> some View {
         let headroom = size.height * PageCurl.headroomRatio
         return PageCurl(
             layer: layer,
             progress: progress,
-            page: page,
+            page: Image(uiImage: page),
             pageSize: size,
             headroom: headroom,
             cornerRadius: cornerRadius,
@@ -247,10 +268,16 @@ struct CurlingSheet<Sheet: View, Binding: View>: View {
         .offset(x: -PageCurl.sideRoom(for: size), y: -headroom)
     }
 
-    private func picture(size: CGSize) -> Image? {
-        let renderer = ImageRenderer(content: sheet.frame(width: size.width, height: size.height).environment(\.self, environment))
+    private func picture(size: CGSize) -> UIImage? {
+        let renderer = ImageRenderer(
+            content: sheet
+                .frame(width: size.width)
+                .frame(minHeight: size.height, alignment: .top)
+                .background(paper)
+                .environment(\.self, environment)
+        )
         renderer.scale = environment.displayScale
-        return renderer.uiImage.map(Image.init(uiImage:))
+        return renderer.uiImage
     }
 }
 
@@ -269,7 +296,7 @@ private struct ShownPastBinding: ViewModifier, @MainActor Animatable {
 }
 
 extension CurlingSheet where Binding == EmptyView {
-    init(turn: MonthPageTurn, cornerRadius: CGFloat, hiddenTop: CGFloat = 0, sheet: Sheet) {
-        self.init(turn: turn, cornerRadius: cornerRadius, hiddenTop: hiddenTop, sheet: sheet) { EmptyView() }
+    init(turn: MonthPageTurn, cornerRadius: CGFloat, hiddenTop: CGFloat = 0, paper: Color, sheet: Sheet) {
+        self.init(turn: turn, cornerRadius: cornerRadius, hiddenTop: hiddenTop, paper: paper, sheet: sheet) { EmptyView() }
     }
 }
