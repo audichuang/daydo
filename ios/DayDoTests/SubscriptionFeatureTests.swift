@@ -161,6 +161,41 @@ final class SubscriptionFeatureTests: XCTestCase {
         XCTAssertEqual(untouched.title, "音樂串流")
     }
 
+    /// 日曆「月」: the neighbouring month comes in beside this one, as far as the finger has gone.
+    func testMonthsSlideWithFingerAndSettle() {
+        let slide = MonthSlide()
+        slide.width = 400
+        let dec = LocalDay(year: 2026, month: 12, day: 1), jan = LocalDay(year: 2027, month: 1, day: 1), feb = LocalDay(year: 2027, month: 2, day: 1)
+        let at = MonthSlide.index(dec)
+        XCTAssertEqual(MonthSlide.month(at), dec)
+        XCTAssertEqual(MonthSlide.month(at + 1), jan)
+
+        slide.drag(by: -20, from: dec)
+        XCTAssertEqual(slide.pages, at...(at + 1))
+        XCTAssertEqual(slide.position, CGFloat(at), "The points it took to take hold must not jump the page")
+        slide.drag(by: -220, from: dec)
+        XCTAssertEqual(slide.position, CGFloat(at) + 0.5)
+        XCTAssertEqual(slide.heading, 1)
+        // Pulling back past the start brings the other neighbour in.
+        slide.drag(by: 180, from: dec)
+        XCTAssertEqual(slide.heading, -1)
+        XCTAssertEqual(slide.pages, (at - 1)...(at + 1))
+        slide.drag(by: -220, from: dec)
+        slide.release(to: jan, vx: -900)
+        XCTAssertEqual(slide.position, CGFloat(at + 1))
+        XCTAssertFalse(slide.isDragging)
+
+        // Another swipe before it rests goes on from the month already chosen.
+        slide.drag(by: -10, from: jan)
+        XCTAssertTrue(slide.pages?.contains(MonthSlide.index(feb)) == true)
+        slide.release(to: feb, vx: -900)
+        XCTAssertEqual(slide.position, CGFloat(at + 2))
+
+        slide.drag(by: -10, from: feb)
+        slide.release(to: feb, vx: 0)
+        XCTAssertFalse(slide.isMoving, "Nothing left to slide ends at once")
+    }
+
     /// The days ignore taps while a turn runs, so a page already pulled all the way must end it at once.
     func testPageReleasedWithNothingLeftToTurnEndsAtOnce() async throws {
         let dec = LocalDay(year: 2026, month: 12, day: 1), jan = LocalDay(year: 2027, month: 1, day: 1)

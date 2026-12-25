@@ -924,12 +924,12 @@ private let guards: [Guard] = [
         #expect(try codeLines("ios/DayDo/App/ReminderScheduler.swift").contains("handleNotificationTap("))
     }
 
-    /// A page held mid-turn blocks taps on the days, so whatever takes the month grid away must end the turn.
-    @Test func leavingMonthModeEndsThePageTurn() throws {
+    /// A swipe cut short leaves the months between two pages, so whatever takes the month grid away must end it.
+    @Test func leavingMonthModeEndsTheMonthSlide() throws {
         let code = try codeLines("ios/DayDo/Screens/Calendar/CalendarScreen.swift")
         for exit in [".onChange(of: modeRaw)", ".onDisappear {", "private func shiftPage(", "private func applyPendingCalendarDay()", "private func resetForTabEntry()"] {
             let after = try #require(code.components(separatedBy: exit).dropFirst().first, "\(exit) is gone; update this list")
-            #expect(after.prefix(1200).contains("monthTurn.cancel()"), "\(exit) must cancel monthTurn")
+            #expect(after.prefix(1200).contains("monthSlide.cancel()"), "\(exit) must cancel monthSlide")
         }
     }
 

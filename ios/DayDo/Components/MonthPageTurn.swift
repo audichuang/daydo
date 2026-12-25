@@ -191,20 +191,6 @@ final class MonthPageTurn {
     }
 }
 
-/// Stacks the two pages of a turn at the height of the taller one, so a short month still covers a long one.
-struct PageStack: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(proposal) }
-        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for page in subviews {
-            page.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        }
-    }
-}
-
 /// Plain storage: scrolling must not redraw the screen that reads it.
 final class ScrollOffset {
     var y: CGFloat = 0
@@ -219,10 +205,6 @@ struct CurlingSheet<Sheet: View, Binding: View>: View {
     /// Read here, not by the screen, so a drag redraws the paper and nothing else.
     var turn: MonthPageTurn
     var cornerRadius: CGFloat
-    /// Part of the page scrolled out of sight under a header; the print stays hidden there.
-    var hiddenTop: CGFloat = 0
-    /// Fills the page below a short month.
-    var paper: Color = .clear
     var sheet: Sheet
     @ViewBuilder var binding: Binding
 
@@ -237,12 +219,6 @@ struct CurlingSheet<Sheet: View, Binding: View>: View {
                         if let page {
                             let size = CGSize(width: geo.size.width, height: page.size.height)
                             curl(.print, page, progress: progress, size: size)
-                                .mask(alignment: .top) {
-                                    Rectangle()
-                                        .padding(.top, hiddenTop)
-                                        .padding(.horizontal, -PageCurl.sideRoom(for: size))
-                                        .padding(.bottom, -size.height)
-                                }
                             binding.frame(width: size.width)
                             curl(.back, page, progress: progress, size: size)
                             binding.frame(width: size.width)
@@ -275,9 +251,7 @@ struct CurlingSheet<Sheet: View, Binding: View>: View {
         let renderer = ImageRenderer(
             content: sheet
                 .frame(width: size.width)
-                .frame(minHeight: size.height, alignment: .top)
-                .background(paper)
-                .environment(\.self, environment)
+                .frame(minHeight: size.height, alignment: .top)                .environment(\.self, environment)
         )
         renderer.scale = environment.displayScale
         return renderer.uiImage
@@ -295,11 +269,5 @@ private struct ShownPastBinding: ViewModifier, @MainActor Animatable {
 
     func body(content: Content) -> some View {
         content.opacity(progress > 0.8 ? 1 : 0)
-    }
-}
-
-extension CurlingSheet where Binding == EmptyView {
-    init(turn: MonthPageTurn, cornerRadius: CGFloat, hiddenTop: CGFloat = 0, paper: Color, sheet: Sheet) {
-        self.init(turn: turn, cornerRadius: cornerRadius, hiddenTop: hiddenTop, paper: paper, sheet: sheet) { EmptyView() }
     }
 }

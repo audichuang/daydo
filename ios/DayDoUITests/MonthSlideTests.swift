@@ -1,7 +1,7 @@
 import XCTest
 
-/// The calendar's 月 mode turns its page like a desk calendar on both iPhone and iPad.
-final class MonthPageTurnTests: XCTestCase {
+/// The calendar's 月 mode slides to the neighbouring month under the finger on both iPhone and iPad.
+final class MonthSlideTests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
@@ -14,7 +14,7 @@ final class MonthPageTurnTests: XCTestCase {
     }
 
     @MainActor
-    func testMonthPageFollowsFingerAndTurns() {
+    func testMonthFollowsFingerAndSettles() {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         app.launchArguments = ["-DayDoReset", "-DayDoDemo", "-DayDoSkipLogin"]
@@ -34,7 +34,7 @@ final class MonthPageTurnTests: XCTestCase {
         let title = app.descendants(matching: .any)["calendarTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 3), app.debugDescription)
         let current = title.label
-        shot("month-turn-before")
+        shot("month-slide-before")
 
         // Low on the page: nothing but day cells there, whatever the demo tasks are.
         let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
@@ -46,12 +46,12 @@ final class MonthPageTurnTests: XCTestCase {
         pull(-55)
         XCTAssertEqual(title.label, current, "A short pull must fall back")
         pull(isPad ? -330 : -220)
-        XCTAssertNotEqual(title.label, current, "A long pull must turn the page")
+        XCTAssertNotEqual(title.label, current, "A long pull must change the month")
         let day = app.buttons.matching(NSPredicate(format: "label CONTAINS ' 日 週'")).element(boundBy: 10)
-        XCTAssertTrue(day.isHittable, "Days must stay reachable by touch in VoiceOver after a turn")
-        shot("month-turn-after")
+        XCTAssertTrue(day.isHittable, "Days must stay reachable by touch in VoiceOver after a swipe")
+        shot("month-slide-after")
 
-        // Back again: the previous month rolls down from the top.
+        // Back again: the previous month comes in from the left.
         let left = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
         left.press(forDuration: 0.05, thenDragTo: left.withOffset(CGVector(dx: isPad ? 330 : 220, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
         Thread.sleep(forTimeInterval: 0.9)
@@ -66,7 +66,7 @@ final class MonthPageTurnTests: XCTestCase {
         // The year only shows when it is not this one; without it "12月" would pass for "2月".
         let expected = ahead.year == now.year ? "\(ahead.month!)月" : "\(ahead.year!)年\(ahead.month!)月"
         XCTAssertTrue(title.label.replacingOccurrences(of: " ", with: "").contains(expected), "Expected \(expected), got \(title.label)")
-        shot("month-turn-two-ahead")
+        shot("month-slide-two-ahead")
     }
 
     @MainActor

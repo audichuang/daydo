@@ -113,9 +113,16 @@ enum Motion {
         reduced: .easeOut(duration: 0.25)
     )
 
-    /// A month page curling over its top edge: the subscription desk pad, and the busier main calendar.
+    /// Calendar months sliding to rest. `speed` is the finger's, as shares of the way left per second, held
+    /// below the point where the spring would swing past its end.
+    static func monthSettle(speed: Double) -> Animation {
+        .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: min(max(speed, 0), 2 * .pi / 0.4))
+    }
+    /// A finger taking hold of months that are still sliding.
+    static let monthCatch: Animation = .interactiveSpring(duration: 0.12)
+
+    /// A month page curling over the top of the subscription desk pad.
     static let deskPadTurnDuration: Double = 0.78
-    static let calendarTurnDuration: Double = 0.7
     /// A whole turn from a button.
     static func pageCurlRun(duration: Double) -> Animation {
         .timingCurve(0.25, 0.25, 0.6, 1, duration: duration)
