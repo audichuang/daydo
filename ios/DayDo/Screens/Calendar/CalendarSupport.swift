@@ -35,11 +35,6 @@ final class CalendarDragState {
     var collapseY: CGFloat = 0
 }
 
-/// Plain storage: scrolling must not redraw the calendar.
-final class CalendarScrollOffset {
-    var y: CGFloat = 0
-}
-
 struct HorizontalDragOffsetModifier: ViewModifier {
     var drag: CalendarDragState
     var reduceMotion: Bool

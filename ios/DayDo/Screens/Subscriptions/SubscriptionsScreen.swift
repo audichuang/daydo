@@ -20,6 +20,7 @@ struct SubscriptionsScreen: View {
     @State private var selectedDay: LocalDay?
     @State private var sortMode: SubscriptionSchedule.SortMode = .date
     @State private var curlState = MonthPageTurn(duration: Motion.deskPadTurnDuration)
+    @State private var padScroll = ScrollOffset()
     @State private var deletingTask: TodoTask?
 
     private var defaultCurrency: String {
@@ -203,8 +204,11 @@ struct SubscriptionsScreen: View {
                         .padding(.top, 20)
                         .padding(.bottom, 28)
                 }
-                // A page on its way over rises past the top of the column.
-                .scrollClipDisabled(curlState.isAnimating)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                    padScroll.y = y
+                }
+                // A page on its way over rises past the top of the column, unless the pad is scrolled under it.
+                .scrollClipDisabled(curlState.isAnimating && padScroll.y <= 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if Platform.isMac {

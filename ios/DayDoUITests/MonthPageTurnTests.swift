@@ -54,8 +54,11 @@ final class MonthPageTurnTests: XCTestCase {
         app.windows.firstMatch.swipeLeft(velocity: .fast)
         app.windows.firstMatch.swipeLeft(velocity: .fast)
         Thread.sleep(forTimeInterval: 1.0)
-        let twoAhead = Calendar.current.component(.month, from: Calendar.current.date(byAdding: .month, value: 2, to: Date())!)
-        XCTAssertTrue(title.label.contains("\(twoAhead)月") || title.label.contains(" \(twoAhead) 月"), "Expected month \(twoAhead), got \(title.label)")
+        let now = Calendar.current.dateComponents([.year, .month], from: Date())
+        let ahead = Calendar.current.dateComponents([.year, .month], from: Calendar.current.date(byAdding: .month, value: 2, to: Date())!)
+        // The year only shows when it is not this one; without it "12月" would pass for "2月".
+        let expected = ahead.year == now.year ? "\(ahead.month!)月" : "\(ahead.year!) 年 \(ahead.month!) 月"
+        XCTAssertTrue(title.label.contains(expected), "Expected \(expected), got \(title.label)")
         shot("month-turn-two-ahead")
     }
 

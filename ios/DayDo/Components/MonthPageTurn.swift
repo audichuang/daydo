@@ -85,6 +85,15 @@ final class MonthPageTurn {
         isDragging = true
     }
 
+    /// Follows a finger `dx` from where it went down. Crossing back over that point turns the other way.
+    func drag(by dx: CGFloat, from month: LocalDay, isRegular: Bool) {
+        guard dx != 0 else { return }
+        if !isDragging || isForward != (dx < 0) {
+            beginDrag(from: month, to: month.adding(months: dx < 0 ? 1 : -1).firstOfMonth)
+        }
+        drag(covered(dx, isRegular: isRegular))
+    }
+
     /// How much of a whole turn a sideways movement covers; negative against the turn's direction.
     func covered(_ dx: CGFloat, isRegular: Bool) -> CGFloat {
         (isForward ? -dx : dx) / (isRegular ? 420 : 280)
@@ -162,6 +171,25 @@ final class MonthPageTurn {
             action(self)
         }
     }
+}
+
+/// Stacks the two pages of a turn at the height of the taller one, so a short month still covers a long one.
+struct PageStack: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(proposal) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for page in subviews {
+            page.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
+/// Plain storage: scrolling must not redraw the screen that reads it.
+final class ScrollOffset {
+    var y: CGFloat = 0
 }
 
 /// Shows `sheet` as the page being turned: a picture of it is taken once, then only the picture bends.

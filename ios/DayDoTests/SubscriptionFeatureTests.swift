@@ -180,7 +180,19 @@ final class SubscriptionFeatureTests: XCTestCase {
         state.release(complete: true, onCommitMonth: { committed.append($0) }, onLand: { _ in })
         XCTAssertEqual(state.progress, 1)
         XCTAssertEqual(committed, [dec])
+
+        // Pulling back past the start turns the other way instead of doing nothing.
+        state.drag(by: -20, from: dec, isRegular: false)
+        XCTAssertTrue(state.isForward)
+        state.drag(by: 140, from: dec, isRegular: false)
+        XCTAssertFalse(state.isForward)
+        XCTAssertEqual(state.progress, 0.5)
+        state.release(complete: true, onCommitMonth: { committed.append($0) })
+        XCTAssertEqual(committed, [dec, nov])
+
+        state.drag(by: -20, from: dec, isRegular: false)
         state.cancel()
+        XCTAssertFalse(state.isAnimating)
     }
 
     func testDeleteProjectConfirmationMentionsSubscriptions() async throws {

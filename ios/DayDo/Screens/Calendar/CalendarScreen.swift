@@ -32,7 +32,7 @@ struct CalendarScreen: View {
     @State private var drag = CalendarDragState()
     /// Month mode turns its page like a desk calendar; the other modes slide.
     @State private var monthTurn = MonthPageTurn(duration: Motion.calendarTurnDuration)
-    @State private var monthScroll = CalendarScrollOffset()
+    @State private var monthScroll = ScrollOffset()
     @State private var cache = CalendarDerivedCache()
     @State private var shiftDir = 0
     @State private var pageSequence = 0
@@ -1059,7 +1059,8 @@ struct CalendarScreen: View {
             if completes { pageShiftHaptic += 1 }
             monthTurn.release(complete: completes) { _ in applyShift(dir) }
         } else if mode == .month {
-            if turns { shift(dir) }
+            // No page in hand: motion is reduced, or something else already ended this turn.
+            if turns && reduceMotion { shift(dir) }
         } else if turns {
             shiftPage(direction: dir, token: Motion.page, haptic: .pageShift) {
                 applyShift(dir)
@@ -1092,11 +1093,8 @@ struct CalendarScreen: View {
     }
 
     private func dragMonthPage(_ tx: CGFloat) {
-        guard !reduceMotion, tx != 0 else { return }
-        if !monthTurn.isDragging {
-            monthTurn.beginDrag(from: shownMonth, to: shownMonth.adding(months: tx < 0 ? 1 : -1).firstOfMonth)
-        }
-        monthTurn.drag(monthTurn.covered(tx, isRegular: isRegular))
+        guard !reduceMotion else { return }
+        monthTurn.drag(by: tx, from: shownMonth, isRegular: isRegular)
     }
 
     // MARK: Content
@@ -1248,6 +1246,7 @@ struct CalendarScreen: View {
             if aligned.shownMonth != shownMonth { month = aligned.shownMonth }
             if aligned.selected != sel { selected = aligned.selected }
             gridDragLock.isActive = false
+            monthTurn.cancel()
             drag.horizontalOffset = 0
             drag.collapseY = 0
             shiftDir = 0
@@ -1258,6 +1257,7 @@ struct CalendarScreen: View {
         }
         .onDisappear {
             gridDragLock.isActive = false
+            monthTurn.cancel()
         }
     }
 
@@ -1438,12 +1438,13 @@ struct CalendarScreen: View {
     ) -> some View {
         let turning = monthTurn.isAnimating
         let shown = turning ? (monthTurn.underMonth ?? shownMonth) : shownMonth
-        return ZStack(alignment: .top) {
+        return PageStack {
             grid(shown)
                 .mask {
                     Rectangle().padding(.top, hiddenTop)
                 }
                 .allowsHitTesting(!turning)
+                .accessibilityHidden(true, isEnabled: turning)
                 .id("month-\(pageSequence)-\(shown)")
                 .transition(.opacity)
             if turning, let curling = monthTurn.curlingMonth {
@@ -1451,7 +1452,7 @@ struct CalendarScreen: View {
                     turn: monthTurn,
                     cornerRadius: 12,
                     hiddenTop: hiddenTop,
-                    sheet: grid(curling).background(Palette.background)
+                    sheet: grid(curling).frame(maxHeight: .infinity, alignment: .top).background(Palette.background)
                 )
                 .id(monthTurn.transitionId)
             }

@@ -924,6 +924,15 @@ private let guards: [Guard] = [
         #expect(try codeLines("ios/DayDo/App/ReminderScheduler.swift").contains("handleNotificationTap("))
     }
 
+    /// A page held mid-turn blocks taps on the days, so whatever takes the month grid away must end the turn.
+    @Test func leavingMonthModeEndsThePageTurn() throws {
+        let code = try codeLines("ios/DayDo/Screens/Calendar/CalendarScreen.swift")
+        for exit in [".onChange(of: modeRaw)", ".onDisappear {", "private func shiftPage(", "private func applyPendingCalendarDay()", "private func resetForTabEntry()"] {
+            let after = try #require(code.components(separatedBy: exit).dropFirst().first, "\(exit) is gone; update this list")
+            #expect(after.prefix(1200).contains("monthTurn.cancel()"), "\(exit) must cancel monthTurn")
+        }
+    }
+
     /// Big-screen T1: iPad settings shares the Mac two-column layout (one implementation, gated
     /// on regular width), and iPad search opens results through `AppModel.openTask` into the
     /// search tab's own inline pane (mounted from the single-editor `inlineSearchTaskId`).

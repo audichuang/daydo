@@ -80,14 +80,10 @@ struct SubscriptionDeskPad: View {
                     // Decided once per touch, so scrolling the page never lifts the paper halfway through.
                     let sideways = abs(dx) > abs(value.translation.height) * 1.4
                     dragRole = sideways && !reduceMotion ? .turn : .ignored
-                    if dragRole == .turn {
-                        curlState.beginDrag(
-                            from: shownMonth,
-                            to: shownMonth.adding(months: dx < 0 ? 1 : -1).firstOfMonth
-                        )
-                    }
                 }
-                curlState.drag(covered(dx))
+                if dragRole == .turn {
+                    curlState.drag(by: dx, from: shownMonth, isRegular: isRegular)
+                }
             }
             .onEnded { value in
                 if curlState.isDragging {
@@ -258,7 +254,7 @@ struct SubscriptionDeskPad: View {
             .frame(height: gridHeight, alignment: .top)
             // Mid-turn the days underneath belong to the month being left.
             .allowsHitTesting(!curlState.isAnimating)
-            .accessibilityHidden(curlState.isAnimating)
+            .accessibilityHidden(true, isEnabled: curlState.isAnimating)
             .padding(.horizontal, isRegular ? 12 : 8)
             .padding(.bottom, isRegular ? 18 : 12)
         }
