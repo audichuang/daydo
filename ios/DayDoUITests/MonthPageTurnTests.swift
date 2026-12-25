@@ -2,10 +2,15 @@ import XCTest
 
 /// The calendar's 月 mode turns its page like a desk calendar on both iPhone and iPad.
 final class MonthPageTurnTests: XCTestCase {
-    private let app = XCUIApplication()
+    private var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    override func tearDown() {
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .portrait }
     }
 
     @MainActor
@@ -57,8 +62,8 @@ final class MonthPageTurnTests: XCTestCase {
         let now = Calendar.current.dateComponents([.year, .month], from: Date())
         let ahead = Calendar.current.dateComponents([.year, .month], from: Calendar.current.date(byAdding: .month, value: 2, to: Date())!)
         // The year only shows when it is not this one; without it "12月" would pass for "2月".
-        let expected = ahead.year == now.year ? "\(ahead.month!)月" : "\(ahead.year!) 年 \(ahead.month!) 月"
-        XCTAssertTrue(title.label.contains(expected), "Expected \(expected), got \(title.label)")
+        let expected = ahead.year == now.year ? "\(ahead.month!)月" : "\(ahead.year!)年\(ahead.month!)月"
+        XCTAssertTrue(title.label.replacingOccurrences(of: " ", with: "").contains(expected), "Expected \(expected), got \(title.label)")
         shot("month-turn-two-ahead")
     }
 
