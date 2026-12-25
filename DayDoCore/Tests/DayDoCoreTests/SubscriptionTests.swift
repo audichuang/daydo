@@ -216,10 +216,13 @@ import Testing
                 try Subscription(amount: "10", currency: badCurrency).validate()
             }
         }
-        // Invalid icons
+        // Invalid icons (including invisible / zero-width scalars U+200B, U+0085, U+FEFF)
         for badIcon in [
             SubscriptionIcon.emoji(""),
             SubscriptionIcon.emoji("   "),
+            SubscriptionIcon.emoji("\u{200B}"),
+            SubscriptionIcon.emoji("\u{0085}"),
+            SubscriptionIcon.emoji("\u{FEFF}"),
             SubscriptionIcon.emoji(String(repeating: "a", count: 65)),
             SubscriptionIcon.image(""),
             SubscriptionIcon.image("not-valid-base64!"),
@@ -494,5 +497,42 @@ import Testing
             _ = try SyncApplier.applyRow(entity: "task", entityId: taskId, row: cleared, clocks: ["subscription": hlc3], in: db)
         }
         #expect((try await api.getTask(id: taskId)).subscription == nil)
+    }
+
+    @Test func outboxTagsSubscriptionOnGuardedFieldEditsOnly() async throws {
+        let api = try await makeAPI()
+        let sub = try await api.createTask(CreateTaskInput(
+            title: "影音訂閱",
+            start: "2026-11-15",
+            allDay: true,
+            repeat: "RRULE:FREQ=MONTHLY",
+            subscription: Subscription(amount: "190", currency: "TWD", icon: .emoji("🎵"))
+        ))
+        let seqAfterCreate = try #require(try await api.pendingChanges(limit: 500).last?.seq)
+
+        // Title-only edit does not touch guarded fields -> no need to tag `subscription`
+        var titlePatch = UpdateTaskInput(taskId: sub.id)
+        titlePatch.title = "影音訂閱 Plus"
+        _ = try await api.updateTask(titlePatch)
+        let titleOp = try #require(try await api.pendingChanges(limit: 500).first { ($0.seq ?? 0) > seqAfterCreate })
+        #expect(titleOp.fields.contains("title"))
+        #expect(!titleOp.fields.contains("subscription"))
+
+        // Editing startDay or repeatRule on a subscription MUST include `subscription` in `fields`
+        let seqAfterTitle = try #require(titleOp.seq)
+        var datePatch = UpdateTaskInput(taskId: sub.id)
+        datePatch.start = .set("2026-11-20")
+        _ = try await api.updateTask(datePatch)
+        let dateOp = try #require(try await api.pendingChanges(limit: 500).first { ($0.seq ?? 0) > seqAfterTitle })
+        #expect(dateOp.fields.contains("startDay"))
+        #expect(dateOp.fields.contains("subscription"))
+
+        let seqAfterDate = try #require(dateOp.seq)
+        var stopPatch = UpdateTaskInput(taskId: sub.id)
+        stopPatch.repeat = .set("RRULE:FREQ=MONTHLY;UNTIL=20261231")
+        _ = try await api.updateTask(stopPatch)
+        let stopOp = try #require(try await api.pendingChanges(limit: 500).first { ($0.seq ?? 0) > seqAfterDate })
+        #expect(stopOp.fields.contains("repeatRule"))
+        #expect(stopOp.fields.contains("subscription"))
     }
 }

@@ -7,6 +7,7 @@ import {
   validateSubscriptionObject,
   validateSubscriptionTaskState,
 } from '../src/domain/subscription';
+import { REJECT_REASON } from '../src/sync/rejectReason';
 import { FIX_NOW } from './helpers/appFixture';
 import {
   call,
@@ -55,6 +56,9 @@ describe('subscription domain validation (aligned with Swift)', () => {
     for (const badIcon of [
       { emoji: '' },
       { emoji: '   ' },
+      { emoji: '\u200B' },
+      { emoji: '\u0085' },
+      { emoji: '\uFEFF' },
       { emoji: 'a'.repeat(65) },
       { image: '' },
       { image: 'not-base64!' },
@@ -67,6 +71,26 @@ describe('subscription domain validation (aligned with Swift)', () => {
     expect(() => parseMcpSubscriptionInput({ amount: '10', currency: 'USD', icon: { image: 'AAAA' } })).toThrow(
       /emoji/i,
     );
+
+    // MCP input rejects non-ISO-4217 currencies with helpful alias hints; stored validation still accepts [A-Z]{3}.
+    expect(() => validateSubscriptionObject({ amount: '10', currency: 'NTD' })).not.toThrow();
+    expect(formatSubscriptionForMcp('{"amount":"10","currency":"NTD"}')).toEqual({ amount: '10', currency: 'NTD' });
+    expect(() => parseMcpSubscriptionInput({ amount: '10', currency: 'NTD' })).toThrow(/TWD/);
+    expect(() => parseMcpSubscriptionInput({ amount: '10', currency: 'RMB' })).toThrow(/CNY/);
+    expect(() => parseMcpSubscriptionInput({ amount: '10', currency: 'ZZZ' })).toThrow(/ISO 4217/);
+
+    // MCP emoji input requires a visible emoji (rejects U+200B, U+0085, U+FEFF, plain text).
+    for (const badEmoji of ['', '   ', '\u200B', '\u0085', '\uFEFF', 'abc']) {
+      expect(
+        () => parseMcpSubscriptionInput({ amount: '10', currency: 'USD', icon: { emoji: badEmoji } }),
+        JSON.stringify(badEmoji),
+      ).toThrow(/emoji/i);
+    }
+    for (const goodEmoji of ['🎵', '☁️', '🇹🇼', '1️⃣']) {
+      expect(() =>
+        parseMcpSubscriptionInput({ amount: '10', currency: 'USD', icon: { emoji: goodEmoji } }),
+      ).not.toThrow();
+    }
 
     const sub = { amount: '10', currency: 'USD' };
     const singleAllDay = { startDay: '2026-11-15', startMinute: null, endDay: null, endMinute: null, timeZone: null };
@@ -147,6 +171,178 @@ describe('subscription sync compatibility', () => {
     const clearRes = await h.devicePush('u-a', [clearOp]);
     expect(clearRes.results[0]!.status).toBe('applied');
     expect(pulled(await h.pull('u-a'), 'task', 't-sub')?.subscription).toBeUndefined();
+  });
+
+  it('guards existing subscriptions against old-client postpone/complete and stale offline date clears, while allowing safe and subscription-aware edits', async () => {
+    const h = createServerHarness({ getNow: () => FIX_NOW });
+    await seedBasic(h);
+
+    const subJson = '{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}';
+    await h.devicePush('u-a', [
+      deviceOp(
+        h,
+        'task',
+        taskRow('t-sub', 'p1', {
+          title: 'Monthly Music',
+          startDay: '2026-01-31',
+          repeatRule: 'RRULE:FREQ=MONTHLY',
+          subscription: subJson,
+        }),
+      ),
+    ]);
+
+    // 1. Old-client postpone (rewrites startDay without `subscription` in fields) -> rejected with current row
+    const oldPostpone = await h.devicePush('u-a', [
+      {
+        opId: 'op-old-postpone',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-sub',
+        op: 'upsert',
+        fields: ['startDay', 'updatedAt'],
+        row: { id: 't-sub', startDay: '2026-02-12', updatedAt: NOW_ISH + 10 },
+      },
+    ]);
+    expect(oldPostpone.results[0]).toMatchObject({
+      status: 'rejected',
+      reason: REJECT_REASON.SUBSCRIPTION_FIELD_REQUIRED,
+    });
+    expect(oldPostpone.results[0]!.row).toMatchObject({
+      id: 't-sub',
+      startDay: '2026-01-31',
+      subscription: subJson,
+    });
+
+    // 2. Old-client complete (stray completed copy + advancing original without `subscription` in fields)
+    //    -> original op is rejected and keeps its original billing date.
+    const oldComplete = await h.devicePush('u-a', [
+      deviceOp(
+        h,
+        'task',
+        taskRow('t-sub-copy', 'p1', {
+          title: 'Monthly Music',
+          startDay: '2026-01-31',
+          status: 2,
+          completedAt: NOW_ISH + 20,
+        }),
+      ),
+      {
+        opId: 'op-old-complete-advance',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-sub',
+        op: 'upsert',
+        fields: ['startDay', 'updatedAt'],
+        row: { id: 't-sub', startDay: '2026-02-28', updatedAt: NOW_ISH + 20 },
+      },
+    ]);
+    expect(oldComplete.results[1]).toMatchObject({
+      status: 'rejected',
+      reason: REJECT_REASON.SUBSCRIPTION_FIELD_REQUIRED,
+    });
+    expect(pulled(await h.pull('u-a'), 'task', 't-sub')).toMatchObject({
+      startDay: '2026-01-31',
+      status: 0,
+      subscription: subJson,
+    });
+
+    // 3. Offline clear-date arriving after conversion on another device -> rejected with current subscription row
+    await h.devicePush('u-a', [
+      deviceOp(
+        h,
+        'task',
+        taskRow('t-conv', 'p1', {
+          title: 'Normal turned sub',
+          startDay: '2026-05-01',
+          repeatRule: 'RRULE:FREQ=MONTHLY',
+        }),
+      ),
+    ]);
+    // Device B converts t-conv to a subscription
+    const convertRes = await h.devicePush('u-a', [
+      {
+        opId: 'op-convert',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-conv',
+        op: 'upsert',
+        fields: ['subscription', 'updatedAt'],
+        row: { id: 't-conv', subscription: subJson, updatedAt: NOW_ISH + 30 },
+      },
+    ]);
+    expect(convertRes.results[0]!.status).toBe('applied');
+    // Device A comes online with a stale clear-date op (no `subscription` in fields)
+    const offlineClear = await h.devicePush('u-a', [
+      {
+        opId: 'op-offline-clear',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-conv',
+        op: 'upsert',
+        fields: ['startDay', 'repeatRule', 'updatedAt'],
+        row: { id: 't-conv', updatedAt: NOW_ISH + 40 },
+      },
+    ]);
+    expect(offlineClear.results[0]).toMatchObject({
+      status: 'rejected',
+      reason: REJECT_REASON.SUBSCRIPTION_FIELD_REQUIRED,
+    });
+    expect(offlineClear.results[0]!.row).toMatchObject({
+      startDay: '2026-05-01',
+      repeatRule: 'RRULE:FREQ=MONTHLY',
+      subscription: subJson,
+    });
+
+    // 4. Title edit from an old client (no guarded fields touched, no `subscription`) -> accepted
+    const oldTitle = await h.devicePush('u-a', [
+      {
+        opId: 'op-old-title',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-sub',
+        op: 'upsert',
+        fields: ['title', 'updatedAt'],
+        row: { id: 't-sub', title: 'Monthly Music Renamed', updatedAt: NOW_ISH + 50 },
+      },
+    ]);
+    expect(oldTitle.results[0]!.status).toBe('applied');
+    expect(pulled(await h.pull('u-a'), 'task', 't-sub')?.title).toBe('Monthly Music Renamed');
+
+    // 5. New-client date edit carrying `subscription` in fields -> accepted
+    const newDate = await h.devicePush('u-a', [
+      {
+        opId: 'op-new-date',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-sub',
+        op: 'upsert',
+        fields: ['startDay', 'subscription', 'updatedAt'],
+        row: { id: 't-sub', startDay: '2026-01-25', subscription: subJson, updatedAt: NOW_ISH + 60 },
+      },
+    ]);
+    expect(newDate.results[0]!.status).toBe('applied');
+    expect(pulled(await h.pull('u-a'), 'task', 't-sub')).toMatchObject({
+      startDay: '2026-01-25',
+      subscription: subJson,
+    });
+
+    // 6. Clearing subscription together with the date -> accepted
+    const clearBoth = await h.devicePush('u-a', [
+      {
+        opId: 'op-clear-both',
+        hlc: h.deviceHlc(),
+        entity: 'task',
+        entityId: 't-conv',
+        op: 'upsert',
+        fields: ['startDay', 'repeatRule', 'subscription', 'updatedAt'],
+        row: { id: 't-conv', updatedAt: NOW_ISH + 70 },
+      },
+    ]);
+    expect(clearBoth.results[0]!.status).toBe('applied');
+    const afterClearBoth = pulled(await h.pull('u-a'), 'task', 't-conv');
+    expect(afterClearBoth?.subscription).toBeUndefined();
+    expect(afterClearBoth?.startDay).toBeUndefined();
+    expect(afterClearBoth?.repeatRule).toBeUndefined();
   });
 });
 
@@ -370,5 +566,54 @@ describe('subscription MCP tools', () => {
     expect(compBatch.text).toMatch(/subscription/i);
     expect(mcpCalls(h)).toEqual([]);
     expect(pulled(await h.pull('u-a'), 'task', normalTask.id)?.status).toBe(0);
+  });
+
+  it('redacts subscription image base64 in MCP LWW conflict error text', async () => {
+    let beforeMcpPush: (() => Promise<unknown>) | undefined;
+    const h = createServerHarness({
+      getNow: () => FIX_NOW,
+      onPush: async (input, proceed) => {
+        if (input.deviceId === 'mcp' && beforeMcpPush) {
+          const hook = beforeMcpPush;
+          beforeMcpPush = undefined;
+          await hook();
+        }
+        return proceed(input);
+      },
+    });
+    await seedBasic(h);
+    const imgSubJson = '{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}';
+    await h.devicePush('u-a', [
+      deviceOp(
+        h,
+        'task',
+        taskRow('t-img-conflict', 'p1', {
+          title: 'Initial',
+          startDay: '2026-11-15',
+          repeatRule: 'RRULE:FREQ=MONTHLY',
+          subscription: imgSubJson,
+        }),
+      ),
+    ]);
+
+    const lead = Date.now() + 3 * 60_000;
+    beforeMcpPush = () =>
+      h.devicePush('u-a', [
+        {
+          ...deviceOp(h, 'task', { id: 't-img-conflict', title: 'Phone Won' }, `${lead}:0000:dev-a`),
+          fields: ['title'],
+        },
+      ]);
+
+    const conflict = await call(h, 'u-a', 'update_task', {
+      project_id: 'p1',
+      task_id: 't-img-conflict',
+      title: 'MCP Lost',
+    });
+    expect(conflict.isError).toBe(true);
+    expect(conflict.text).toContain('title');
+    expect(conflict.text).toContain('Phone Won');
+    expect(conflict.text).toContain('"image":true');
+    expect(conflict.text).not.toContain('/9j/2w==');
   });
 });

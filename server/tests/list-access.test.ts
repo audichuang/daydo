@@ -158,6 +158,7 @@ describe('REJECT_REASON / rejectedResult', () => {
       'Project deletion must be purged via D1',
       'Project is purged',
       'id-in-other-scope',
+      'subscription-field-required',
       'unknown-row',
     ]);
   });

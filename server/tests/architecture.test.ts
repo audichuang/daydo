@@ -238,7 +238,7 @@ const GUARDS: Guard[] = [
     name: 'fixed push reject reason literals only in src/sync/rejectReason.ts',
     dirs: ['src', 'durable-objects'],
     pattern:
-      /['"`](id-in-other-scope|unknown-row|Project is purged|Malformed op|Child taskId cannot be changed|Project deletion must be purged via D1)['"`]/,
+      /['"`](id-in-other-scope|unknown-row|Project is purged|Malformed op|Child taskId cannot be changed|Project deletion must be purged via D1|subscription-field-required)['"`]/,
     allow: ['src/sync/rejectReason.ts'],
     bad: [
       "results[i] = rejectedResult(opId, 'id-in-other-scope');",
@@ -247,10 +247,12 @@ const GUARDS: Guard[] = [
       "results[i] = rejectedResult(rawOpId, 'Malformed op');",
       "return deny('Child taskId cannot be changed');",
       "return deny('Project deletion must be purged via D1');",
+      "return deny('subscription-field-required');",
     ],
     good: [
       'results[i] = rejectedResult(opId, REJECT_REASON.ID_IN_OTHER_SCOPE);',
       'if (denial === REJECT_REASON.PROJECT_PURGED) return deny(denial);',
+      'return deny(REJECT_REASON.SUBSCRIPTION_FIELD_REQUIRED);',
       '// a row homed in another scope as a foreign create (id-in-other-scope).',
     ],
   },
@@ -602,15 +604,53 @@ describe('architecture guards', () => {
     }
   });
 
-  it('complete_task and complete_tasks share assertNotSubscriptionTask and format.ts strips image base64 via formatSubscriptionForMcp', () => {
+  it('complete_task and complete_tasks enforce assertNotSubscriptionTask before writing, and format/writer redact subscription images via formatSubscriptionForMcp', () => {
     const tasksSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/tasks.ts'), 'utf8');
     const batchSrc = readFileSync(path.join(serverDir, 'src/mcp/tools/taskBatch.ts'), 'utf8');
     const formatSrc = readFileSync(path.join(serverDir, 'src/mcp/format.ts'), 'utf8');
+    const writerSrc = readFileSync(path.join(serverDir, 'src/serverops/writer.ts'), 'utf8');
+
     expect(tasksSrc).toMatch(/export function assertNotSubscriptionTask\b/);
-    expect(tasksSrc).toMatch(/\bassertNotSubscriptionTask\(/);
+
+    // Scope check strictly to the complete_task handler block so the helper definition alone cannot pass it.
+    const completeTaskMatch = /name:\s*'complete_task'[\s\S]*?(?=name:\s*'uncomplete_task')/.exec(tasksSrc);
+    expect(completeTaskMatch, 'complete_task block not found').not.toBeNull();
+    const completeTaskBlock = completeTaskMatch![0];
+    const hasCompleteTaskGuard = (block: string) => /\bassertNotSubscriptionTask\(\s*task\s*\)/.test(block);
+    expect(hasCompleteTaskGuard(completeTaskBlock)).toBe(true);
+    expect(
+      hasCompleteTaskGuard(completeTaskBlock.replace(/\bassertNotSubscriptionTask\(\s*task\s*\);?/, '')),
+      'removing assertNotSubscriptionTask(task) from complete_task must fail the guard',
+    ).toBe(false);
+
+    // Scope check strictly to complete_tasks and assert the check precedes any write/completion call.
+    const completeTasksMatch = /name:\s*'complete_tasks'[\s\S]*$/.exec(batchSrc);
+    expect(completeTasksMatch, 'complete_tasks block not found').not.toBeNull();
+    const completeTasksBlock = completeTasksMatch![0];
     expect(batchSrc).toMatch(/import\s*\{[^}]*\bassertNotSubscriptionTask\b[^}]*\}\s*from\s*['"]\.\/tasks['"]/);
-    expect(batchSrc).toMatch(/\bassertNotSubscriptionTask\(/);
-    expect(formatSrc).toMatch(/\bformatSubscriptionForMcp\(/);
+    const hasBatchPreWriteGuard = (block: string) => {
+      const guardIdx = block.search(/\bassertNotSubscriptionTask\(\s*task\s*\)/);
+      const writeIdx = block.indexOf('session.write(');
+      const singleIdx = block.indexOf('completeSingleOpenTask(');
+      return guardIdx !== -1 && writeIdx !== -1 && singleIdx !== -1 && guardIdx < writeIdx && guardIdx < singleIdx;
+    };
+    expect(hasBatchPreWriteGuard(completeTasksBlock)).toBe(true);
+    expect(
+      hasBatchPreWriteGuard(completeTasksBlock.replace(/\bassertNotSubscriptionTask\(\s*task\s*\);?/, '')),
+      'removing assertNotSubscriptionTask(task) from complete_tasks must fail the guard',
+    ).toBe(false);
+    expect(
+      hasBatchPreWriteGuard(
+        `${completeTasksBlock.replace(/\bassertNotSubscriptionTask\(\s*task\s*\);?/, '')}\nassertNotSubscriptionTask(task);`,
+      ),
+      'moving assertNotSubscriptionTask(task) after writes must fail the guard',
+    ).toBe(false);
+
+    const usesMcpFormatter = (src: string) => /\bformatSubscriptionForMcp\(/.test(src);
+    expect(usesMcpFormatter(formatSrc)).toBe(true);
+    expect(usesMcpFormatter(formatSrc.replace(/\bformatSubscriptionForMcp\(/g, 'raw('))).toBe(false);
+    expect(usesMcpFormatter(writerSrc)).toBe(true);
+    expect(usesMcpFormatter(writerSrc.replace(/\bformatSubscriptionForMcp\(/g, 'raw('))).toBe(false);
   });
 });
 

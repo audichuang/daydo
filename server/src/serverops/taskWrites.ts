@@ -385,6 +385,48 @@ export interface TaskPatch {
   subscription?: string | null;
 }
 
+export interface ResolvedTaskTiming {
+  currentSchedule: Schedule | null;
+  effectiveSchedule: Schedule | null;
+  clearedSchedule: boolean;
+  effectiveRepeat: string | null;
+  effectiveRepeatFrom: 'completion' | null;
+}
+
+/**
+ * Resolves the post-patch schedule, repeatRule, and repeatFrom of a task.
+ * Shared by `patchTaskIntents` and MCP `update_task` validation so clearing cascades have one rule.
+ */
+export function resolveTaskTimingPatch(
+  row: Record<string, unknown>,
+  patch: Pick<TaskPatch, 'schedule' | 'repeatRule' | 'repeatFrom'>,
+): ResolvedTaskTiming {
+  const currentSchedule = rowSchedule(row);
+  const next = patch.schedule;
+  const effectiveSchedule = next === undefined ? currentSchedule : next;
+  const clearedSchedule = next === null && currentSchedule !== null;
+  const curRepeat = typeof row.repeatRule === 'string' && row.repeatRule !== '' ? row.repeatRule : null;
+  const effectiveRepeat = clearedSchedule
+    ? null
+    : patch.repeatRule !== undefined
+      ? patch.repeatRule
+      : curRepeat;
+  const curRepeatFrom: 'completion' | null = row.repeatFrom === 'completion' ? 'completion' : null;
+  const effectiveRepeatFrom =
+    effectiveRepeat === null
+      ? null
+      : patch.repeatFrom !== undefined
+        ? patch.repeatFrom
+        : curRepeatFrom;
+  return {
+    currentSchedule,
+    effectiveSchedule,
+    clearedSchedule,
+    effectiveRepeat,
+    effectiveRepeatFrom,
+  };
+}
+
 /**
  * The task's changed columns, then its tag rows and reconciled checklist (matched exact titles keep
  * id, status and completedAt; unmatched old items are trashed; new titles are created). The schedule
@@ -401,15 +443,8 @@ export function patchTaskIntents(
   nowMs: number,
 ): WriteIntent[] | null {
   const taskId = String(task.row.id);
-  const cur = rowSchedule(task.row);
+  const { currentSchedule: cur, clearedSchedule, effectiveRepeat } = resolveTaskTimingPatch(task.row, patch);
   const next = patch.schedule;
-  const curRepeat = typeof task.row.repeatRule === 'string' && task.row.repeatRule !== '' ? task.row.repeatRule : null;
-  const clearedSchedule = next === null && cur !== null;
-  const effectiveRepeat = clearedSchedule
-    ? null
-    : patch.repeatRule !== undefined
-      ? patch.repeatRule
-      : curRepeat;
   const set: Record<string, unknown> = {
     ...(patch.title !== undefined && { title: patch.title }),
     ...(patch.content !== undefined && { content: patch.content }),

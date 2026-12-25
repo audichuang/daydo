@@ -28,6 +28,18 @@ export const SCHEDULE_FIELDS = [
 export const SCHEDULE_FIELD_SET = new Set<string>(SCHEDULE_FIELDS);
 export const SCHEDULE_CLOCK_KEY = 'schedule';
 
+/**
+ * Task fields guarded on existing subscriptions: an upsert modifying any of these on a task whose
+ * stored `subscription` is non-null must also include `'subscription'` in `fields`.
+ */
+export const SUBSCRIPTION_GUARDED_FIELDS = new Set<string>([
+  ...SCHEDULE_FIELDS,
+  'repeatRule',
+  'repeatFrom',
+  'status',
+  'completedAt',
+]);
+
 export const NON_SYNCED_FIELDS: Readonly<Partial<Record<EntityName, ReadonlySet<string>>>> = {
   member: new Set(['isMe']),
   attachment: new Set(['localPath', 'originalPath']),

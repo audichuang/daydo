@@ -4,12 +4,13 @@ import { parseReminder } from '../domain/reminders';
 import { MAX_INTERVAL, parseWritableRecurrence } from '../domain/recurrence';
 import { isValidDay, isValidTimeZone } from '../domain/schedule';
 import { isGeneratedKeyValid } from '../domain/sortKey';
-import { validateSubscriptionJson, validateSubscriptionTaskState } from '../domain/subscription';
+import { formatSubscriptionForMcp } from '../domain/subscription';
 import { uuidv7 } from '../domain/uuid';
 import { MAX_ATTACHMENT_BYTES } from '../attachments/r2';
 import {
   SCHEDULE_FIELDS,
   SCHEDULE_FIELD_SET,
+  SUBSCRIPTION_GUARDED_FIELDS,
   isTaskChildEntity,
   missingRequiredFields,
 } from '../sync/entities';
@@ -27,7 +28,7 @@ import { executeParsedSyncPush } from '../sync/push';
 import type { ScopeStub } from '../scope/api';
 import { serverClock } from '../sync/serverClock';
 import type { Snapshot } from './snapshot';
-import { isNil, rowSchedule, sameValue } from './values';
+import { isNil, sameValue } from './values';
 
 export const NO_DATA_MESSAGE = '請先在 DayDo App 登入並同步一次';
 
@@ -104,6 +105,17 @@ export class WriteError extends Error {
   }
 }
 
+function sanitizeRowForError(
+  entity: WritableEntity,
+  row: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (row === null || entity !== 'task' || !Object.hasOwn(row, 'subscription')) return row;
+  return {
+    ...row,
+    subscription: formatSubscriptionForMcp(row.subscription),
+  };
+}
+
 function describeFailure(o: WriteOutcome): string {
   const target = `${o.entity} ${o.entityId}`;
   if (o.status === 'purged') {
@@ -112,7 +124,7 @@ function describeFailure(o: WriteOutcome): string {
   if (o.status === 'unapplied') {
     return (
       `${target}: fields not applied because a newer edit from another device won: ` +
-      `${(o.unappliedFields ?? []).join(', ')}. Re-read and retry. Server row: ${JSON.stringify(o.row)}`
+      `${(o.unappliedFields ?? []).join(', ')}. Re-read and retry. Server row: ${JSON.stringify(sanitizeRowForError(o.entity, o.row))}`
     );
   }
   return `${target} rejected: ${o.reason ?? 'unknown reason'}`;
@@ -217,15 +229,6 @@ function validateValues(
           fail(field, `unsupported RRULE or INTERVAL above ${MAX_INTERVAL}`);
         }
         break;
-      case 'subscription':
-        if (entity === 'task' && !isNil(v)) {
-          try {
-            validateSubscriptionJson(v);
-          } catch (e) {
-            fail(field, e instanceof Error ? e.message : String(e));
-          }
-        }
-        break;
       case 'ownerId':
         if (entity === 'project' && v !== snapshot.meMemberId) fail(field, 'must be your member id');
         break;
@@ -268,29 +271,6 @@ function validateValues(
       if (!isNil(merged.repeatRule)) fail('repeatRule', 'must be null without a schedule');
     }
   }
-  if (
-    all.some(
-      (f) =>
-        f === 'subscription' ||
-        SCHEDULE_FIELD_SET.has(f) ||
-        f === 'repeatRule' ||
-        f === 'repeatFrom' ||
-        f === 'status',
-    ) &&
-    !isNil(merged.subscription)
-  ) {
-    try {
-      const sub = validateSubscriptionJson(merged.subscription);
-      validateSubscriptionTaskState(sub, {
-        schedule: rowSchedule(merged),
-        repeatRule: typeof merged.repeatRule === 'string' && merged.repeatRule !== '' ? merged.repeatRule : null,
-        repeatFrom: typeof merged.repeatFrom === 'string' && merged.repeatFrom !== '' ? merged.repeatFrom : null,
-        isCompleted: Number(merged.status ?? 0) === 2,
-      });
-    } catch (e) {
-      fail('subscription', e instanceof Error ? e.message : String(e));
-    }
-  }
 }
 
 /**
@@ -320,6 +300,7 @@ function planOps(
   intents: readonly WriteIntent[],
   clock: ServerHlcClock,
   stampMs: number,
+  deviceId: 'mcp' | 'ics',
 ): PlannedOp[] {
   const nowMs = Date.now();
   const lastHlc = new Map<string, Hlc>();
@@ -364,6 +345,23 @@ function planOps(
         fields.push(sf);
         const cur = current?.row[sf];
         if (!isNil(cur)) row[sf] = cur;
+      }
+    }
+    // Subscription-aware writes (MCP) always include `subscription` in `fields` when touching any
+    // subscription-guarded field on a task that is or was a subscription, so Scope accepts the op.
+    // ICS is intentionally not subscription-aware so an incompatible feed update to a converted
+    // subscription is rejected per-item by Scope rather than corrupting it or failing the batch.
+    if (
+      deviceId !== 'ics' &&
+      entity === 'task' &&
+      current &&
+      (!isNil(current.row.subscription) || !isNil(set.subscription)) &&
+      fields.some((f) => SUBSCRIPTION_GUARDED_FIELDS.has(f)) &&
+      !fields.includes('subscription')
+    ) {
+      fields.push('subscription');
+      if (!isNil(current.row.subscription)) {
+        row.subscription = current.row.subscription;
       }
     }
     if (fields.length === 0) {
@@ -461,7 +459,7 @@ export async function pushIntents(
 ): Promise<WriteOutcome[]> {
   assertHasData(snapshot);
   const clock = deps.clock ?? serverClock;
-  const plan = planOps(snapshot, intents, clock, options.nowMs);
+  const plan = planOps(snapshot, intents, clock, options.nowMs, deps.deviceId);
   const outcomes: WriteOutcome[] = intents.map((i) => ({
     entity: i.entity,
     entityId: i.entityId,

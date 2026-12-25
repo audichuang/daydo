@@ -107,6 +107,7 @@
 - ICS 任務被移到使用者看不到的清單時，該 mapping 每輪記一次錯誤，不重建。
 - ICS 的 `CATEGORIES` 不轉成標籤。
 - ICS 來源暫時回傳較舊版本的重複系列（SEQUENCE 倒退）時，只有舊版仍有場次落在時間窗內、與已匯入的場次重疊，才認得出是舊版並保留任務；若舊版的場次全在時間窗外，已匯入的場次會被當成移除、任務移到垃圾桶，新版回來後以新 id 重建（完成狀態與備註留在垃圾桶那筆）。要正常來源回退快取才會發生。
+- 直接以 Swift API 傳入畸形 `Schedule`（如全天排程帶 `endMinute`、`endDay < startDay` 或不存在的日期如 `2026-02-29`）時，Swift 端訂閱排程檢查不另外正規化，伺服器端會拒絕；正常 UI 日期選擇器不會產生這些形狀。
 - 部署期間新版 Worker 與舊版 Scope DO 短暫混跑時，舊 DO 可能略過不認得的 `countdown` 欄位卻回 `applied`（MCP `create_task` 會回錯誤、重試可能多建一筆）；正常部署只有幾分鐘，不加機制。發 App 前先部署伺服器、伺服器不要回滾到不認得 `countdown` 的版本。同一段混跑期間，MCP `complete_task` 若要從垃圾桶重建舊 DO 寫入、沒有 `countdown` 的完成副本，會送出 `countdown: null` 而被驗證拒絕，原任務停在原場次；新 DO 的 ALTER 把舊列補成 0 後就不會發生。
 
 ## 線上格式（App 與 Worker 共用，兩邊各自實作前先以這裡為準）
@@ -123,6 +124,7 @@
 - **tombstone**：伺服器回傳的資料列可能帶 `purgedAt`（硬刪除的時間）。App 收到帶 `purgedAt` 的列，要在本機硬刪除這一列（子列由外鍵連帶刪除），不寫 outbox，也不能把它當一般資料列存回去。對已硬刪除的 id 再送 upsert，伺服器回 `applied`，但不會套用，回傳的仍是 tombstone。
 - **後加的非 null 欄位**（例如 `task.countdown`，預設 `false`）：伺服器端標為 optional，舊 App 新建時 `fields` 沒帶它也算涵蓋必填欄位，以預設值建立；App 套用伺服器資料列時，舊伺服器的 `row` 沒有這個欄位就保留本機的值（本機沒有這一列時用預設值），不套用「欄位不出現＝null」的規則。舊伺服器（Scope DO）不認得新欄位，帶了它的 op 會被 `Unknown field` 永久 `rejected`，所以**先部署伺服器、再發帶新欄位的 App**。
 - **後加的 nullable 欄位**（例如 `task.repeatFrom`、`task.completedBy`、`checklistItem.completedAt`、`task.subscription`）：沿用一般「欄位不出現＝null」規則；`task.subscription` 存精簡 JSON 字串並整欄一起 LWW。舊 App 沒帶它們的新建或更新照常套用，App 升級 migration（例如 `v11`、`v12`）重置 `pullCursors` 讓既有資料列重新拉取。舊伺服器（Scope DO）同樣不認得新欄位、會以 `Unknown field` 永久 `rejected`，因此**必須先部署伺服器（且不回滾到不認得新欄位的版本），再發帶新欄位的 App**（與 `task.countdown` 相同）。
+- **訂閱任務的跨版本保護**：對既有（未永久刪除）且伺服器已存非 null `subscription` 的任務，凡 `upsert` 的 `fields` 動到排程群組（`startDay`、`startMinute`、`endDay`、`endMinute`、`timeZone`）、`repeatRule`、`repeatFrom`、`status` 或 `completedAt` 時，`fields` 必須同時包含 `subscription`；否則 Scope 永久 `rejected`（原因 `subscription-field-required`）並回傳目前資料列與 `clocks`，讓舊版 App（如順延逾期、勾選完成）或離線清除日期的裝置還原正確的首次扣款日與重複規則。改動其餘欄位（`title`、`content`、`reminders`、`tags`、`projectId`、`sortKey`、`deletedAt`）不受影響、舊版照常套用。新版 App（`Outbox.save`）與伺服器 MCP 寫入在這些欄位變動且任務原本或變更後為訂閱時，一律將 `subscription` 一併列入 `fields`；已帶 `subscription` 時 Scope 不再重複做跨欄驗證。
 - **push 回應與 pull 的資料列格式**：每筆是並列的 `row` 與 `clocks`（不是把 `clocks` 放進 `row` 裡）。`row` 只含上面的同步欄位，加上 `purgedAt`（只有 tombstone 才有）和 member 的 `isMe`。pull 回應頂層的 `members` 列則另帶 `userId`（供成員管理 API 使用）與可為 null 的 `avatarUrl`（頭像 HTTPS URL；scope 內的 `member` 列不帶這兩欄）。
 - **HLC 字串**：`<13 位數 epoch ms，前面補 0>:<4 位數計數，前面補 0>:<deviceId 小寫>`。計數到 9999 時，ms 加 1、計數歸 0。
 - **fixture**：App 端測試會產出一份真實編碼的 op 範例 `spec/fixtures/sync-ops.json`，Worker 端的測試直接讀這份檔案。格式有爭議時，以這份檔案和本節為準。

@@ -23,8 +23,36 @@ export interface McpSubscriptionOutput {
 const AMOUNT_RE = /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/;
+const BLANK_EMOJI_RE = /^[\s\u0085\u200B\uFEFF]*$/;
+const VISIBLE_EMOJI_RE = /\p{Extended_Pictographic}|[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}/u;
 const SUBSCRIPTION_KEYS = new Set(['amount', 'currency', 'icon']);
 const TEXT_ENCODER = new TextEncoder();
+
+/** Pinned active ISO 4217 currency codes enforced on MCP input only (stored values accept any [A-Z]{3}). */
+const ISO_4217_CURRENCIES = new Set([
+  'AED', 'AFN', 'ALL', 'AMD', 'ANG', 'AOA', 'ARS', 'AUD', 'AWG', 'AZN',
+  'BAM', 'BBD', 'BDT', 'BGN', 'BHD', 'BIF', 'BMD', 'BND', 'BOB', 'BRL',
+  'BSD', 'BTN', 'BWP', 'BYN', 'BZD', 'CAD', 'CDF', 'CHF', 'CLP', 'CNY',
+  'COP', 'CRC', 'CUC', 'CUP', 'CVE', 'CZK', 'DJF', 'DKK', 'DOP', 'DZD',
+  'EGP', 'ERN', 'ETB', 'EUR', 'FJD', 'FKP', 'GBP', 'GEL', 'GHS', 'GIP',
+  'GMD', 'GNF', 'GTQ', 'GYD', 'HKD', 'HNL', 'HRK', 'HTG', 'HUF', 'IDR',
+  'ILS', 'INR', 'IQD', 'IRR', 'ISK', 'JMD', 'JOD', 'JPY', 'KES', 'KGS',
+  'KHR', 'KMF', 'KPW', 'KRW', 'KWD', 'KYD', 'KZT', 'LAK', 'LBP', 'LKR',
+  'LRD', 'LSL', 'LYD', 'MAD', 'MDL', 'MGA', 'MKD', 'MMK', 'MNT', 'MOP',
+  'MRU', 'MUR', 'MVR', 'MWK', 'MXN', 'MYR', 'MZN', 'NAD', 'NGN', 'NIO',
+  'NOK', 'NPR', 'NZD', 'OMR', 'PAB', 'PEN', 'PGK', 'PHP', 'PKR', 'PLN',
+  'PYG', 'QAR', 'RON', 'RSD', 'RUB', 'RWF', 'SAR', 'SBD', 'SCR', 'SDG',
+  'SEK', 'SGD', 'SHP', 'SLE', 'SLL', 'SOS', 'SRD', 'SSP', 'STN', 'SVC',
+  'SYP', 'SZL', 'THB', 'TJS', 'TMT', 'TND', 'TOP', 'TRY', 'TTD', 'TWD',
+  'TZS', 'UAH', 'UGX', 'USD', 'UYU', 'UZS', 'VES', 'VND', 'VUV', 'WST',
+  'XAF', 'XCD', 'XCG', 'XDR', 'XOF', 'XPF', 'XSU', 'YER', 'ZAR', 'ZMW',
+  'ZWG', 'ZWL',
+]);
+
+const CURRENCY_ALIAS_HINTS: Readonly<Record<string, string>> = {
+  NTD: 'TWD',
+  RMB: 'CNY',
+};
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -39,7 +67,11 @@ export function isValidSubscriptionCurrency(value: string): boolean {
 }
 
 export function isValidSubscriptionEmoji(value: string): boolean {
-  return value.trim() !== '' && TEXT_ENCODER.encode(value).length <= MAX_SUBSCRIPTION_EMOJI_UTF8;
+  return !BLANK_EMOJI_RE.test(value) && TEXT_ENCODER.encode(value).length <= MAX_SUBSCRIPTION_EMOJI_UTF8;
+}
+
+export function isVisibleSubscriptionEmoji(value: string): boolean {
+  return isValidSubscriptionEmoji(value) && VISIBLE_EMOJI_RE.test(value);
 }
 
 export function isValidSubscriptionImageBase64(value: string): boolean {
@@ -254,6 +286,18 @@ export function parseMcpSubscriptionInput(
   if (typeof raw.currency !== 'string') {
     throw new Error('subscription.currency must be a 3-letter uppercase ISO 4217 code');
   }
+  if (!isValidSubscriptionCurrency(raw.currency)) {
+    throw new Error('subscription.currency must be a 3-letter uppercase ISO 4217 code');
+  }
+  if (!ISO_4217_CURRENCIES.has(raw.currency)) {
+    const hint = CURRENCY_ALIAS_HINTS[raw.currency];
+    if (hint) {
+      throw new Error(`Invalid ISO 4217 currency '${raw.currency}'; use '${hint}' instead`);
+    }
+    throw new Error(
+      `Invalid ISO 4217 currency '${raw.currency}'; use a standard 3-letter ISO 4217 code (e.g. TWD, USD, JPY, EUR, CNY)`,
+    );
+  }
 
   let icon: SubscriptionIcon | undefined;
   if (!Object.hasOwn(raw, 'icon') || raw.icon === undefined) {
@@ -270,6 +314,9 @@ export function parseMcpSubscriptionInput(
     }
     if (typeof raw.icon.emoji !== 'string') {
       throw new Error('subscription.icon.emoji must be a string');
+    }
+    if (!isVisibleSubscriptionEmoji(raw.icon.emoji)) {
+      throw new Error('subscription.icon.emoji must contain a visible emoji');
     }
     icon = { emoji: raw.icon.emoji };
   } else {

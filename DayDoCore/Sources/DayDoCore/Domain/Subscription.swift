@@ -135,6 +135,17 @@ public struct Subscription: Codable, Hashable, Sendable {
         return true
     }
 
+    private static let blankEmojiScalars: CharacterSet = {
+        var set = CharacterSet.whitespacesAndNewlines
+        set.insert(charactersIn: "\u{0085}\u{200B}\u{FEFF}")
+        return set
+    }()
+
+    public static func isValidEmoji(_ value: String) -> Bool {
+        !value.trimmingCharacters(in: blankEmojiScalars).isEmpty
+            && value.utf8.count <= maxEmojiUTF8Length
+    }
+
     public func validate() throws {
         guard Self.isValidAmount(amount) else {
             throw DayDoError.invalid("subscription.amount must be a non-negative decimal string")
@@ -145,8 +156,7 @@ public struct Subscription: Codable, Hashable, Sendable {
         if let icon {
             switch icon {
             case .emoji(let s):
-                guard !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      s.utf8.count <= Self.maxEmojiUTF8Length else {
+                guard Self.isValidEmoji(s) else {
                     throw DayDoError.invalid("subscription.icon.emoji must be a non-empty string up to \(Self.maxEmojiUTF8Length) UTF-8 bytes")
                 }
             case .image(let b64):

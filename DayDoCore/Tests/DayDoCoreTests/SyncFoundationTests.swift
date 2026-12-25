@@ -537,6 +537,10 @@ import Testing
             repeat: "RRULE:FREQ=MONTHLY",
             subscription: Subscription(amount: "19.99", currency: "USD", icon: .image("/9j/2w=="))
         ))
+        // Updating repeatRule on an existing subscription must carry `subscription` in `fields`.
+        var stopSub = UpdateTaskInput(taskId: subTask.id)
+        stopSub.repeat = .set("RRULE:FREQ=MONTHLY;UNTIL=20261231")
+        _ = try await api.updateTask(stopSub)
         let subToClear = try await api.createTask(CreateTaskInput(
             projectId: project.id,
             title: "試用服務",
@@ -588,12 +592,19 @@ import Testing
             Issue.record("Expected row to be a JSON object")
         }
 
-        // Verify subscription upsert and cleared-to-nil op.
-        let subCreateOp = try #require(ops.first { $0.entity == "task" && $0.entityId == subTask.id && $0.fields.contains("subscription") })
+        // Verify subscription upsert, guarded-field update carrying `subscription`, and cleared-to-nil op.
+        let subCreateOp = try #require(ops.first { $0.entity == "task" && $0.entityId == subTask.id && $0.fields.contains("id") })
         if case let .object(subRowObj) = subCreateOp.row, case let .string(subJson) = subRowObj["subscription"] {
             #expect(subJson == #"{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}"#)
         } else {
             Issue.record("Expected subscription JSON string in row")
+        }
+        let subUpdateOp = try #require(ops.first { $0.entity == "task" && $0.entityId == subTask.id && $0.fields.contains("repeatRule") && !$0.fields.contains("id") })
+        #expect(subUpdateOp.fields.contains("subscription"))
+        if case let .object(subRowObj) = subUpdateOp.row, case let .string(subJson) = subRowObj["subscription"] {
+            #expect(subJson == #"{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}"#)
+        } else {
+            Issue.record("Expected subscription JSON string in update row")
         }
         let clearedSubOp = try #require(ops.first { $0.entity == "task" && $0.entityId == subToClear.id && $0.fields.contains("subscription") && !$0.fields.contains("id") })
         if case let .object(rowObj) = clearedSubOp.row {

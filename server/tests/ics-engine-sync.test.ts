@@ -649,4 +649,50 @@ describe('M15a shared list', () => {
     expect(h.icsPushes()).toBe(0);
     expect(await h.store.listMappings('u-b', source.id)).toEqual([]);
   });
+
+  it('isolates an incompatible update to a task converted to a subscription so other events still sync', async () => {
+    const allDayEvent = (extra: string[] = []) =>
+      [
+        'BEGIN:VEVENT',
+        'UID:sub-ev',
+        'SUMMARY:Annual Renewal',
+        'DTSTART;VALUE=DATE:20261005',
+        'DTEND;VALUE=DATE:20261006',
+        ...extra,
+        'END:VEVENT',
+      ].join('\r\n');
+    const h = createHarness(calendar(allDayEvent(), event([], 'normal-ev')));
+    const source = await seedSource(h);
+    expect(await sync(h, 'u-a', source.id)).toMatchObject({ created: 2, errors: 0 });
+
+    const mappings = await h.store.listMappings('u-a', source.id);
+    const subTaskId = mappings.find((m) => m.icsUid === 'sub-ev')!.taskId;
+    const normalTaskId = mappings.find((m) => m.icsUid === 'normal-ev')!.taskId;
+
+    // User converts the imported all-day task into a paid subscription.
+    const subJson = '{"amount":"190","currency":"TWD"}';
+    await deviceEdit(h, 'u-a', 'task', subTaskId, {
+      repeatRule: 'RRULE:FREQ=YEARLY',
+      subscription: subJson,
+    });
+
+    // Feed cancels the converted subscription task AND updates the normal event in the same run.
+    h.setFeed(
+      calendar(
+        allDayEvent(['STATUS:CANCELLED', 'SEQUENCE:1']),
+        event(['SEQUENCE:1'], 'normal-ev').replace('SUMMARY:Meeting', 'SUMMARY:Updated Meeting'),
+      ),
+    );
+    const stats = await sync(h, 'u-a', source.id);
+    expect(stats).toMatchObject({ updated: 1, errors: 1 });
+    expect(stats.lastError).toContain('subscription-field-required');
+
+    // Normal event updated; converted subscription task stayed open and intact.
+    expect((await taskOf(h, 'u-a', normalTaskId))?.title).toBe('Updated Meeting');
+    expect(await taskOf(h, 'u-a', subTaskId)).toMatchObject({
+      status: 0,
+      startDay: '2026-10-05',
+      subscription: subJson,
+    });
+  });
 });

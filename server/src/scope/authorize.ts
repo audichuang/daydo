@@ -6,7 +6,11 @@ import {
   roleOf,
   type ListAccess,
 } from '../sync/access';
-import type { StoredEntityState, ValidatedOp } from '../sync/entities';
+import {
+  SUBSCRIPTION_GUARDED_FIELDS,
+  type StoredEntityState,
+  type ValidatedOp,
+} from '../sync/entities';
 import { REJECT_REASON, type RejectReason } from '../sync/rejectReason';
 
 export interface AuthorizeOpInput {
@@ -104,6 +108,16 @@ export function authorizeOp(input: AuthorizeOpInput): AuthorizeOpResult {
         const moveDenial = listWriteDenial(nextProjectId, access);
         if (moveDenial) return deny(moveDenial);
       }
+    }
+    if (
+      existing.purgedAt === null &&
+      op.op === 'upsert' &&
+      existing.row.subscription !== null &&
+      existing.row.subscription !== undefined &&
+      op.fields.some((f) => SUBSCRIPTION_GUARDED_FIELDS.has(f)) &&
+      !op.fields.includes('subscription')
+    ) {
+      return deny(REJECT_REASON.SUBSCRIPTION_FIELD_REQUIRED);
     }
     return { ok: true, parentTask: null, childProjectId: undefined };
   }

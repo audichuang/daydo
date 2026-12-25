@@ -405,6 +405,13 @@ final class AppDatabase: Sendable {
 // MARK: - Change tracking
 
 enum Outbox {
+    /// Task fields guarded on subscriptions by the server Scope push rule: modifying any of these
+    /// on a task that is or was a subscription must include `subscription` in `fields`.
+    static let subscriptionGuardedFields: Set<String> = [
+        "startDay", "startMinute", "endDay", "endMinute", "timeZone",
+        "repeatRule", "repeatFrom", "status", "completedAt",
+    ]
+
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
@@ -425,7 +432,13 @@ enum Outbox {
         let changed: [String]
         if let before {
             let oldDict = try dict(before)
-            changed = Set(oldDict.keys).union(newDict.keys).filter { !jsonEqual(oldDict[$0], newDict[$0]) }.sorted()
+            var fields = Set(oldDict.keys).union(newDict.keys).filter { !jsonEqual(oldDict[$0], newDict[$0]) }
+            if entity == "task",
+               (oldDict["subscription"] != nil || newDict["subscription"] != nil),
+               !fields.isDisjoint(with: subscriptionGuardedFields) {
+                fields.insert("subscription")
+            }
+            changed = fields.sorted()
         } else {
             changed = newDict.keys.sorted()
         }

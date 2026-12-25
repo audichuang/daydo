@@ -559,7 +559,14 @@ describe('Scope DO relocation round trip and continuity', () => {
     const freshCols = freshState.sqlite.prepare('PRAGMA table_info(task)').all().map((r: any) => r.name);
     expect(freshCols[freshCols.length - 1]).not.toBe('subscription');
 
-    await oldScope.push({
+    const subJson = '{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}';
+    const subRow = taskRow('t-sub-1', 'p1', {
+      title: 'Migrated subscription',
+      startDay: '2026-11-15',
+      repeatRule: 'RRULE:FREQ=MONTHLY',
+      subscription: subJson,
+    });
+    const pushRes = await oldScope.push({
       scope: 'u:u-a',
       scopeUserId: 'u-a',
       pusherUserId: 'u-a',
@@ -574,21 +581,13 @@ describe('Scope DO relocation round trip and continuity', () => {
           entity: 'task',
           entityId: 't-sub-1',
           op: 'upsert',
-          fields: ['id', 'projectId', 'title', 'startDay', 'repeatRule', 'subscription', 'sortKey', 'createdAt', 'updatedAt'],
-          row: {
-            id: 't-sub-1',
-            projectId: 'p1',
-            title: 'Migrated subscription',
-            startDay: '2026-11-15',
-            repeatRule: 'RRULE:FREQ=MONTHLY',
-            subscription: '{"amount":"19.99","currency":"USD","icon":{"image":"/9j/2w=="}}',
-            sortKey: 'a0',
-            createdAt: NOW_ISH,
-            updatedAt: NOW_ISH,
-          },
+          fields: Object.keys(subRow),
+          row: subRow,
         },
       ],
     });
+    expect(pushRes.results[0]?.status).toBe('applied');
+    expect(oldScope.relocationStatus().tables.task).toBe(1);
 
     oldScope.setRelocationState({ state: 'frozen', expect: 'live' });
     freshScope.setRelocationState({ state: 'importing', expect: 'live' });
@@ -598,7 +597,25 @@ describe('Scope DO relocation round trip and continuity', () => {
         freshScope.importPage({ table, rows: page.rows });
       }
     }
-    expect(freshScope.digest().tables).toEqual(oldScope.digest().tables);
+    const oldDigest = oldScope.digest().tables;
+    expect(freshScope.digest().tables).toEqual(oldDigest);
+
+    freshScope.setRelocationState({ state: 'live', expect: 'importing', expectDigest: oldDigest });
+    const pullInput = {
+      scope: 'u:u-a',
+      scopeUserId: 'u-a',
+      requesterUserId: 'u-a',
+      since: 0,
+      limit: 100,
+      memberships: { p1: 'owner' as const },
+      meMemberId: 'm-a',
+    };
+    const oldPulled = oldScope.pull(pullInput).rows.find((r) => r.entity === 'task' && 'row' in r && r.row.id === 't-sub-1');
+    const freshPulled = freshScope.pull(pullInput).rows.find((r) => r.entity === 'task' && 'row' in r && r.row.id === 't-sub-1');
+    expect(freshPulled).toBeDefined();
+    expect(freshPulled).toEqual(oldPulled);
+    expect(freshPulled && 'row' in freshPulled ? freshPulled.row.subscription : undefined).toBe(subJson);
+    expect(freshPulled && 'clocks' in freshPulled ? freshPulled.clocks.subscription : undefined).toBeTruthy();
   });
 });
 

@@ -9,6 +9,7 @@ export const REJECT_REASON = {
   MALFORMED_OP: 'Malformed op',
   CHILD_TASK_ID_IMMUTABLE: 'Child taskId cannot be changed',
   PROJECT_DELETE_VIA_D1: 'Project deletion must be purged via D1',
+  SUBSCRIPTION_FIELD_REQUIRED: 'subscription-field-required',
 } as const;
 
 export type RejectReason = (typeof REJECT_REASON)[keyof typeof REJECT_REASON];

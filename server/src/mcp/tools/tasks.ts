@@ -23,6 +23,7 @@ import {
   moveTaskIntent,
   newTaskIntents,
   patchTaskIntents,
+  resolveTaskTimingPatch,
   restoreTaskIntent,
   trashTaskIntent,
   uncompleteTaskIntent,
@@ -227,8 +228,8 @@ export function taskWriteTools(): ToolDef[] {
           if (!isValidTimeZone(timezone)) throw new ToolValidationError('timezone', `Unknown IANA time zone: ${timezone}`);
           next = { ...cur, timeZone: timezone };
         }
-        const schedule = next === undefined ? cur : next;
-        if (schedule === null) {
+        const timing = resolveTaskTimingPatch(task.row, { schedule: next, repeatRule, repeatFrom });
+        if (timing.effectiveSchedule === null) {
           if (reminders !== undefined && reminders.length > 0) throw new ToolValidationError('reminder', NEEDS_DATE('reminder'));
           if (repeatRule) throw new ToolValidationError('repeat', NEEDS_DATE('repeat'));
         }
@@ -248,18 +249,12 @@ export function taskWriteTools(): ToolDef[] {
           subscriptionPatch = encodeSubscriptionJson(parsedSub);
         }
 
-        const curRepeat = typeof task.row.repeatRule === 'string' && task.row.repeatRule !== '' ? task.row.repeatRule : null;
-        const clearedSchedule = next === null && cur !== null;
-        const effectiveRepeat = clearedSchedule ? null : repeatRule !== undefined ? repeatRule : curRepeat;
-        const curRepeatFrom = task.row.repeatFrom === 'completion' ? 'completion' : null;
-        const effectiveRepeatFrom =
-          effectiveRepeat === null ? null : repeatFrom !== undefined ? repeatFrom : curRepeatFrom;
         if (effectiveSub !== null) {
           try {
             validateSubscriptionTaskState(effectiveSub, {
-              schedule,
-              repeatRule: effectiveRepeat,
-              repeatFrom: effectiveRepeatFrom,
+              schedule: timing.effectiveSchedule,
+              repeatRule: timing.effectiveRepeat,
+              repeatFrom: timing.effectiveRepeatFrom,
               isCompleted: num(task, 'status') === 2,
             });
           } catch (e) {
