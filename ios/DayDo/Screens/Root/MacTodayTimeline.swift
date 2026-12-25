@@ -71,7 +71,9 @@ struct MacTodayTimeline: View {
     /// never overwrites the result of a newer revision.
     private func load(_ key: Reload) async {
         let outcome = await query.run(activeKey: key) { key in
+            // Subscriptions stay out of every "today" surface.
             try await model.api.listTasks(TaskQuery(from: key.day, to: key.day, includeCompleted: key.completed))
+                .filter { !$0.isSubscription }
         }
         if case .failed(let error) = outcome {
             model.errorMessage = error.localizedDescription

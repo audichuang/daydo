@@ -12,7 +12,7 @@
 - 滑動動作圓鈕（淺深色固定同色）：白圖示用 `Palette.swipeForeground`（置頂黃底用深色 `Palette.swipePinText` `#1A1206`）；清單抽屜用 `swipePin`（`#F7B500`）、`swipeEdit`（`#FF8A1E`）、`swipeDelete`（`#F2555A`）；任務列右滑用 `swipeComplete`（`#2BB673`），左滑用 `swipeDate`（`#4772FA`）、`swipeMove`（`#8B6CE8`）、`swipeDelete`（`#F2555A`）。
 - 重複任務未來預覽：日曆長條、時間區塊、週清單與 Widget 的未來發生日使用 `Palette.projectedOccurrenceOpacity`（0.65，與 `CalendarProjection.projectedOccurrenceOpacity` 共用）淡化呈現；清單列不顯示勾選框，標題與日期採次要／註記灰階。
 - 深色值不動。改版只調淺色，深色是使用者已經習慣的樣子。
-- 訂閱桌曆紙卡：`Palette.paperCard`（淺色 `#FFFFFF`／深色 `#1C1D20`）、背面捲頁 `Palette.paperBack`（`#F6F6F8`／`#25272B`）、底部露出的紙緣 `Palette.paperStackMid`／`paperStackBack`、活頁環金屬漸層 `Palette.paperRingMetalLight`／`Mid`／`Dark` 與裝訂孔 `Palette.paperPunchHole`；已扣款角標勾選 `Palette.subscriptionBilled`（淺色 `#22A06B`／深色 `#34D399`）；今天實心圈 `Palette.subscriptionTodayFill`／`subscriptionTodayText`；無圖示服務首字底色走 `Palette.subscriptionFallbackColor(for:)`。
+- 訂閱桌曆紙卡：`Palette.paperCard`（淺色 `#FFFFFF`／深色 `#1C1D20`）、背面捲頁 `Palette.paperBack`（`#F6F6F8`／`#43464D`，深色要明顯亮過紙卡才看得出是背面）、底部露出的紙緣 `Palette.paperStackMid`／`paperStackBack`、活頁環金屬漸層 `Palette.paperRingMetalLight`／`Mid`／`Dark` 與裝訂孔 `Palette.paperPunchHole`；已扣款角標勾選 `Palette.subscriptionBilled`（淺色 `#22A06B`／深色 `#34D399`）；今天實心圈 `Palette.subscriptionTodayFill`／`subscriptionTodayText`；無圖示服務首字底色走 `Palette.subscriptionFallbackColor(for:)`。
 
 ## 灰字三階
 

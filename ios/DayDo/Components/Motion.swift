@@ -113,10 +113,10 @@ enum Motion {
         reduced: .easeOut(duration: 0.25)
     )
 
-    /// Subscription desk-pad month page-curl roll over the wire rings (~0.65s).
-    static let pageCurlDuration: Double = 0.65
+    /// Subscription desk-pad month page-curl roll over the wire rings (~0.75s).
+    static let pageCurlDuration: Double = 0.75
     static let pageCurl = MotionToken(
-        full: .timingCurve(0.24, 0.08, 0.22, 1.0, duration: pageCurlDuration),
+        full: .timingCurve(0.35, 0.2, 0.45, 1.0, duration: pageCurlDuration),
         reduced: .easeOut(duration: 0.18)
     )
 

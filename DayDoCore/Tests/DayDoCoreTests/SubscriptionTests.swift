@@ -710,6 +710,7 @@ import Testing
         // Currency formatting decimals
         #expect(SubscriptionSchedule.formatAmount(Decimal(390), currency: "TWD") == "NT$390")
         #expect(SubscriptionSchedule.formatAmount(Decimal(1200), currency: "JPY") == "¥1,200")
+        #expect(SubscriptionSchedule.formatAmount(Decimal(string: "99.5")!, currency: "TWD") == "NT$99.5")
         #expect(SubscriptionSchedule.formatAmount(Decimal(string: "19.99")!, currency: "USD") == "$19.99")
 
         // Presets and unlisted cycles

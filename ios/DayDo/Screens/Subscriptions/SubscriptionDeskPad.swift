@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import DayDoCore
 
-/// Drives the GPU page-curl animation cleanly without queuing long transitions on rapid taps.
+/// Drives the page-curl animation cleanly without queuing long transitions on rapid taps.
 @MainActor
 @Observable
 final class SubscriptionPadCurlState {
@@ -76,7 +76,7 @@ final class SubscriptionPadCurlState {
         isAnimating = true
         onCommitMonth(targetMonth)
 
-        // Start the GPU curl on the next run-loop tick so SwiftUI commits the initial progress value first.
+        // Start the curl on the next run-loop tick so SwiftUI commits the initial progress value first.
         Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, self.token == activeToken else { return }
@@ -107,111 +107,8 @@ final class SubscriptionPadCurlState {
     }
 }
 
-/// Animatable GPU-composited cylindrical page-curl modifier that rolls the sheet upward
-/// from its bottom edge over the top wire rings (`progress` 0 -> 1) or unrolls downward (1 -> 0).
-/// Built in pure SwiftUI (no MetalToolchain dependency) so it runs smoothly on iOS and Mac Catalyst.
-private struct SubscriptionPageCurlModifier: ViewModifier, @MainActor Animatable {
-    var progress: CGFloat
-    var topPad: CGFloat
-    var cornerRadius: CGFloat
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
-        let t = min(max((x - edge0) / max(0.0001, edge1 - edge0), 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-
-    func body(content: Content) -> some View {
-        let p = min(max(progress, 0), 1)
-        let sweep = min(max(p / 0.78, 0), 1)
-        let grow = Self.smoothstep(0.0, 0.14, p)
-        let exitFade = 1 - Self.smoothstep(0.76, 1.0, p)
-
-        content
-            .mask {
-                GeometryReader { geo in
-                    let cardH = max(1, geo.size.height - topPad)
-                    let foldY = topPad + cardH * (1 - sweep)
-                    let maxRollH = min(cardH * 0.26, max(topPad * 0.96, 44))
-                    let rollH = maxRollH * grow * (0.62 + 0.38 * exitFade)
-                    let exitLift = Self.smoothstep(0.76, 1.0, p) * (topPad * 0.28)
-                    let rollBottomY = foldY - exitLift
-                    let visibleHeight = max(0, rollBottomY - rollH * 0.25 - topPad)
-                    Rectangle()
-                        .frame(width: geo.size.width + 12, height: visibleHeight)
-                        .offset(x: -6, y: topPad)
-                        .opacity(Double(exitFade))
-                }
-            }
-            .overlay {
-                if p > 0.001 && p < 0.999 {
-                    GeometryReader { geo in
-                        let w = geo.size.width
-                        let cardH = max(1, geo.size.height - topPad)
-                        let foldY = topPad + cardH * (1 - sweep)
-                        let maxRollH = min(cardH * 0.26, max(topPad * 0.96, 44))
-                        let rollH = maxRollH * grow * (0.62 + 0.38 * exitFade)
-                        let exitLift = Self.smoothstep(0.76, 1.0, p) * (topPad * 0.28)
-                        let rollBottomY = foldY - exitLift
-                        let rollTopY = rollBottomY - rollH
-                        let flareW = w * (1 + 0.014 * grow)
-                        let rollRadius = min(cornerRadius * 0.4, max(4, rollH * 0.32))
-                        let shadowH = max(16, rollH * 0.60)
-                        let clampedShadowH = min(shadowH, max(0, topPad + cardH - rollBottomY))
-
-                        ZStack(alignment: .top) {
-                            // Cast shadow below the curled roll onto the revealed sheet underneath.
-                            if clampedShadowH > 0.5 {
-                                LinearGradient(
-                                    colors: [Palette.paperCurlCastShadow, Palette.paperCurlCastShadow.opacity(0)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                .frame(width: w - 4, height: clampedShadowH)
-                                .offset(y: rollBottomY)
-                                .opacity(Double(grow * exitFade))
-                            }
-
-                            // Shaded cylindrical blank paper back rolling up over the rings.
-                            if rollH > 1 {
-                                RoundedRectangle(cornerRadius: rollRadius, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            stops: [
-                                                .init(color: Palette.paperCurlRim, location: 0.0),
-                                                .init(color: Palette.paperBack, location: 0.16),
-                                                .init(color: Palette.paperCurlHighlight, location: 0.42),
-                                                .init(color: Palette.paperBack, location: 0.78),
-                                                .init(color: Palette.paperCurlCrease, location: 1.0),
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: rollRadius, style: .continuous)
-                                            .strokeBorder(Palette.paperCurlRim.opacity(0.65), lineWidth: 0.75)
-                                    )
-                                    .frame(width: flareW, height: rollH)
-                                    .shadow(color: Palette.paperCurlCastShadow, radius: 8, y: 4)
-                                    .offset(x: (w - flareW) * 0.5, y: rollTopY)
-                                    .opacity(Double(exitFade))
-                            }
-                        }
-                        .frame(width: w, height: geo.size.height, alignment: .topLeading)
-                    }
-                    .allowsHitTesting(false)
-                }
-            }
-    }
-}
-
 /// Paper desk pad calendar with metallic wire rings across the top edge, peeking sheet edges below,
-/// tilted service icons with day/billed badges, and GPU page-curl month transitions.
+/// tilted service icons with day/billed badges, and page-curl month transitions.
 struct SubscriptionDeskPad: View {
     @Environment(\.isRegularWindow) private var isRegular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -226,8 +123,8 @@ struct SubscriptionDeskPad: View {
     var onStepMonth: (Int) -> Void
     var onJumpToday: () -> Void
 
-    private static let topHeadroom: CGFloat = 68
     private static let ringProtrusion: CGFloat = 12
+    private static let topInset = ringProtrusion + 4
     private static let padSpaceName = "subscriptionPad"
 
     private var ringCount: Int { isRegular ? 18 : 14 }
@@ -240,36 +137,23 @@ struct SubscriptionDeskPad: View {
         ZStack(alignment: .top) {
             // Peeking stacked paper edges underneath the desk pad.
             stackedPaperEdges
-                .padding(.top, Self.topHeadroom)
+                .padding(.top, Self.topInset)
 
             // Stationary base sheet (always visible; reveals next month underneath during forward curl).
-            sheetCard(for: baseMonth, interactive: true)
-                .padding(.top, Self.topHeadroom)
+            sheetCard(for: baseMonth)
+                .padding(.top, Self.topInset)
                 .overlay(alignment: .top) {
                     wireRingsBar
-                        .padding(.top, Self.topHeadroom - Self.ringProtrusion)
+                        .padding(.top, Self.topInset - Self.ringProtrusion)
                         .allowsHitTesting(false)
                 }
 
-            // Curling overlay sheet with transparent headroom above the rings so the cylinder rolls over them.
             if curlState.isAnimating, let curlingMonth = curlState.curlingMonth {
-                sheetCard(for: curlingMonth, interactive: false)
-                    .padding(.top, Self.topHeadroom)
-                    .modifier(
-                        SubscriptionPageCurlModifier(
-                            progress: curlState.progress,
-                            topPad: Self.topHeadroom,
-                            cornerRadius: padRadius
-                        )
-                    )
+                SubscriptionCurlingSheet(progress: curlState.progress, cornerRadius: padRadius, sheet: sheetCard(for: curlingMonth))
+                    .padding(.top, Self.topInset)
                     .id(curlState.transitionId)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
-        // Pull back the transparent curl headroom so layout spacing stays natural while allowing
-        // the rolled cylinder to sweep up over the top edge visually.
-        .padding(.top, -(Self.topHeadroom - Self.ringProtrusion - 4))
         .coordinateSpace(name: Self.padSpaceName)
         .simultaneousGesture(
             DragGesture(minimumDistance: 26, coordinateSpace: .named(Self.padSpaceName))
@@ -349,7 +233,7 @@ struct SubscriptionDeskPad: View {
         .frame(height: Self.ringProtrusion + 16, alignment: .top)
     }
 
-    private func sheetCard(for month: LocalDay, interactive: Bool) -> some View {
+    private func sheetCard(for month: LocalDay) -> some View {
         let summary = SubscriptionSchedule.monthSummary(tasks: tasks, month: month, today: today)
         let byDay = Dictionary(grouping: summary.occurrences, by: \.billingDay)
         let days = MonthLayout.gridDays(for: month)
@@ -391,15 +275,14 @@ struct SubscriptionDeskPad: View {
                     }
                     .buttonStyle(.press)
                     .hoverEffect(.highlight)
-                    .disabled(!interactive)
                     .accessibilityIdentifier("subscriptions.today")
                 }
 
                 HStack(spacing: 4) {
-                    navChevron(systemName: "chevron.left", label: "上個月", id: "subscriptions.prevMonth", interactive: interactive) {
+                    navChevron(systemName: "chevron.left", label: "上個月", id: "subscriptions.prevMonth") {
                         onStepMonth(-1)
                     }
-                    navChevron(systemName: "chevron.right", label: "下個月", id: "subscriptions.nextMonth", interactive: interactive) {
+                    navChevron(systemName: "chevron.right", label: "下個月", id: "subscriptions.nextMonth") {
                         onStepMonth(1)
                     }
                 }
@@ -418,20 +301,20 @@ struct SubscriptionDeskPad: View {
             .padding(.horizontal, isRegular ? 12 : 8)
 
             // Calendar grid.
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: isRegular ? 4 : 2), count: 7),
-                spacing: rowSpacing
-            ) {
-                ForEach(days, id: \.self) { day in
-                    let inMonth = day.month == month.month
-                    let occs = inMonth ? (byDay[day] ?? []) : []
-                    dayCell(
-                        day: day,
-                        inMonth: inMonth,
-                        occurrences: occs,
-                        cellHeight: rowHeight,
-                        interactive: interactive
-                    )
+            VStack(spacing: rowSpacing) {
+                ForEach(0..<(days.count / 7), id: \.self) { week in
+                    HStack(spacing: isRegular ? 4 : 2) {
+                        ForEach(days[(week * 7)..<(week * 7 + 7)], id: \.self) { day in
+                            let inMonth = day.month == month.month
+                            dayCell(
+                                day: day,
+                                inMonth: inMonth,
+                                occurrences: inMonth ? (byDay[day] ?? []) : [],
+                                cellHeight: rowHeight
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
                 }
             }
             .frame(minHeight: gridMinHeight, alignment: .top)
@@ -453,7 +336,6 @@ struct SubscriptionDeskPad: View {
         systemName: String,
         label: String,
         id: String,
-        interactive: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -466,7 +348,6 @@ struct SubscriptionDeskPad: View {
         }
         .buttonStyle(.press)
         .hoverEffect(.highlight)
-        .disabled(!interactive)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
     }
@@ -476,8 +357,7 @@ struct SubscriptionDeskPad: View {
         day: LocalDay,
         inMonth: Bool,
         occurrences: [SubscriptionOccurrence],
-        cellHeight: CGFloat,
-        interactive: Bool
+        cellHeight: CGFloat
     ) -> some View {
         let isToday = day == today
         let isSelected = selectedDay == day && !occurrences.isEmpty
@@ -496,7 +376,6 @@ struct SubscriptionDeskPad: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!interactive)
             .hoverEffect(.highlight)
             .accessibilityLabel(
                 SubscriptionSchedule.dayCellAccessibilityLabel(

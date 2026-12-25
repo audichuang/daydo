@@ -820,38 +820,34 @@ struct SubscriptionEditorSheet: View {
                     dismiss()
                 }
             } else if let editingId = loadedTask?.id {
-                // Re-read the latest task before patching and only include fields that changed.
-                guard let latest = try? await model.api.getTask(id: editingId) else {
-                    dismiss()
-                    return
-                }
+                // Send only what was edited here, so a change synced in meanwhile is not written back.
                 var patch = UpdateTaskInput(taskId: editingId)
                 var hasChange = false
-                if targetTitle != latest.title {
+                if targetTitle != baseTitle {
                     patch.title = targetTitle
                     hasChange = true
                 }
-                if targetNote != latest.content {
+                if targetNote != baseNote {
                     patch.content = targetNote
                     hasChange = true
                 }
-                if let pid = targetProjectId, pid != latest.projectId {
+                if let pid = targetProjectId, pid != baseProjectId {
                     patch.projectId = pid
                     hasChange = true
                 }
-                if latest.schedule?.startDay != targetDay || latest.schedule?.isAllDay != true || latest.schedule?.isMultiDay == true {
+                if targetDay != baseFirstChargeDay {
                     patch.schedule = .set(.allDay(targetDay))
                     hasChange = true
                 }
-                if targetRepeat != latest.repeat {
+                if targetRepeat != baseRepeatRule {
                     patch.repeat = .set(targetRepeat)
                     hasChange = true
                 }
-                if targetReminders != latest.reminders {
+                if targetReminders != baseReminders {
                     patch.reminders = targetReminders
                     hasChange = true
                 }
-                if latest.subscription != targetSub {
+                if targetSub != Subscription(amount: baseAmount, currency: baseCurrency, icon: baseIcon) {
                     patch.subscription = .set(targetSub)
                     hasChange = true
                 }

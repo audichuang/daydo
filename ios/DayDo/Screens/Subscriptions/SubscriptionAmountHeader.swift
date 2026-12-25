@@ -78,16 +78,17 @@ struct SubscriptionAmountHeader: View {
                 .foregroundStyle(Palette.textTertiary)
                 .accessibilityIdentifier("subscriptions.heroCaption")
 
-            if let totalLine = currentMonthTotalCaption {
-                Text(totalLine)
-                    .txt(12, .medium)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.textSecondary)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .animation(Motion.count(reduceMotion), value: totalLine)
-                    .padding(.top, 2)
-                    .accessibilityIdentifier("subscriptions.heroTotal")
-            }
+            // Other months keep the empty line, so turning a page does not move the desk pad.
+            let totalLine = currentMonthTotalCaption
+            Text(totalLine ?? " ")
+                .txt(12, .medium)
+                .monospacedDigit()
+                .foregroundStyle(Palette.textSecondary)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(Motion.count(reduceMotion), value: totalLine)
+                .padding(.top, 2)
+                .accessibilityHidden(totalLine == nil)
+                .accessibilityIdentifier("subscriptions.heroTotal")
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, isRegular ? 8 : 6)

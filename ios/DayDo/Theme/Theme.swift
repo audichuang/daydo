@@ -53,11 +53,8 @@ enum Palette {
     static let stickyControl = dynamic(dark: "#3A331E", light: "#F5E9B4")
     // Subscription desk-pad paper and metallic wire rings (light + dark equivalents).
     static let paperCard = dynamic(dark: "#1C1D20", light: "#FFFFFF")
-    static let paperBack = dynamic(dark: "#25272B", light: "#F6F6F8")
-    static let paperCurlHighlight = dynamic(dark: "#383B42", light: "#FFFFFF")
-    static let paperCurlCrease = dynamic(dark: "#181A1E", light: "#DFE2E7")
-    static let paperCurlRim = dynamic(dark: "#4A4E57", light: "#CFD4DC")
-    static let paperCurlCastShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.48, lightAlpha: 0.18)
+    static let paperBack = dynamic(dark: "#43464D", light: "#F6F6F8")
+    static let paperCurlShade = dynamic(dark: "#000000", light: "#000000")
     static let paperStackMid = dynamic(dark: "#16171A", light: "#F7F8FA")
     static let paperStackBack = dynamic(dark: "#121316", light: "#ECEEF1")
     static let paperShadow = dynamic(dark: "#000000", light: "#000000", darkAlpha: 0.48, lightAlpha: 0.08)

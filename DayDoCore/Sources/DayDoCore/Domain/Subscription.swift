@@ -794,7 +794,8 @@ public enum SubscriptionSchedule {
         formatter.groupingSeparator = ","
         formatter.decimalSeparator = "."
         formatter.minimumFractionDigits = decimals
-        formatter.maximumFractionDigits = decimals
+        // Never round what was entered: NT$99.5 must not show as NT$100.
+        formatter.maximumFractionDigits = max(decimals, -amount.exponent)
         let number = NSDecimalNumber(decimal: amount)
         let body = formatter.string(from: number) ?? number.stringValue
         return currencySymbol(currency) + body

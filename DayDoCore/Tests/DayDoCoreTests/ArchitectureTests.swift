@@ -901,6 +901,13 @@ private let guards: [Guard] = [
         #expect(!macRoot.contains("@State private var behindSearch"), "MacRootView must not duplicate behindSearch state")
     }
 
+    /// Subscriptions show on calendars only; the Mac today timeline is a "today" surface built on the
+    /// calendar query, so it has to drop them itself.
+    @Test func macTodayTimelineExcludesSubscriptions() throws {
+        let timeline = try codeLines("ios/DayDo/Screens/Root/MacTodayTimeline.swift")
+        #expect(try functionBody(named: "load", in: timeline).contains("!$0.isSubscription"))
+    }
+
     /// Big-screen T1: iPad settings shares the Mac two-column layout (one implementation, gated
     /// on regular width), and iPad search opens results through `AppModel.openTask` into the
     /// search tab's own inline pane (mounted from the single-editor `inlineSearchTaskId`).
