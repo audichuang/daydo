@@ -1,4 +1,4 @@
-// Best-effort App Store icon lookup for MCP subscription tasks (docs/plans/subscription.md T1b).
+// Best-effort App Store icon lookup for MCP subscription tasks.
 // Pure outbound HTTP helper: never touches D1 or Scope Durable Objects, and must be called before
 // opening a write session so external latency never sits inside a write window or DO transaction.
 import {
