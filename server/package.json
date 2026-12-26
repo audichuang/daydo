@@ -26,9 +26,9 @@
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "void": "1.19.1",
+    "void": "1.21.1",
     "yaml": "2.9.1"
   },
   "dependencies": {
