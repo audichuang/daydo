@@ -192,6 +192,8 @@ Verify the deployed Worker with the smoke test:
 CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... npm run smoke:prod
 ```
 
+After deploying the first version that knows a new synced field, set the rollback floor in `AGENTS.md` (回滾下限) to that Worker version id: an older version permanently rejects ops that carry the field.
+
 Attachment R2 upload/download verification is covered in [`.claude/skills/verify/features/attachments.md`](./.claude/skills/verify/features/attachments.md).
 
 ### Measuring latency

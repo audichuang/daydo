@@ -42,6 +42,7 @@ cd server && npm ci && npm run check              # 同步後端完整檢查（l
 cd ios && xcodegen generate                      # 改了 project.yml 或增刪檔案後
 ios/scripts/uitest.sh [build|iphone|ipad] [xcodebuild 參數…]  # 編譯檢查或 UI 流程測試，單一測試加 -only-testing:DayDoUITests/<類別>/<方法>
 ios/scripts/uitest.sh mac                        # Mac 版編譯檢查（不碰模擬器、不拿鎖），印出 .app 路徑；改了 #if targetEnvironment(macCatalyst) 區塊或 project.yml 後
+cd server && npx vitest run tests/docs.test.ts     # 改了任何 .md 或搬檔後（擋失效路徑與個人信箱；先 npm ci）
 bash ios/scripts/tests/test_uitest_sh.sh         # 改了 uitest.sh／record-uitest.sh／flock-exec.py 後（stub，不碰模擬器）
 ```
 
@@ -82,4 +83,4 @@ App 功能、UI 或行為改動（尤其多票及三平台）的分工、審查�
 - diff 新增的判斷如果別處已經有一份（同一條規則的第二份），標出來並指出該擴充哪個既有 module。
 - diff 取代既有流程時（例如 Mac 日曆浮窗改成右側詳情），只剩舊流程在用的元件、參數、狀態要在同一個 diff 刪掉；漏刪會變成沒人用卻每次照跑的程式碼，日曆錨點探針就這樣多留了兩輪。
 - 只影響實體鍵盤導覽（iPad 外接鍵盤、用 Tab 在欄位間移動）的 finding 照常列出但不修，也不為它多開一輪審查：使用者不用外接鍵盤，這類意見曾連三輪佔掉審查輪數。Mac 的鍵盤操作、觸控與 VoiceOver 照常處理。
-- 修正一類問題時要附一道護欄：server 加在 `.oxlintrc.json` 或 `tests/architecture.test.ts`，App 加在 `DayDoCore/Tests/DayDoCoreTests/ArchitectureTests.swift`，拿掉修正時它要失敗；做不到就寫明原因。
+- 修正一類問題時要附一道護欄：server 加在 `.oxlintrc.json` 或 `tests/architecture.test.ts`，文件加在 `server/tests/docs.test.ts`，App 加在 `DayDoCore/Tests/DayDoCoreTests/ArchitectureTests.swift`，拿掉修正時它要失敗；做不到就寫明原因。

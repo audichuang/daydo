@@ -31,7 +31,7 @@ description: DayDo 的開發與優化迴圈：agy 實作、Codex 審查、Claude
 
 ## 3. 合併、發版、收尾
 
-合併前整合最新 main、確認乾淨且必要檢查通過；已驗證的凍結樹未變不重跑純因分支名不同的測試。合併、push；只有本任務含發版授權才由同一 main 依 `ios/RELEASE.md` 發 TestFlight 給「自己」至 `RESULT READY` 並發 Mac Homebrew 版。正式服務或家人不在此授權內。
+合併前整合最新 main、確認乾淨且必要檢查通過；已驗證的凍結樹未變不重跑純因分支名不同的測試。做完的功能在同一批 commit 更新 `README.md` 的狀態，並刪掉 `docs/backlog.md` 與 `spec/sync.md`「還沒做」的對應項。合併、push；只有本任務含發版授權才由同一 main 依 `ios/RELEASE.md` 發 TestFlight 給「自己」至 `RESULT READY` 並發 Mac Homebrew 版。正式服務或家人不在此授權內。
 
 收尾照根 AGENTS.md：手動取得的 lease 自己 down，整批結束才 park 用過的常駐機；以 `sim-vault status --json` 確認租約及封存。遠端臨時機由 verify 的 remote-suite 工具只收自己建立的 UDID；遇其他持有者不要清理。保留驗收證據再收 worktree。
 
