@@ -29,7 +29,7 @@ All scripts read their config from the environment. Production is the default:
 |---|---|---|
 | `DAYDO_API` | `https://api.daydoapp.com` | App API (Access headers are added automatically only for this host) |
 | `DAYDO_MCP` | `https://mcp.daydoapp.com/` | MCP URL written into `.mcp.json` |
-| `DAYDO_VERIFY_EMAIL` | `pokemongo030501@gmail.com` | test account |
+| `DAYDO_VERIFY_EMAIL` | 1Password `Agent` / "DayDo verify test account" (`username`); `verify@example.com` with `devmail` | test account; never write the real address in this public repo |
 | `DAYDO_CODE_SOURCE` | `gmail` | `gmail` reads the code mail in ego-browser; `devmail` uses `GET <api>/test/mail` (dev builds only) |
 | `DAYDO_GMAIL_INDEX` | `8` | Gmail account index in ego-browser (`https://mail.google.com/mail/u/8/`) |
 | `DAYDO_VERIFY_STATE` | `~/.local/state/daydo-verify` | session file, ego/tmux/temp-dir pointers, evidence runs |

@@ -229,7 +229,7 @@
 | DELETE | `/invites/<code>` | owner 撤銷邀請 |
 | PUT | `/projects/<id>/members/<userId>` | owner 改角色 `{role}`（editor／viewer） |
 | DELETE | `/projects/<id>/members/<userId>` | owner 移除成員；成員也可以移除自己（離開） |
-| POST | `/projects/<id>/transfer` | （尚未實作：App 的「轉移擁有者」目前只改資料列、不呼叫 Worker，D1 權限不變）`{toUserId, expectedOwnerUserId}`：轉移擁有者，`expectedOwnerUserId` 不符回 409；原 owner 變 editor。用一個 `batch()`，每條 UPDATE 都帶「目前 owner 是 expectedOwnerUserId」的條件，讀回影響列數判斷成功 |
+| POST | `/projects/<id>/transfer` | （尚未實作；App 在同步模式隱藏「轉移清單擁有者」，做好這個端點再放出來）`{toUserId, expectedOwnerUserId}`：轉移擁有者，`expectedOwnerUserId` 不符回 409；原 owner 變 editor。用一個 `batch()`，每條 UPDATE 都帶「目前 owner 是 expectedOwnerUserId」的條件，讀回影響列數判斷成功 |
 | GET | `/sync/ws` | WebSocket，只推送「某範圍有新資料」，資料一律用 pull 取得（之後做） |
 
 邀請碼是 128-bit 隨機值（base64url），D1 只存雜湊；7 天內有效，可以多人使用，owner 可撤銷。邀請碼是核心，`daydo://invite/<code>` 只是外殼：iOS、iPadOS、macOS 原生 App 都能註冊這個 scheme；之後做 Web 時加 `https://…/invite/<code>` 網頁，打同一個 API。

@@ -12,10 +12,18 @@ export const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROD_API = 'https://api.daydoapp.com';
 const PROD_MCP = 'https://mcp.daydoapp.com/';
 
+let emailCache;
+function defaultEmail() {
+  return cfg.codeSource === 'devmail' ? 'verify@example.com' : opRead('op://Agent/DayDo verify test account/username');
+}
+
 export const cfg = {
   api: (process.env.DAYDO_API ?? PROD_API).replace(/\/$/, ''),
   mcp: process.env.DAYDO_MCP ?? PROD_MCP,
-  email: (process.env.DAYDO_VERIFY_EMAIL ?? 'pokemongo030501@gmail.com').trim().toLowerCase(),
+  // Lazy: the public repo must not hold the real address, so production reads it from 1Password.
+  get email() {
+    return (emailCache ??= (process.env.DAYDO_VERIFY_EMAIL || defaultEmail()).trim().toLowerCase());
+  },
   // gmail: read codes from Gmail in ego-browser; devmail: GET <api>/test/mail (dev builds only).
   codeSource: process.env.DAYDO_CODE_SOURCE ?? 'gmail',
   gmailIndex: process.env.DAYDO_GMAIL_INDEX ?? '8',
@@ -183,16 +191,19 @@ export function redact(text) {
 // Cloudflare Access service token (production API host only), read through the 1Password
 // service account in a child bash so the values never reach argv or stdout.
 
+function opRead(ref) {
+  return execFileSync('bash', ['-c', 'set -a; . "$HOME/.config/op/agent-sa.env"; set +a; op read "$1"', 'op-read', ref], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
 let accessCache = null;
 export function accessHeaders() {
   if (!isProdApi()) return {};
   if (accessCache) return accessCache;
   const item = 'op://Agent/DayDo Cloudflare Access service token';
-  const read = (field) =>
-    execFileSync('bash', ['-c', `set -a; . "$HOME/.config/op/agent-sa.env"; set +a; op read "${item}/${field}"`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
+  const read = (field) => opRead(`${item}/${field}`);
   accessCache = { 'CF-Access-Client-Id': read('username'), 'CF-Access-Client-Secret': read('credential') };
   return accessCache;
 }

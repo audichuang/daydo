@@ -7,7 +7,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - **Production:** the Worker is deployed; deploying is not part of verification.
 - **Stand-in:** `bash $S/devserver.sh up [<git ref>]` (ref optional, defaults to `HEAD`) plus the `DAYDO_*` exports in `../SKILL.md` Launch (prepend the one-line prefix on every shell call; `:8787` and `$HOME/.local/state/daydo-verify-dryrun` are fixed so only one agent may run stand-in at a time, and `ego-browser` is still required for `mcp-login`).
 - `bash $S/doctor.sh --new-run` passes, and the evidence dir it prints is the current run.
-- Production only: the test address `pokemongo030501@gmail.com` is signed in at `https://mail.google.com/mail/u/8/` inside ego-browser.
+- Production only: the test address (1Password `Agent` / "DayDo verify test account") is signed in at `https://mail.google.com/mail/u/8/` inside ego-browser.
 - Production only: the 1Password service account can read `Agent` / "DayDo Cloudflare Access service token".
 - No other flow is mailing codes to the same address at the same time. A new start invalidates the previous code.
 
