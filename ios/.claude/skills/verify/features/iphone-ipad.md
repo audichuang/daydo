@@ -32,4 +32,4 @@ Preconditions:
 
 ## Gotchas
 
-- For animation timeouts, follow the root simulator contention rule; for a failed assertion, use the triage procedure in `../SKILL.md`. A successful manual reproduction is diagnostic evidence, not a replacement for the required green suite.
+- For animation timeouts, follow the contention rule in `ios/SIMULATORS.md`; for a failed assertion, use the triage procedure in `../SKILL.md`. A successful manual reproduction is diagnostic evidence, not a replacement for the required green suite.

@@ -1,8 +1,8 @@
 # DayDo 第三階段：遠端 MCP 與 ICS 訂閱同步
 
-> 狀態：已上線（mcp.daydoapp.com）。設計定稿（第二版，已納入審查意見）。這份文件是 `spec/mcp.md`。改協議或兩端行為時，先改這份與 `spec/sync.md`。
-> 參考實作 `_ref/ticktick-mcp`（以下簡稱 REF）是單人 TickTick 代理。本設計只借它的協定層、工具名與 ICS 語意。REF 唯讀，不修改。
-> 審查意見逐條的採納與否決理由見第 15 節。
+> 狀態：已上線（mcp.daydoapp.com）。改協議或兩端行為時，先改這份與 `spec/sync.md`。
+> 參考實作 ticktick-mcp（以下簡稱 REF，原始碼讀法見根目錄 AGENTS.md）是單人 TickTick 代理。本設計只借它的協定層、工具名與 ICS 語意。REF 唯讀，不修改。
+> 主要決策與理由見第 14 節。
 
 ## 1. 目標與範圍
 
@@ -45,7 +45,7 @@ server/
   routes/.well-known/oauth-protected-resource.ts
   crons/ics-sync.ts
   src/oauth/     tokens、metadata、cors、register、codes、refresh、token、authorize、webIdentity、googleCallback、pages、cleanup
-  src/mcp/       protocol（JSON-RPC）、auth（Bearer）、registry（validateArgs、HINTS）、toolkit（工具共用的參數驗證與型別，tools 不 import registry）、log、format、tools/{projects,tags,tasks,tasksRead,attachments,ics}.ts
+  src/mcp/       protocol（JSON-RPC）、auth（Bearer）、registry（validateArgs、HINTS）、toolkit（工具共用的參數驗證與型別，tools 不 import registry）、log、format、tools/（每組工具一個檔）
   src/serverops/ snapshot（讀）、writer（寫）、values（schedule 欄位與比較）、taskWrites（與 App 對齊的任務寫入）
   src/domain/    uuid、sortKey、tags、reminders、schedule、recurrence（Swift 邏輯的 TS 移植）
   src/ics/       types、parser、filters、store、fetch、engine、cron
@@ -222,7 +222,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 4. 確認 `user` 仍存在。
 5. 發 access token 與 refresh token，family 為 code 的 `familyId`。**不論 scope 有沒有 `offline_access` 都發 refresh**：ChatGPT 與 Codex 不會要求它，沒有 refresh 的話一小時後就斷線。
 
-**refresh_token**（刻意與 App 的 `session.ts` 不同，理由見第 15 節第 6 條）
+**refresh_token**（刻意與 App 的 `session.ts` 不同，理由見第 14 節）
 
 - 第一個 refresh token 是 32 bytes 隨機值。之後每次輪替的後繼是確定性的：`successor = base64url(HMAC-SHA256(K_refresh, presentedToken))`。
   - `K_refresh = HKDF(JWT_SECRET, salt="daydo-mcp", info="mcp-refresh-v1")`。
@@ -548,14 +548,12 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 ### 9.5 Cron
 
 - `crons/ics-sync.ts`：`export const cron = "*/5 * * * *"`，handler 先 `await runOAuthCleanup(db, controller.scheduledTime)`（每小時一次，不會 throw，見 4.8），再直接 `await runIcsCron(env)`，**不用 `ctx.waitUntil`**。
-  - Void 1.8.0 的 `handleScheduled` 會 await handler，並把失敗彙整成 `AggregateError`。用 `waitUntil` 就會吃掉失敗。
+  - Void 的 `handleScheduled` 會 await handler，並把失敗彙整成 `AggregateError`。用 `waitUntil` 就會吃掉失敗。
 - `runIcsCron`：
   - 用 handler 參數的 `env` 呼叫 `productionAppDeps(env)` 取 db（first-primary session）與 `getScopeStub`。
   - 依序同步到期來源，**每輪最多 5 個**，以限制單次執行的 subrequest 數與執行時間。
   - engine 吸收單一來源的錯誤（記在 `lastStatus`），所以 `partial` 不會讓 cron 失敗。只有 run 層級的失敗才 throw，例如 `dueSources` 查詢失敗。
-- 先做一個 spike，證明 cron 裡 `createDb`、`Scope.get` RPC、`env` 都能用。D1 方言下 Void 不包 `withRuntimeEnv`。spike 失敗就回頭調整設計，再做 ICS 其他票。
-
-**M2 spike 結果（Void 1.8.0）**：開發建置（`POST /__void/scheduled`，需 `x-void-dev-trigger` token）下，cron handler 的 `env` 拿得到 `JWT_SECRET`，用 `env.DB` 建 `createDb` 能查 D1 的 `user`，`Scope.get('u:…').getInboxProjectId` 的 DO RPC 也成功，`e2e:ics --only cron_runtime` 斷言 `ics.cron.probe {db:ok,scope:ok,env:ok}` 通過。正式建置只做了靜態檢查，沒有實際執行：`vite build` 產物的 `scheduled()` 入口在 `withRuntimeEnv(env, …)` 內呼叫 handler，只過濾 `__VOID_`／`__PROJECT_` 前綴的內部綁定，`DB`、`SCOPE`、secrets 都保留，`Scope.__bind("SCOPE")` 在同一個 worker entry 執行，`worker.config.json` 有 `*/5 * * * *` 的 scheduled trigger。正式環境已於 2026-11-18 實際驗證：第一個真實訂閱加入後，cron 自己跑完第一輪，建立任務且沒有錯誤；之後幾輪都把同一批任務判為略過。
+- cron 裡 `createDb`、`Scope.get` RPC 與 `env`（含 secrets）都能用：開發建置由 `e2e:ics --only cron_runtime` 斷言，正式環境自 2026-11-18 起實際執行。
 
 ## 10. 環境變數與 secrets
 
@@ -574,7 +572,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 - `JWT_SECRET` 沿用；MCP 的 access 金鑰與 refresh 金鑰都由它經 HKDF 衍生。
 - 正式環境唯一新增的 secret 是 `GOOGLE_WEB_CLIENT_SECRET`；信箱登入只新增 `EMAIL` binding，不是 secret。
 
-**E1 spike 結果（Void 1.8.0，`EMAIL` binding）**：Void 的 `CloudflareConfig` 型別有 `send_email`，`void.config.ts` 的 `cloudflare.send_email: [{ name: 'EMAIL' }]` 會原樣帶進 `vite build` 產物：`dist/ssr/wrangler.json` 有 `send_email`，`.cloudflare/output/v0/workers/default/worker.config.json` 的 `env.EMAIL` 是 `{type: 'send-email'}`；`void prepare` 也自動產生 `.void/bindings.d.ts`，讓 `c.env.EMAIL` 的型別是 `SendEmail`，`env.ts` 不用改。不需要退回 REST API。Void 內建的 `void/email` 的 `sendEmail` 讀的是名為 `SEND_EMAIL` 的 binding，所以不用它，由 `src/mail/mailer.ts` 直接呼叫 `env.EMAIL.send({from, to, subject, text, html})`（寄件人用物件形式 `{name:'DayDo', email:'no-reply@daydoapp.com'}`）；`send` 不 throw，失敗只記 `mail.send` 與 Cloudflare 的錯誤代碼（`E_*`），不記主旨與內文。開發建置一律用模組層級的記憶體 mailer（每個收件人留最後一封），Void dev server 是單一 isolate，`npm run e2e` 驗證了一個請求寄出的信，下一個請求能從 `GET /test/mail?to=` 讀到。正式建置不含 `/test/mail`。正式環境已接通 Cloudflare Email Sending（Workers Paid，寄件網域 `daydoapp.com` 完成 SPF／DKIM 設定）。另外 dev server 與 `vite build` 會依設定改寫 `void.lock.json` 的 `send_email`，部署時一起 commit。
+**寄信（`EMAIL` binding）**：`void.config.ts` 的 `cloudflare.send_email: [{ name: 'EMAIL' }]` 產生 binding，由 `src/mail/mailer.ts` 直接呼叫 `env.EMAIL.send`；不用 Void 內建的 `void/email`，它讀的是名為 `SEND_EMAIL` 的 binding。寄信失敗不 throw，只記 `mail.send` 與 Cloudflare 的錯誤代碼（`E_*`），不記主旨與內文。開發建置用模組層級的記憶體 mailer（每個收件人留最後一封），從 `GET /test/mail?to=` 讀；正式建置不含這條路由。dev server 與 `vite build` 會依設定改寫 `void.lock.json` 的 `send_email`，部署時一起 commit。
 
 ## 11. 測試策略
 
@@ -584,7 +582,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
     - PKCE 向量、DCR 與 `/authorize` 依 IP 限速（IPv6 依 /64）、redirect 精確比對、`resource` 驗證。
     - 過期列清理只刪超過保留期的列、每次有上限、只在整點那一輪執行、失敗不 throw。
     - code 只能用一次。
-    - `client_id` 必填並比對。
+    - `client_id` 可省略；有帶就要相符。
     - refresh 輪替、寬限期回同一個後繼、並發兩個請求拿到同一個後繼、後繼已用後重用會撤銷 family。
     - token 雙向隔離。
   - authorize：
@@ -627,8 +625,8 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | MCP 掛在主機根目錄 `/` | 與 REF 相同，三家 client 已實測 |
 | D1 條件式寫入存 OAuth 狀態，不用 KV | 強一致，能原子消耗 code |
 | MCP 金鑰由 `JWT_SECRET` 經 HKDF 衍生，加上 `aud`／`typ` | 與 App token 互不相通，又不用多管一個 secret |
-| refresh 後繼由 HMAC(舊 token) 確定性產生 | 並發與回應遺失時拿到同一個後繼；D1 不存可還原的 token；不需要 AES-GCM |
-| 綁定 cookie 用 `SameSite=None`，兩個 callback 與同意頁都比對 | 擋住授權注入；一步完成，不必多一個中繼頁 |
+| refresh 後繼由 HMAC(舊 token) 確定性產生 | 並發與回應遺失時拿到同一個後繼；D1 不存可還原的 token；不需要 AES-GCM。刻意與 App 的 `session.ts` 不同：它在寬限重試時發新後繼並撤銷舊的，兩個並發的 MCP 請求中拿到舊後繼的一方下次使用會撤銷整條 chain |
+| 綁定 cookie 用 `SameSite=None`，兩個 callback 與同意頁都比對 | 擋住授權注入。不用「callback 303 到同站 complete 頁」：只靠 state 與 cookie 時，攻擊者能用自己的 cookie 打開它，把受害者的身分綁上去 |
 | DCR 依 IP 限速 | 全域上限會讓任何人封鎖新的連線 |
 | 不加繞過登入的開發路由 | e2e 用假 JWKS 走正式路徑 |
 | 未知身分不建帳號、無資料帳號不寫入 | 避免與 App 第一次登入的流程衝突 |
@@ -640,33 +638,3 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 | ICS 任務 id 用 UUIDv7，送出前先保留在 mapping；有列時只寫 ICS 擁有的欄位 | 重啟或回應遺失後仍然冪等，也不會蓋掉使用者的編輯 |
 | opId 每次嘗試都是新的 | 重用 opId 只會拿回舊結果 |
 | cron 直接 await，每輪 5 個來源，mapping 批次寫入 | 失敗能進 Void 的彙整；限制 subrequest 數與執行時間 |
-
-## 15. 取捨：審查意見逐條判定
-
-1. **授權注入（callback 不檢查 cookie）：採納。** 改成 `SameSite=None; Secure` 綁定 cookie，在兩個 callback、同意頁 GET、同意 POST 都比對；callback 比對失敗時終結 pending。
-   - 沒選「Apple callback 303 到同站 complete 頁」的做法：若 complete 頁只靠 state 與 cookie，攻擊者能用自己的 cookie 打開 complete 頁，把受害者的身分綁上去，必須再加一次性 token，比較複雜。
-   - 加了「兩個瀏覽器」的失敗測試。
-2. **snapshot 過濾與 ICS／complete_task 矛盾：採納，但部分否決。** 已查證：tombstone 保留原本的 `projectId`（`merge.ts` delete 分支複製既有列），所以清單可見時 pull 會帶回 tombstone；DO pull 依可見清單過濾（`scope.ts:1495-1512`）。snapshot 改成保留原始列，過濾移到工具層。
-   - 終態只認 `purgedAt` 與 `Project is purged`。
-   - **否決「Forbidden 當成 purged」**：`Forbidden` 也代表 viewer 降級或被移出（`scope.ts:909-958`），那種情況必須保留 mapping、可以重試。
-   - 「`projectId=''` 加非 scope owner」那條分支只在對不存在的列送 delete 時才會出現。ICS 保留的 id 一律綁推送者自己的 scope `u:<userId>`，推送者就是 scope owner，所以碰不到這條分支，不另外處理。
-3. **回應遺失後重送完整建立 op 會蓋掉使用者編輯：採納。** 已對照 REF `engine.ts:186-237`：pending mapping 先找任務，找到就走更新路徑。設計 9.3 第 7 步改成「snapshot 有列就只寫 ICS 擁有的欄位」。
-4. **DCR 全域上限可被用來封鎖：採納。** 改成依 `CF-Connecting-IP` 雜湊，每小時 10 筆。換 IP 灌表的情況列入已知限制。
-5. **cron 的 `ctx.waitUntil` 吃掉失敗：採納。** 已查證 `wrapper-CVMZarxf.mjs:577-592` 會 await handler 並以 `AggregateError` 回報。改成直接 await，只有 run 層級的失敗才 throw；單一來源的 `partial` 不算失敗。
-6. **refresh 寬限期的描述與 session.ts 不符：採納描述的更正，保留「回同一個後繼」的語意。** 已查證 `session.ts:284-364` 在寬限重試時發新的後繼，並撤銷舊後繼。照抄的話，並發的兩個 MCP client 請求中，拿到舊後繼的一方下次使用就會撤銷整條 chain，這正是 REF 想避免的情況。
-   - 所以明寫這是**刻意偏離** App 語意。
-   - 改用 HMAC(舊 token) 確定性產生後繼，取代原本的 AES-GCM `successorSealed`：不存密文、不用加密 key。並發時條件式 UPDATE 輸掉的一方改走寬限路徑，拿到同一個值。
-7. **清單 sortKey 隨機後綴不能以 `0` 結尾：採納。** 已照 `SortKey.swift` 推演，`between("i","i0")="i0i"`。產生鍵時最後一碼排除 `0`，並加測試向量。這只是產生規則，不拿來驗既有列（App 自己不會產生以 `0` 結尾的鍵）。
-8. **cron 每輪 20 個來源可能超出 subrequest／CPU 上限：採納。** 改成每輪 5 個，mapping 寫入批次化，並把確認 Workers 方案列入合併後手動步驟與風險。上限數字本身未查證。
-9. **LWW 輸了重送一次是多餘的複雜度：採納。** 改成只比對回應的 row，回 `isError` 並列出未套用的欄位。
-10. **pull 回應沒有 meMemberId：採納。** 已查證 `pull.ts:25-29`。snapshot 另外查 D1 `user.meMemberId`。
-11. **viewer 的處理：採納。**
-    - 清單輸出 `role`、`can_write`。
-    - ICS 第 4 步在來源清單不可寫時整輪記一次錯誤就停。
-    - 寫入工具票與 ICS engine 票都加 viewer 測試。
-12. **參數驗證缺口：採納，有一處調整。**
-    - (1) `resource` 用 `new URL(resource).origin === origin` 比對，沿用 REF `canonicalResource` 的實測行為，不做嚴格字串比對。
-    - (2) `/token` 的 `client_id` 改成必填。這偏離 REF 已實測的行為，所以列入風險，部署後要用三家 client 驗證。
-    - (3) provider 回 `error` 時顯示錯誤頁，不消耗 pending。
-13. **票太大：採納。** M6、M7、M9、M11、M15 各拆成兩張，每張都有自己的 vitest 檔。
-14. **categories 灌進標籤：採納。** 預設不轉成標籤。這偏離「engine 語意照 REF」，但只影響建立時的欄位對應，同步語意不變。是否要開放成選項，列入使用者決策。

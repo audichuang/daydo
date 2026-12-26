@@ -13,11 +13,10 @@
 | 對外網址 | `https://api.daydoapp.com`（2026-11-18 前用 `https://daydo-api.audichuang.app`，已停用；build 17 以前的 App 連不上），前面加 Cloudflare Access：App 每個請求都帶 service token 的 `CF-Access-Client-Id`／`CF-Access-Client-Secret`；Worker 驗 `Cf-Access-Jwt-Assertion`；關掉 `workers.dev` 與 preview 網址。token 編在 App 裡、拆得出來，只擋亂打的流量，真正的保護是帳號登入。設定照既有的 `OkiBus API (iOS app only)` Access 應用程式，用 `cf` CLI 操作。 |
 | 第一次登入 | 登入回應帶：帳號有沒有資料、伺服器上的「我」與收件匣 id。新裝置（平板、重新安裝）：不建預設資料，直接把全部資料拉下來；帳號沒資料才建預設資料並上傳。已在用的舊版手機（本機有資料）：帳號沒資料就整份上傳；帳號有資料就把本機「我」與收件匣換成伺服器的 id、丟掉沒動過且沒任務的預設清單，其他照常上傳。id 對應要在第一次 push 前、同一個交易裡完成，**連尚未送出的 outbox 一起改**：`row` 裡的引用與 `entityId`（含 projectMember 的複合鍵）；被丟掉的預設清單，它們的建立 op 一併刪掉。 |
 | 永久刪除與副本 id | App 用 `purgedId` 記住永久刪除過的 id（含套用伺服器 tombstone 時），重複任務副本的確定性 id 已被刪過就改用隨機 id。 |
-| push 批次 | App 每批 50 個 op；伺服器上限維持 200，部署後實測再調。 |
+| push 批次 | App 每批 50 個 op；伺服器上限 200。 |
 | 共享清單 | 用邀請連結：擁有者產生連結、用訊息傳給對方，對方登入後加入。`projectInvite.email` 只用來顯示「邀請了誰」。 |
 | 驗收 | 「兩台裝置收斂」的 API 模擬測試：Swift 測試裡兩個各自有資料庫的 App 核心，用本機 JWKS 簽的假 token 登入本機 Worker，交錯修改、刪除、離線重送後，兩邊與伺服器完全一致。 |
 | 刪除帳號 | 刪除這個人的整個範圍，包括他在別人共享清單裡建立的任務（他建立的共享清單也一起刪除，照永久刪除清單的規則通知其他範圍）；其他成員下次同步時這些資料會消失。上架前必須做。 |
-| 之後 | iPad 原生版面、macOS 版（方向已定，這一階段不做）。 |
 
 框架：程式在 `server/`，用 Void（Cloudflare 的框架，底層 Hono），版本釘在 `server/package.json`（安裝規則見 `server/AGENTS.md`）。不用 KV 存任務資料或 op 去重：KV 是最終一致，剛寫入的值可能讀不到。
 
@@ -134,7 +133,7 @@
 新增 migration `v3`（不改 `v1`、`v2`；`v2` 是 main 的 `projectInvite`）：
 
 - `change` 加 `opId`（UUIDv7）、`hlc`、`ackedAt`（null 表示還沒送達）、`result`。
-- `meta` 存 `deviceId`、`hlc`（上次用過的時鐘）、`pullCursor`、登入狀態。token 不放 `meta`，存 Keychain。
+- `meta` 存 `deviceId`、`hlc`（上次用過的時鐘）、`pullCursors`、登入狀態。token 不放 `meta`，存 Keychain。
 - 舊的 `change` 列（`v1` 起從未清除）在 migration 裡補上 `opId` 與 `hlc`（用 `at` 換算），第一次登入時就能把既有資料整份重播上傳。
 
 送出與 ack：
@@ -204,7 +203,9 @@
 - **Cloudflare Access**：正式環境每個請求都要通過 Access（App 帶 service token），Worker 再驗 `Cf-Access-Jwt-Assertion`（簽章、`aud` 等於 Access 應用程式的 AUD）。本機開發與 e2e 用環境變數關掉這一層，只在開發建置有效。
 - App Store 規定：可以建立帳號的 App 必須能在 App 裡刪除帳號。刪除時要一併撤銷 Apple 的授權（需要 authorization code 和 client secret）。
 
-## Endpoint（之後併入 `openapi.yaml`）
+## Endpoint
+
+帳號、同步與共享的 HTTP 端點以這張表為準（附件內容見 `server/README.md`，MCP 主機見 `spec/mcp.md`）；`openapi.yaml` 是 App 本機 `DayDoAPI` 的合約，只收錄其中的登入與連線端點。
 
 | Method | Path | 說明 |
 |---|---|---|
@@ -228,7 +229,7 @@
 | DELETE | `/invites/<code>` | owner 撤銷邀請 |
 | PUT | `/projects/<id>/members/<userId>` | owner 改角色 `{role}`（editor／viewer） |
 | DELETE | `/projects/<id>/members/<userId>` | owner 移除成員；成員也可以移除自己（離開） |
-| POST | `/projects/<id>/transfer` | `{toUserId, expectedOwnerUserId}`：轉移擁有者，`expectedOwnerUserId` 不符回 409；原 owner 變 editor。用一個 `batch()`，每條 UPDATE 都帶「目前 owner 是 expectedOwnerUserId」的條件，讀回影響列數判斷成功 |
+| POST | `/projects/<id>/transfer` | （尚未實作：App 的「轉移擁有者」目前只改資料列、不呼叫 Worker，D1 權限不變）`{toUserId, expectedOwnerUserId}`：轉移擁有者，`expectedOwnerUserId` 不符回 409；原 owner 變 editor。用一個 `batch()`，每條 UPDATE 都帶「目前 owner 是 expectedOwnerUserId」的條件，讀回影響列數判斷成功 |
 | GET | `/sync/ws` | WebSocket，只推送「某範圍有新資料」，資料一律用 pull 取得（之後做） |
 
 邀請碼是 128-bit 隨機值（base64url），D1 只存雜湊；7 天內有效，可以多人使用，owner 可撤銷。邀請碼是核心，`daydo://invite/<code>` 只是外殼：iOS、iPadOS、macOS 原生 App 都能註冊這個 scheme；之後做 Web 時加 `https://…/invite/<code>` 網頁，打同一個 API。
@@ -237,16 +238,10 @@
 
 - **D1**：`user`（含 `meMemberId` 與名字、縮寫、顏色、`avatarUrl`）、`identity(provider, sub, userId, email, createdAt)`、`session`、`device(id, userId, lastSeenAt, name)`、`projectMembership(projectId, userId, role, createdAt, removedAt)`、`invite(codeHash, projectId, role, createdBy, expiresAt, revokedAt)`、`entityHome(entity, entityId, scope)`（tag 除外）、`listScopes(projectId, scope)`、未完成的清單刪除通知。資料表不放 D1。
 - **範圍 DO 的 SQLite**：各 entity 一張表（欄位同 App，加 `clocks`、`serverSeq`、`purgedAt`，子列另存所屬清單），`departure`（離開紀錄），`opApplied(opId, status, serverSeq)`，`counter`（範圍內的 serverSeq）。
-- 舊的單一寫入 DO（`writer`）與 D1 的資料表在 T5a 移除；從未部署過，不用搬資料。
 - 測試要能證明並發被正確處理：e2e 的 concurrency 情境保留；DO SQLite 本身就依序執行，所以改用只在開發建置有效的故障注入（例如在讀 `clocks` 和寫入之間故意 `await`），開啟時該情境必須失敗。
 
-## 實作順序
+## 還沒做
 
-1. ✓ App：migration `v3`、HLC、op 序列化。✓ `v4` `purgedId`。
-2. ✓ Worker 第一版：登入、push、pull（單一寫入 DO＋D1，本機）。
-3. ✓ T5a Worker：資料改到範圍 DO（單一使用者，先不做共享）：`entityHome`、移動帶子列、「未知的列不憑空建立」、子列 `taskId` 不可改、讀取依成員資格過濾。
-4. ✓ T5b Worker：`serverTime`、登入回應的 `hasData`／`meMemberId`／`inboxProjectId`、兩台裝置的 e2e。T7 從這裡開始。
-5. ✓ T5c Worker：成員與邀請 API、權限矩陣、成員投影、`listScopes` 與多範圍 pull、`gone` 與離開紀錄、加入時的 backfill、共享清單的 members 與 folderId 規則、永久刪除清單的通知。
-6. ✓ T6：Access 驗證、部署到 `daydo-api.audichuang.app`（2026-11-18 起主網址改為 `api.daydoapp.com`）、對公開網址跑冒煙測試（`npm run smoke:prod`：Access 擋未帶 token 的請求、假 token 登入被拒）。完整登入與同步要真的 Apple／Google token，留到 T8 在手機上驗。
-7. T7 App：✓ T7a 同步引擎與兩台裝置收斂測試；✓ T7b 登入、登出與第一次登入；✓ T7c 共享清單。✓ T8 App：登入畫面、同步觸發、設定帳號區、邀請連結（分享、點 `daydo://invite` 連結進確認畫面）。
-8. WebSocket 通知；✓ MCP（OAuth、工具、ICS 訂閱同步，見 `spec/mcp.md`）。
+- WebSocket 通知（`GET /sync/ws`）。
+- 轉移擁有者的 Worker 端點（`POST /projects/<id>/transfer`）。
+- 刪除帳號（`DELETE /account`，上架前必須有）。

@@ -12,7 +12,7 @@ A person signs up or logs in to DayDo with only an email address. They ask for a
 
 ## How to get to it (user POV)
 
-- App API: `POST /auth/email/start {email, deviceId}`, then `POST /auth/email/verify {email, code, deviceId}`. The iOS App has no email screen yet (spec/sync.md 已知限制), so the device script is the user path.
+- App API: `POST /auth/email/start {email, deviceId}`, then `POST /auth/email/verify {email, code, deviceId}`. The App signs in through the same endpoints (`SignInView`, `EmailCodeSheet`); the device script exercises them without the App.
 - The MCP authorize page also sends codes, but it only binds existing accounts (see [mcp-connect](./mcp-connect.md)).
 
 ## Driving it with daydo-verify scripts

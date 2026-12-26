@@ -6,7 +6,7 @@ import { randomB64url } from '../base64url';
 import { successorToken } from './tokens';
 
 // MCP refresh tokens (spec/mcp.md 4.5). Deliberately differs from the App's session.ts
-// (spec 15.6): the successor is HMAC(K_refresh, presented token), so concurrent requests and
+// (section 14): the successor is HMAC(K_refresh, presented token), so concurrent requests and
 // lost-response retries within the grace window all converge on the same successor.
 
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;

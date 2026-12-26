@@ -35,7 +35,7 @@ iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角�
 - 擺放：`RootView` 依平台分三個外殼：手機（`CompactTabContent`＋底欄）、iPad（`RegularSplitView`）、Mac（`MacRootView`），外殼裡不再判斷別的平台。手機與 iPad 依 `horizontalSizeClass`（`isRegular`）分、不看裝置，iPad 分割畫面變窄時要拿到手機版面；Mac 一律用 `Platform.isMac`，不用 `userInterfaceIdiom`。整塊只在 Mac 出現的畫面做成獨立 struct、放同資料夾的獨立檔（如 `MacTaskColumns`、`CalendarMacSidebar`），共用畫面用 `if Platform.isMac` 切過去；Mac 的按鈕、選單外框共用 `Components/MacChrome.swift`。尺寸、字級這類小差異的三元式留在原處即可。已經排除 Mac 的程式碼（手機頂列、`isRegular && !Platform.isMac` 的工具列、觸控滑動列）裡不寫 `Platform.isMac` 分支，那裡永遠不會執行。為 Mac 改外觀不動共用的修飾，否則會一起改到 iPhone／iPad（年曆對齊曾這樣漏過去）。
 - Mac 任務、日曆與浮動搜尋的可用寬度由 `MacWorkspaceLayout` 算；窄窗優先保留編輯欄的可用寬度，尤其日期草稿與安排任務並存時，不各自新增欄寬公式。
 - 鍵盤、觸控板、快捷鍵的新行為要包 `Platform.isMac`：不分平台時曾讓 iPhone 接外接鍵盤能無確認永久刪除任務。
-- 同一筆任務同時只能有一份編輯器：浮動面板（搜尋）蓋在仍在運作的編輯器上，再開一份會讓舊草稿覆寫新存的內容。 詳情選取、焦點、日期子頁與關閉只由 `AppModel` 的 presentation transitions 改動；各外殼不得直接寫 inspector ID。
+- 同一筆任務同時只能有一份編輯器：浮動面板（搜尋）蓋在仍在運作的編輯器上，再開一份會讓舊草稿覆寫新存的內容。詳情選取、焦點、日期子頁與關閉只由 `AppModel` 的 presentation transitions 改動；各外殼不得直接寫 inspector ID。
 - Mac 版沒有 Sign in with Apple（Catalyst 的 Developer ID profile 不支援，Mac 用 `DayDo/DayDo-mac.entitlements`），Apple 登入與連結入口在 Mac 一律隱藏。
 - Mac Debug 與 brew 裝的正式版同 bundle id：Debug 資料、偏好、Keychain 已改用獨立位置，但通知中心仍共用，Mac Debug 不重排提醒。
 - 動到 `DayDo/Screens` 的改動，合併前跑 `ios/scripts/uitest.sh ipad` 全套，並照 `ios/.claude/skills/verify/`（verify 技能）在 Mac 實際操作一遍。

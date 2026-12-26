@@ -60,7 +60,7 @@ Void starts Vite with `workerd` and a local D1 database.
 - `POST /auth/logout` (`{ refreshToken }`, no access token needed)
   - Revokes the token's entire session chain and returns `204` whether or not the token is known (`400` if `refreshToken` is missing).
 - `GET /me/connections` and `DELETE /me/connections/<url-encoded id>` (requires `Authorization: Bearer <accessToken>`)
-  - `GET` lists live devices (by `deviceId`) and MCP clients (by `clientId`), newest `lastUsedAt` first. `DELETE` atomically revokes the caller's matching `session`, `oauthRefresh`, and unused `oauthCode` rows (`204`, idempotent); access tokens carrying `sid` are rejected at once.
+  - `GET` lists live devices (by `deviceId`) and MCP clients (by `clientId`), newest `lastUsedAt` first. `DELETE` atomically revokes the caller's matching `session`, `oauthRefresh`, unused `oauthCode` and open `oauthPending` rows (`204`, idempotent); access tokens carrying `sid` are rejected at once.
 - `PUT /me/avatar` (`{ avatarUrl }`, requires `Authorization: Bearer <accessToken>`)
   - Validates `avatarUrl` is an `https:` URL whose host ends with `googleusercontent.com` (max 2048 chars; `400` otherwise), stores it in D1 `user.avatarUrl`, and returns `{ avatarUrl }`.
 - `inboxProjectId` is queried from the user's `Scope` Durable Object (`getInboxProjectId`, filtered by active `projectMembership`), `meMemberId` comes from `user.meMemberId`, and `hasData` is `inboxProjectId !== null`.
@@ -254,7 +254,7 @@ Extra checks: `npm run e2e:ics` (ICS sync and cron) and `npm run e2e:mcp` (OAuth
 
 ### After deploy (only when the user asks to deploy)
 
-- Connect Claude, ChatGPT and Codex to `https://mcp.daydoapp.com/` and sign in with a real Apple account in both Safari and Chrome. Confirm: the web Apple `sub` equals the App's `sub` (same account); the Apple `form_post` callback receives the `SameSite=None` cookie; all three clients send `client_id` on `/token`. Repeat once with a Google account.
+- Connect Claude, ChatGPT and Codex to `https://mcp.daydoapp.com/` and sign in with a real Apple account in both Safari and Chrome. Confirm: the web Apple `sub` equals the App's `sub` (same account); the Apple `form_post` callback receives the `SameSite=None` cookie. Repeat once with a Google account.
 - `npm run smoke:prod` against `api.daydoapp.com`: Access must still reject requests without a token.
 - `POST https://mcp.daydoapp.com/sync/pull` must return 404.
 - If the change touches the cron or ICS wiring: production cron cannot run locally. Wait past the next 5-minute mark, then check the cron invocations since the deploy with the `cf` CLI (not wrangler; Workers Logs are off, so query the invocations dataset). Every row must be `success`:

@@ -8,7 +8,7 @@
 <h1 align="center">DayDo</h1>
 
 <p align="center">
-  A to-do list and calendar in one iPhone app — local-first, built with SwiftUI.
+  A to-do list and calendar in one app for iPhone, iPad and Mac — local-first, built with SwiftUI.
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
   <img src="docs/images/drawer.png" width="200" alt="Lists">
 </p>
 
-DayDo puts your tasks and your schedule on the same screen. Every task can carry a date, a time block, reminders and a repeat rule, and shows up both in your lists and on the calendar. Interaction is inspired by TickTick. Everything is stored on the device first; multi-device sync and shared lists are in progress.
+DayDo puts your tasks and your schedule on the same screen. Every task can carry a date, a time block, reminders and a repeat rule, and shows up both in your lists and on the calendar. Interaction is inspired by TickTick. Everything is stored on the device first and syncs across your devices and shared lists.
 
 > [!NOTE]
-> The app UI is currently in Traditional Chinese, and DayDo is distributed through TestFlight to a small private group only — there is no public download yet.
+> The app UI is currently in Traditional Chinese, and DayDo is distributed to a small private group only (TestFlight, plus Homebrew for the Mac build) — there is no public download yet.
 
 ## Features
 
@@ -38,17 +38,17 @@ DayDo puts your tasks and your schedule on the same screen. Every task can carry
 - **Dates that behave**: all-day or timed tasks, time blocks, multiple reminders, and repeat rules (RRULE) — with time zones handled per task
 - **Calendar** in list, year, month, week, 3-day and day views
 - **Search** across titles, notes, tags and subtasks, plus Completed and Trash views
-- **Shared lists** with members and assignees (works locally today; syncs once the backend ships)
+- **Shared lists** with members, roles, invite links and assignees
+- **Subscriptions**: recurring payments on their own calendar, with monthly totals
+- **Home-screen widgets**
 
 ## Status
 
 | Phase | What | State |
 | --- | --- | --- |
-| 1 | Standalone app — all data in on-device SQLite | Done, in TestFlight |
-| 2 | Sync & sharing — sign-in, multi-device sync, shared lists, assignees | In progress |
+| 1 | App for iPhone, iPad and Mac (Mac Catalyst) — all data in on-device SQLite | Done |
+| 2 | Sync & sharing — sign-in, multi-device sync, shared lists, assignees | Live; WebSocket change notifications still to come |
 | 3 | MCP server — let AI assistants read and write your tasks, plus ICS calendar subscriptions | Live at `mcp.daydoapp.com` |
-
-Also on the list: home-screen widgets and a macOS version.
 
 ## How it's built
 

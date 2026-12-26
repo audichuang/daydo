@@ -5,10 +5,10 @@ info:
   description: |
     NOTE: the MCP tool list is defined by spec/mcp.md (section 8), not by this file.
     Operations here that are not yet ported to MCP:
-    purge_task, add/update/delete_checklist_item, folder operations, move_project,
+    purge_task, folder operations, move_project,
     duplicate_project, transfer_project_owner, member and invite operations,
     list_sections, smart_counts, postpone_overdue, tag update/delete, delete_attachment,
-    list_members and update_me.
+    and update_me.
     MCP-only tools (ICS, move_all, list_recent_tasks, get_attachment) are not in this file.
 
     Model contract of the App's local `DayDoAPI`

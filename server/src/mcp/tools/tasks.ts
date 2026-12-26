@@ -400,7 +400,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'delete_task',
       description:
-        'Move a task to the trash; it can be restored from the DayDo app\'s trash. Confirm with the user before calling unless they explicitly asked to delete; prefer complete_task for finished work. Errors when the task is not in that project; on success returns {deleted:true, task_id, title}.',
+        'Move a task to the trash; it can be restored with restore_task or from the DayDo app\'s trash. Confirm with the user before calling unless they explicitly asked to delete; prefer complete_task for finished work. Errors when the task is not in that project; on success returns {deleted:true, task_id, title}.',
       inputSchema: {
         type: 'object',
         required: ['project_id', 'task_id'],
