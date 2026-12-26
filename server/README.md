@@ -206,7 +206,7 @@ JWT_SECRET=... CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... node scripts/
 
 It only pulls (read-only) with a 10-minute token for that user. `GET /health` is the network floor (it touches neither D1 nor a Scope), a backfill of an unknown project runs the pull's D1 queries without calling any Scope, and the incremental pull minus those two splits server time into D1 and Scope. Full pulls at limits 200, 500 and 1000 must return the same row count; per-page cost shows whether page count or payload dominates.
 
-Server-side numbers come from Workers Analytics with `cf sql query` (use `node_modules/.bin/cf`, cf 1.x; the global `cf` may be 0.x without `sql`). Columns are `wallTimeUs`, `cpuTimeUs`, `coloCode`, `scriptVersion`, `responseBodyBytes`; datasets are sampled, so `MAX`/quantiles must be `APPROX_*` and `ORDER BY` needs a `LIMIT`. The dataset has no request path: compare one request type across versions by grouping on `responseBodyBytes` and `scriptVersion`. `durableObjectsInvocations.wallTimeUs` is not a Scope's own duration (it has exceeded the whole calling request), so do not read it as Scope latency; use the script above.
+Server-side numbers come from Workers Analytics with `cf sql query` (needs a global `cf` 1.x; 0.x has no `sql`). Columns are `wallTimeUs`, `cpuTimeUs`, `coloCode`, `scriptVersion`, `responseBodyBytes`; datasets are sampled, so `MAX`/quantiles must be `APPROX_*` and `ORDER BY` needs a `LIMIT`. The dataset has no request path: compare one request type across versions by grouping on `responseBodyBytes` and `scriptVersion`. `durableObjectsInvocations.wallTimeUs` is not a Scope's own duration (it has exceeded the whole calling request), so do not read it as Scope latency; use the script above.
 
 ### Relocating a Scope
 

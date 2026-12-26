@@ -15,7 +15,7 @@ export const GET = defineHandler(async (c) => {
 // Development builds only: send a sign-in code email through the selected mailer, so e2e can
 // prove a message stored in one request is readable from the next.
 export const POST = defineHandler(async (c) => {
-  const body = await c.req.json().catch(() => null);
+  const body = await c.req.json<{ to?: unknown; code?: unknown }>().catch(() => null);
   const to = body && typeof body.to === 'string' ? body.to : null;
   const code = body && typeof body.code === 'string' ? body.code : null;
   if (!to || !code) return c.json({ error: 'to and code are required' }, 400);
