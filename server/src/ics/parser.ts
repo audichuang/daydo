@@ -7,7 +7,7 @@ import { FALLBACK_TIMEZONE, IcsError, type ParsedEvent, type TaskDraft } from '.
 type IcalTime = InstanceType<typeof ICAL.Time>;
 type Component = InstanceType<typeof ICAL.Component>;
 
-/** Slots starting in [from, to) are emitted; `includeIdentities` (JSON `[uid, occurrenceId]`) are emitted regardless. */
+/** Slots starting before `to` that start at or end after `from` are emitted; `includeIdentities` (JSON `[uid, occurrenceId]`) are emitted regardless. */
 export interface ParseWindow { from: number; to: number; includeIdentities?: ReadonlySet<string> }
 const MAX_OCCURRENCES = 2000;
 const MAX_ITERATIONS = 50000;
@@ -177,17 +177,20 @@ export function parseIcs(
     const emit = (item: InstanceType<typeof ICAL.Event>, start: IcalTime, end: IcalTime, recurrence?: IcalTime, excluded = false) => {
       const cancelled = excluded || String(item.component.getFirstPropertyValue('status')).toUpperCase() === 'CANCELLED';
       const startIso = iso(start, zone);
-      const stamp = start.isDate ? instantOf(startIso, 0, zone) : Date.parse(startIso);
-      requireValid(Number.isFinite(stamp) && (end.isDate === start.isDate) && Date.parse(iso(end, zone)) >= Date.parse(startIso), 'Invalid ICS event interval');
+      const endIso = iso(end, zone);
+      const instant = (time: IcalTime, text: string) => time.isDate ? instantOf(text, 0, zone) : Date.parse(text);
+      const stamp = instant(start, startIso);
+      requireValid(Number.isFinite(stamp) && (end.isDate === start.isDate) && Date.parse(endIso) >= Date.parse(startIso), 'Invalid ICS event interval');
       // Cancellation must reach existing mappings even outside the rolling window.
       const occurrenceId = recurrence ? identity(recurrence, zone) : '';
-      if (!cancelled && (stamp < window.from || stamp >= window.to) && !window.includeIdentities?.has(JSON.stringify([uid, occurrenceId]))) return;
+      const ended = stamp < window.from && instant(end, endIso) <= window.from;
+      if (!cancelled && (ended || stamp >= window.to) && !window.includeIdentities?.has(JSON.stringify([uid, occurrenceId]))) return;
       const [sequence] = rank(item.component, zone);
       const dtstamp = item.component.getFirstPropertyValue('dtstamp') as IcalTime | null;
       const lastModified = item.component.getFirstPropertyValue('last-modified') as IcalTime | null;
       const categories = item.component.getAllProperties('categories').flatMap(p => p.getValues()).map(String).filter(Boolean);
       const priority = Number(item.component.getFirstPropertyValue('priority'));
-      const ev: ParsedEvent = { uid, occurrenceId, summary: item.summary || '', start: startIso, end: iso(end, zone), allDay: start.isDate, cancelled, sequence, seriesSignature: signature };
+      const ev: ParsedEvent = { uid, occurrenceId, summary: item.summary || '', start: startIso, end: endIso, allDay: start.isDate, cancelled, sequence, seriesSignature: signature };
       if (item.description) ev.description = item.description;
       if (item.location) ev.location = item.location;
       const tzid = start.isDate ? undefined : start.zone.tzid;

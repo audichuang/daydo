@@ -353,7 +353,7 @@ async function readFeed(run: SyncRun) {
  * here; throws (nothing written) when the removals trip the mass-delete guard.
  */
 function selectEvents(run: SyncRun, feed: Feed): { all: ParsedEvent[]; removedMappings: IcsMapping[] } {
-  const { stats, commits, dryRun, source, nowMs, options, recordMapping } = run;
+  const { stats, commits, dryRun, source, options, recordMapping } = run;
   const { existing, byUid, parsed, sourceIdentities, series, expandTo } = feed;
   // Refuse, per UID, a single event turned recurring and a redefined rule (anything but the series
   // end): their slots cannot be matched safely. Nothing of a refused UID is written or removed;
@@ -382,11 +382,7 @@ function selectEvents(run: SyncRun, feed: Feed): { all: ParsedEvent[]; removedMa
   // moved outside it. Keyword exclusions apply to live events only: a cancellation always lands.
   const accepted = parsed.filter((e) => !refused.has(e.uid));
   const events = [
-    ...applyFilter(
-      accepted.filter((e) => !e.cancelled),
-      { ...source.filter, futureDays: undefined, pastDays: undefined },
-      nowMs,
-    ),
+    ...applyFilter(accepted.filter((e) => !e.cancelled), source.filter),
     ...accepted.filter((e) => e.cancelled),
   ];
   // A bare cancelled UID cancels its mapped slots without inventing new tasks.

@@ -510,6 +510,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 4. **來源清單必須存在且可寫**（role 為 owner／editor）。不可寫時整輪記一次 `error` 就停，什麼都不寫。這涵蓋清單被刪、被降成 viewer、被移出。
 5. 依序執行：
    - `fetchIcs` → `parseIcs` → 只套關鍵字的 filter。
+   - 時間窗只在 `parseIcs` 判斷，重複事件的每一場各自判斷：起點（`past_days` 天前）看結束，開始較早但結束晚於起點的照樣匯入，剛好在起點結束的算已結束；終點（`future_days` 天後）只看開始。全天事件的起訖以來源時區的午夜換算（DTEND 不含當天，沒寫就是一整天）；沒有長度的事件看開始時間。已匯入的事件不受時間窗限制，離開時間窗不算來源刪除。
    - 重新定義防護，**以 UID 為單位**：依各 UID 的 master（不看時間窗內展開出哪些 slot）判斷，下列情況該 UID 記一次錯誤、在它的 mapping 留 `lastError`，不寫入也不刪除它的任務，同一來源的其他事件照常同步。
      - 單一事件變成重複系列：master 現在有 RRULE／RDATE，而 mapping 裡有 `occurrenceId=''` 的那筆；或只剩一個 RECURRENCE-ID 例外取代了已匯入的單一事件。
      - 規則被改：去掉 UNTIL／COUNT 後的 `seriesSignature`（DTSTART 與 RRULE）和 mapping 存的不同，例如改了 FREQ、BYDAY、DTSTART。

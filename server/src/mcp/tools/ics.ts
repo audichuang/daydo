@@ -114,7 +114,7 @@ export function icsTools(): ToolDef[] {
           filter: {
             type: 'object',
             description:
-              `Optional event filter: future_days (integer 1-3650, default ${DEFAULT_FUTURE_DAYS}), past_days (integer 0-3650, default ${DEFAULT_PAST_DAYS}), exclude_keywords (array of strings). The day window applies even when filter is omitted and is judged by event start, so an event that began earlier but is still running needs a larger past_days. Set the filter now: syncing starts on its own, there is no update tool, and removing a source keeps the tasks it already created.`,
+              `Optional event filter: future_days (integer 1-3650, default ${DEFAULT_FUTURE_DAYS}), past_days (integer 0-3650, default ${DEFAULT_PAST_DAYS}), exclude_keywords (array of strings). The day window applies even when filter is omitted: an event syncs if it starts before the window's end and had not ended by the window's start (past_days ago), so one that began earlier but is still running is included; each occurrence of a recurring event is judged on its own. Set the filter now: syncing starts on its own, there is no update tool, and removing a source keeps the tasks it already created.`,
           },
         },
       },

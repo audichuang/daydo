@@ -415,6 +415,37 @@ describe('M15a update', () => {
     expect(tasks[0]).toMatchObject({ id: taskId, startDay: '2027-04-02' });
   });
 
+  it('imports events still running at the window start once, and keeps them after they end', async () => {
+    // The default past_days (7) opens the window at 2026-09-24T00:00Z.
+    const span = (uid: string, start: string, end: string) =>
+      ['BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${uid}`, `DTSTART${start}`, `DTEND${end}`, 'END:VEVENT'].join('\r\n');
+    const running = [
+      span('timed', ':20260915T010000Z', ':20260928T010000Z'),
+      span('all-day', ';VALUE=DATE:20260915', ';VALUE=DATE:20260929'),
+      // Two of the four five-day slots have ended by then; 09-21 and 09-28 have not.
+      span('series', ':20260907T010000Z', ':20260912T010000Z\r\nRRULE:FREQ=WEEKLY;COUNT=4'),
+      ...['a', 'b', 'c'].map((uid) => span(uid, ':20260920T010000Z', ':20260925T010000Z')),
+    ];
+    const ended = span('ended', ':20260915T010000Z', ':20260920T010000Z');
+    const h = createHarness(calendar(...running, ended));
+    const source = await seedSource(h);
+    expect(await sync(h, 'u-a', source.id)).toMatchObject({ created: 7, errors: 0 });
+    const tasks = pulledTasks(await h.pull('u-a'));
+    expect(tasks.map((t) => t.title).sort()).toEqual(['a', 'all-day', 'b', 'c', 'series', 'series', 'timed']);
+    expect(tasks.find((t) => t.title === 'all-day')).toMatchObject({ startDay: '2026-09-15', endDay: '2026-09-28' });
+
+    // Synced again now, and once every event lies before the window: nothing is created or trashed.
+    for (const now of [NOW, NOW + 60 * 86_400_000]) {
+      expect(await sync(h, 'u-a', source.id, {}, now)).toMatchObject({ created: 0, updated: 0, deleted: 0, skipped: 7, errors: 0 });
+    }
+    expect(pulledTasks(await h.pull('u-a'))).toEqual(tasks);
+
+    // They count as imported, so a feed that suddenly loses them still trips the mass-delete guard.
+    h.setFeed(calendar());
+    expect((await sync(h, 'u-a', source.id)).lastError).toContain('safety check');
+    expect(pulledTasks(await h.pull('u-a'))).toEqual(tasks);
+  });
+
   it('imports three occurrences and updates just the moved exception', async () => {
     const master = event(['RRULE:FREQ=WEEKLY;COUNT=3']);
     const h = createHarness(calendar(master));

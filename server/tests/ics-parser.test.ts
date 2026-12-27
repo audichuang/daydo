@@ -359,11 +359,13 @@ describe('parseIcs time zone parameter', () => {
     const ics = wrap(
       ['BEGIN:VEVENT', 'UID:d2', 'SUMMARY:Day', 'DTSTART;VALUE=DATE:20261001', 'END:VEVENT'].join('\r\n'),
     );
-    // 2026-10-01T00:00 in Asia/Taipei is 2026-09-30T16:00Z, so a window opening at 2026-10-01T00:00Z
-    // excludes it for Taipei but includes it for UTC.
-    const window = { from: Date.parse('2026-10-01T00:00:00Z'), to: Date.parse('2026-11-01T00:00:00Z') };
-    expect(parseIcs(ics, window, 'Asia/Taipei')).toHaveLength(0);
-    expect(parseIcs(ics, window, 'UTC')).toHaveLength(1);
+    // Without DTEND the event lasts the whole day, which ends in Asia/Taipei at 2026-10-01T16:00Z:
+    // a window opening then excludes it for Taipei, while the day is still running in UTC.
+    const dayEnd = Date.parse('2026-10-01T16:00:00Z');
+    const to = Date.parse('2026-11-01T00:00:00Z');
+    expect(parseIcs(ics, { from: dayEnd, to }, 'Asia/Taipei')).toHaveLength(0);
+    expect(parseIcs(ics, { from: dayEnd - 1, to }, 'Asia/Taipei')).toHaveLength(1);
+    expect(parseIcs(ics, { from: dayEnd, to }, 'UTC')).toHaveLength(1);
   });
 
   it('rejects an unknown zone', () => {
@@ -382,6 +384,48 @@ describe('parseIcs time zone parameter', () => {
 
   it('throws IcsError for malformed input', () => {
     expect(() => parseIcs('not a calendar')).toThrow(IcsError);
+  });
+});
+
+describe('parseIcs window start', () => {
+  const from = Date.parse('2026-10-01T00:00:00Z');
+  const window = { from, to: Date.parse('2026-11-01T00:00:00Z') };
+  const starts = (lines: string[], zone?: string) =>
+    parseIcs(wrap(['BEGIN:VEVENT', 'UID:w', 'SUMMARY:W', ...lines, 'END:VEVENT'].join('\r\n')), window, zone).map((e) => e.start);
+
+  it('keeps a timed event that began earlier until it has ended', () => {
+    expect(starts(['DTSTART:20260920T010000Z', 'DTEND:20261003T010000Z'])).toEqual(['2026-09-20T01:00:00+0000']);
+    expect(starts(['DTSTART:20260920T010000Z', 'DTEND:20261001T000001Z'])).toHaveLength(1);
+    expect(starts(['DTSTART:20260920T010000Z', 'DTEND:20261001T000000Z'])).toEqual([]);
+    expect(starts(['DTSTART:20260920T010000Z', 'DTEND:20260921T010000Z'])).toEqual([]);
+  });
+
+  it('ends an all-day event at midnight of its exclusive DTEND in the source zone', () => {
+    const lines = (end: string) => ['DTSTART;VALUE=DATE:20260920', `DTEND;VALUE=DATE:${end}`];
+    expect(starts(lines('20261003'), 'Asia/Taipei')).toEqual(['2026-09-20']);
+    // Midnight of 10-01 is 09-30T16:00Z in Taipei (ended), 10-01T00:00Z in UTC (ends on the
+    // boundary) and 10-01T04:00Z in New York (still running).
+    expect(starts(lines('20261001'), 'Asia/Taipei')).toEqual([]);
+    expect(starts(lines('20261001'), 'UTC')).toEqual([]);
+    expect(starts(lines('20261001'), 'America/New_York')).toEqual(['2026-09-20']);
+  });
+
+  it('judges an event without a length by its start', () => {
+    expect(starts(['DTSTART:20261001T000000Z'])).toHaveLength(1);
+    expect(starts(['DTSTART:20260930T235959Z'])).toEqual([]);
+  });
+
+  it('judges each occurrence of a series on its own', () => {
+    // Four-day slots from 09-14, 09-21, 09-28 (still running on 10-01) and 10-05.
+    expect(starts(['DTSTART:20260914T010000Z', 'DTEND:20260918T010000Z', 'RRULE:FREQ=WEEKLY;COUNT=4'])).toEqual([
+      '2026-09-28T01:00:00+0000',
+      '2026-10-05T01:00:00+0000',
+    ]);
+  });
+
+  it('leaves the end of the window judged by start', () => {
+    expect(starts(['DTSTART:20261031T235959Z', 'DTEND:20261105T000000Z'])).toHaveLength(1);
+    expect(starts(['DTSTART:20261101T000000Z', 'DTEND:20261105T000000Z'])).toEqual([]);
   });
 });
 
