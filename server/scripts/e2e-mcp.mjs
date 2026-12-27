@@ -46,6 +46,11 @@ async function hostGate({ apiBase, mcpBase }) {
   assert.equal(body.resource, mcpBase);
   assert.deepEqual(body.authorization_servers, [mcpBase]);
 
+  // A client opening an SSE stream must get 405: on a 200 it reconnects about every second.
+  const stream = await fetch(`${mcpBase}/`, { headers: { Accept: 'text/event-stream' } });
+  assert.equal(stream.status, 405);
+  assert.equal(stream.headers.get('allow'), 'POST');
+
   // MCP paths are 404 on the API host.
   for (const p of ['/', '/register', '/token', '/authorize', '/authorize/start', '/authorize/email/start', '/authorize/email/verify', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource']) {
     const res = await fetch(`${apiBase}${p}`, { redirect: 'manual' });

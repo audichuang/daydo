@@ -9,16 +9,20 @@ import { protectedResourceMetadata, requestOrigin } from '../src/oauth/metadata'
 
 // Codex (rmcp) reads a 200 JSON at the server URL as protected-resource metadata,
 // so the health body also carries `resource` and `authorization_servers` (spec/mcp.md 2).
-export const GET = defineHandler((c) =>
-  withCors(
+export const GET = defineHandler((c) => {
+  // No SSE here: MCP requires 405, and clients read a 200 as a dropped stream and reconnect forever.
+  if (/text\/event-stream/i.test(c.req.header('Accept') ?? '')) {
+    return withCors(new Response(null, { status: 405, headers: { Allow: 'POST' } }));
+  }
+  return withCors(
     c.json({
       ...protectedResourceMetadata(requestOrigin(c.req.url)),
       ok: true,
       server: SERVER_INFO,
       protocol: PROTOCOL_VERSION,
     }),
-  ),
-);
+  );
+});
 
 export const POST = defineHandler(async (c) => {
   const deps = productionAppDeps(c.env);
