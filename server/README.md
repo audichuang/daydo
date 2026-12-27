@@ -208,6 +208,8 @@ It only pulls (read-only) with a 10-minute token for that user. `GET /health` is
 
 Server-side numbers come from Workers Analytics with `cf sql query` (needs a global `cf` 1.x; 0.x has no `sql`). Columns are `wallTimeUs`, `cpuTimeUs`, `coloCode`, `scriptVersion`, `responseBodyBytes`; datasets are sampled, so `MAX`/quantiles must be `APPROX_*` and `ORDER BY` needs a `LIMIT`. The dataset has no request path: compare one request type across versions by grouping on `responseBodyBytes` and `scriptVersion`. `durableObjectsInvocations.wallTimeUs` is not a Scope's own duration (it has exceeded the whole calling request), so do not read it as Scope latency; use the script above.
 
+To see who is calling, query `events.httpRequests` with `--scope-zone <zone id>` instead: it has `userAgent`, `clientRequestHttpHost`, `clientRequestPath` and `edgeResponseStatus`. `Claude-User` is the claude.ai connector (proxied by Anthropic). Every Claude Code process signed in to an account with that connector opens its own connection on start (`initialize`, `notifications/initialized`, `tools/list`), so batch runs of `claude -p` show up as thousands of connections a day: on 2026-12-27, about 9,000 came from skill evals. Compare with the client logs in `~/Library/Caches/claude-cli-nodejs/*/mcp-logs-*` before suspecting the server or an attack; starting those runs with `--strict-mcp-config` stops it.
+
 ### Relocating a Scope
 
 A Durable Object stays in the region where it was created. To move a user's logical scope (`u:<userId>`) to a new physical DO created in Tokyo (`locationHint: 'apac-ne'`) while keeping the logical name everywhere in D1 and App cursors:
@@ -258,6 +260,7 @@ Extra checks: `npm run e2e:ics` (ICS sync and cron) and `npm run e2e:mcp` (OAuth
 
 - Connect Claude, ChatGPT and Codex to `https://mcp.daydoapp.com/` and sign in with a real Apple account in both Safari and Chrome. Confirm: the web Apple `sub` equals the App's `sub` (same account); the Apple `form_post` callback receives the `SameSite=None` cookie. Repeat once with a Google account.
 - `npm run smoke:prod` against `api.daydoapp.com`: Access must still reject requests without a token.
+- For the first minute or so after `void deploy` returns, some requests can still reach the previous version. If a check of the new behavior shows the old one, repeat it before treating the deploy as broken.
 - `POST https://mcp.daydoapp.com/sync/pull` must return 404.
 - If the change touches the cron or ICS wiring: production cron cannot run locally. Wait past the next 5-minute mark, then check the cron invocations since the deploy with the `cf` CLI (not wrangler; Workers Logs are off, so query the invocations dataset). Every row must be `success`:
 
