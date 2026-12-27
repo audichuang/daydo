@@ -1,3 +1,4 @@
+import { isNull } from 'void/db';
 import { index, integer, primaryKey, sqliteTable, text } from 'void/schema-d1';
 
 export const user = sqliteTable('user', {
@@ -185,7 +186,7 @@ export const oauthRefresh = sqliteTable(
     // refreshHash of the successor row created by rotation.
     replacedBy: text('replacedBy'),
   },
-  (t) => [index('oauthRefresh_familyId_idx').on(t.familyId)],
+  (t) => [index('oauthRefresh_live_family_idx').on(t.familyId).where(isNull(t.revokedAt))],
 );
 
 // Sign-in codes sent by email (spec/sync.md "信箱驗證碼", spec/mcp.md 4.2). Only a salted

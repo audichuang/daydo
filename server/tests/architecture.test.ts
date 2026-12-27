@@ -752,3 +752,17 @@ it('reads relocation flags and counter only when the pull cursor is current', ()
     sqlite.close();
   }
 });
+
+it('indexes only unrevoked refresh rows for the MCP session check', () => {
+  const { sqlite } = createTestD1();
+  try {
+    const plan = sqlite.prepare(`
+      EXPLAIN QUERY PLAN SELECT user.id FROM oauthRefresh JOIN user ON oauthRefresh.userId = user.id
+      WHERE familyId = ? AND userId = ? AND revokedAt IS NULL AND expiresAt > ? LIMIT 1
+    `).all('family', 'owner', 0);
+    const partial = sqlite.prepare("SELECT name FROM pragma_index_list('oauthRefresh') WHERE partial = 1").all();
+    expect(partial.some(({ name }) => plan.some(({ detail }) => String(detail).includes(String(name))))).toBe(true);
+  } finally {
+    sqlite.close();
+  }
+});
