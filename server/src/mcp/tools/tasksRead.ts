@@ -181,6 +181,7 @@ export function taskReadTools(): ToolDef[] {
         'By default returns only active (incomplete) tasks; set include_completed: true to also include completed tasks. ' +
         'Filter by date with either `when` ("today" = overdue + scheduled today; "tomorrow" = scheduled tomorrow; "next7" = overdue + overlap with today..today+6; excludes undated tasks, subscription tasks, and lists hidden from smart lists with showInSmart="none") ' +
         'OR `from`/`to` (YYYY-MM-DD inclusive schedule overlap; `to` defaults to `from`; excludes undated tasks; ignores showInSmart) — `when` cannot be combined with `from`/`to`. ' +
+        'Date filters match only the stored (current) occurrence of a repeating task; for future days also check `repeat` on open tasks listed without a date filter, and use list_subscriptions for billing dates. ' +
         'Filter by `tag` (case-insensitive tag name; ignores showInSmart). ' +
         'Pass optional IANA `timezone` to compute "today" for `when` (defaults to the server default timezone; see get_user_profile). ' +
         'Returns task summaries (see get_task).',
@@ -276,7 +277,7 @@ export function taskReadTools(): ToolDef[] {
     },
     {
       name: 'search_tasks',
-      description: `Case-insensitive substring search across task titles, content, tags and checklist item titles. The query is matched as one string (not split into words), so search one keyword at a time. By default includes completed tasks; set active_only to restrict to pending. Set include_deleted to also search trashed tasks (marked with deleted: true, e.g. to find a task_id before calling restore_task). Active tasks come first, newest update first; at most ${MAX_LIMIT} results. Returns task summaries (see get_task).`,
+      description: `Case-insensitive substring search across task titles, content, tags and checklist item titles. The query is matched as one string (not split into words), so search one keyword at a time. By default includes completed tasks; set active_only to restrict to pending. Set include_deleted to also search trashed tasks (marked with deleted: true, e.g. to find a task_id before calling restore_task). Archived lists are not searched (except their trashed tasks, with include_deleted). Active tasks come first, newest update first; at most ${MAX_LIMIT} results. Returns task summaries (see get_task).`,
       inputSchema: {
         type: 'object',
         required: ['query'],

@@ -157,7 +157,7 @@ export const TASK_FIELDS = {
   },
   repeat: {
     type: 'string',
-    description: 'Calendar recurrence (RRULE), e.g. RRULE:FREQ=DAILY. Supported: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL (1-999), BYDAY, BYMONTHDAY, UNTIL. Needs a date. For genuinely repeating commitments only: completing one occurrence does NOT cancel the later ones.',
+    description: 'Calendar recurrence (RRULE), e.g. RRULE:FREQ=DAILY. Supported: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL (1-999), BYDAY (WEEKLY only; plain weekdays such as MO,WE), BYMONTHDAY (MONTHLY only; one day, 1-31), UNTIL (YYYYMMDD, inclusive). With any other FREQ, BYDAY and BYMONTHDAY are accepted but ignored: for every weekday use FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR. COUNT, BYSETPOS and ordinal weekdays such as 2TU are rejected; "nth weekday of the month" is not supported. Needs a date. For genuinely repeating commitments only: completing one occurrence does NOT cancel the later ones.',
   },
   repeat_from: {
     type: ['string', 'null'],

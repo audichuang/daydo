@@ -34,7 +34,7 @@ export function tagTools(): ToolDef[] {
   return [
     {
       name: 'list_tags',
-      description: 'List your tags (name is the lowercased key, label keeps the original casing).',
+      description: 'List your tags. Each has name (the lowercased key), label (original casing), color (hex or null) and active_count (open tasks with the tag, not counting paid-subscription tasks).',
       inputSchema: { type: 'object', properties: {} },
       run: async (_args, ctx: ToolContext) => {
         const { snapshot } = await openSession(ctx);

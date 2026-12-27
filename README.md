@@ -47,7 +47,7 @@ DayDo puts your tasks and your schedule on the same screen. Every task can carry
 | Phase | What | State |
 | --- | --- | --- |
 | 1 | App for iPhone, iPad and Mac (Mac Catalyst) — all data in on-device SQLite | Done |
-| 2 | Sync & sharing — sign-in, multi-device sync, shared lists, assignees | Live; WebSocket change notifications still to come |
+| 2 | Sync & sharing — sign-in, multi-device sync, shared lists, assignees | Live; WebSocket change notifications, ownership transfer and account deletion still to come |
 | 3 | MCP server — let AI assistants read and write your tasks, plus ICS calendar subscriptions | Live at `mcp.daydoapp.com` |
 
 ## How it's built

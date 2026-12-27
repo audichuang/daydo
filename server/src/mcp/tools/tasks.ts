@@ -85,7 +85,7 @@ function repeatingOf(task: SnapshotRow) {
 /** Rejects completing a subscription task (shared by complete_task and complete_tasks). */
 export function assertNotSubscriptionTask(task: SnapshotRow): void {
   if (!isNil(task.row.subscription)) {
-    throw new ToolValidationError('task_id', 'Subscription tasks cannot be completed');
+    throw new ToolValidationError('task_id', `Paid-subscription task '${idOf(task)}' cannot be completed`);
   }
 }
 
@@ -126,7 +126,7 @@ export function taskWriteTools(): ToolDef[] {
       name: 'create_task',
       description:
         'Create a task. Rules:\n' +
-        '1. Before creating, look for a task with the same title or intent (search_tasks covers every list, completed tasks included). If an active one exists, change it with update_task instead. update_task cannot reopen a completed task, so a completed match means creating a new task (or asking the user).\n' +
+        '1. Before creating, look for a task with the same title or intent (search_tasks covers every list that is not archived, completed tasks included). If an active one exists, change it with update_task instead. If the match is completed, reopen it with uncomplete_task only when that completion should be undone (ticked by mistake, or not actually finished); it keeps its old dates and reminders, so follow with update_task if they changed. A new round of the same errand is a new task.\n' +
         '2. Timed items (meetings, classes, workouts, a to-do you want pinged at a set time): set both `start` and `due` in ISO 8601 with the appropriate offset (for example 2026-04-20T13:00:00+08:00; call get_user_profile for today and the default timezone); a timed task needs both.\n' +
         '3. All-day items: set `start` to the date (2026-04-20) and, for several days, `due` to the last day. Never combine a time with `all_day`.\n' +
         "4. One piece of work you want reminding about on several days but finish once (chasing a colleague, a follow-up before a deadline): one task with `start` on the last day and relative reminders for the earlier ones, e.g. start Thu 09:00 with reminder 'TRIGGER:-P2D,TRIGGER:-P1D,TRIGGER:PT0S'. Ticking it off then stops the rest; `repeat` or one task per day would keep firing after the work is done. Split into separate tasks only when the clock times themselves differ.\n" +
@@ -167,7 +167,7 @@ export function taskWriteTools(): ToolDef[] {
       name: 'update_task',
       description:
         'Update fields of an existing task. Pass only the fields you want to change; omitted fields are kept.\n' +
-        '- The schedule is rebuilt only when `start` or `due` is given. `start` alone removes the end; send both to keep a duration. `due` alone keeps the current start. `timezone` alone moves the task to that zone at the same wall-clock time. `all_day` needs `start` or `due`.\n' +
+        '- The schedule is rebuilt only when `start` or `due` is given. `start` alone removes the end; send both to keep a duration. `due` alone keeps the current start. `timezone` alone moves the task to that zone at the same wall-clock time. `all_day` needs `start` or `due`. On a repeating task there is no single-occurrence change: a new `start` moves the series, so without BYDAY/BYMONTHDAY later occurrences follow the new date.\n' +
         '- `start: ""` removes the date, together with its reminders and repeat. `due: ""` removes only the end.\n' +
         '- `repeat: ""` stops repeating (and clears `repeat_from`). `repeat_from: "completion"` repeats from the completion date; `""` or `null` resets to the scheduled due date. `reminder` replaces all reminders (`""` removes them) and needs the task to have a date.\n' +
         '- `assignee_id` assigns the task to a project member (`""` or `null` clears it; on inbox or personal lists only your own member_id is allowed).\n' +
@@ -309,7 +309,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'complete_task',
       description:
-        'Mark a task completed. For a repeating task, the current occurrence is recorded as a separate completed task (returned, with a copy of the checklist) and the task itself moves to its next occurrence on or after today, with its checklist reopened; later occurrences are not cancelled. Completing an already completed task returns it unchanged. Errors when the task is not in that project; the project must be writable. To complete multiple tasks in one call, use complete_tasks.',
+        'Mark a task completed. For a repeating task, the current occurrence is recorded as a separate completed task (returned, with a copy of the checklist) and the task itself moves to its next occurrence on or after today, with its checklist reopened; later occurrences are not cancelled. Completing an already completed task returns it unchanged. Paid-subscription tasks (with `subscription` set) are rejected; to stop one, use update_task to pass its `repeat` with UNTIL=YYYYMMDD set to today. Errors when the task is not in that project; the project must be writable. To complete multiple tasks in one call, use complete_tasks.',
       inputSchema: {
         type: 'object',
         required: ['project_id', 'task_id'],
@@ -352,7 +352,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'restore_task',
       description:
-        'Restore a soft-deleted task from the trash. If its original project still exists and is writable, restores in place; if its original project was deleted or is missing, moves the task to your inbox (which must be writable) and restores it. Returns an un-deleted task unchanged; errors if permanently deleted (purged) or if project_id is given and does not match. If search_tasks cannot find the task, it may be in the trash—call search_tasks with include_deleted: true to find its task_id.',
+        'Restore a soft-deleted task from the trash. If its original project still exists and is writable, restores in place (if that project is archived, the task stays hidden from the list, search and write tools until it is unarchived; tell the user); if its original project was deleted or is missing, moves the task to your inbox (which must be writable) and restores it. Returns an un-deleted task unchanged; errors if permanently deleted (purged) or if project_id is given and does not match. If search_tasks cannot find the task, it may be in the trash—call search_tasks with include_deleted: true to find its task_id.',
       inputSchema: {
         type: 'object',
         required: ['task_id'],
@@ -420,7 +420,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'move_task',
       description:
-        "Move a single task to a different project (list). Requires the task's current project (from_project_id) and the destination (to_project_id); you need write access to both.",
+        "Move a single task to a different project (list). Requires the task's current project (from_project_id) and the destination (to_project_id); you need write access to both. `assignee_id` is kept; clear it with update_task if the assignee should not follow.",
       inputSchema: {
         type: 'object',
         required: ['task_id', 'from_project_id', 'to_project_id'],
@@ -450,7 +450,7 @@ export function taskWriteTools(): ToolDef[] {
     {
       name: 'move_all',
       description:
-        'Move ALL active (incomplete) tasks from one project (list) to another in one call; completed tasks stay. It moves every active task in the source project, so confirm with the user before calling. You need write access to both.',
+        'Move ALL active (incomplete) tasks from one project (list) to another in one call; completed tasks stay. It moves every active task in the source project, so confirm with the user before calling. You need write access to both. Assignees are kept.',
       inputSchema: {
         type: 'object',
         required: ['from_project_id', 'to_project_id'],

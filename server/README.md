@@ -275,7 +275,7 @@ Extra checks: `npm run e2e:ics` (ICS sync and cron) and `npm run e2e:mcp` (OAuth
 
 ### Adding the connector
 
-- Claude (claude.ai or desktop): Settings, Connectors, Add custom connector, URL `https://mcp.daydoapp.com/`; leave client id/secret empty (dynamic client registration via `/register`), then sign in with Apple or Google in the opened page.
+- Claude (claude.ai or desktop): Settings, Connectors, Add custom connector, URL `https://mcp.daydoapp.com/`; leave client id/secret empty (dynamic client registration via `/register`), then sign in with Apple, Google or an email code in the opened page.
 - ChatGPT: Settings, Connectors (Developer mode), create a connector with MCP server URL `https://mcp.daydoapp.com/`, authentication OAuth, then sign in.
 - Hermes Agent (verified 2026-11-18): add `mcp_servers.daydo` with `url: https://mcp.daydoapp.com/` and `auth: oauth` to its `config.yaml`, then run `hermes mcp login daydo`. Tools appear as `mcp__daydo__<tool>`.
 - mcporter (verified 2026-11-18; for scripts that call tools without a model): add `"daydo": {"baseUrl": "https://mcp.daydoapp.com/"}` under `mcpServers` in `~/.mcporter/mcporter.json`, run `mcporter auth daydo` once, then call `mcporter call daydo.<tool> --no-oauth --output json`.

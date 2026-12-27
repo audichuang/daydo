@@ -2,7 +2,7 @@
 // sync_ics_now, get_ics_sync_status. Everything is scoped to the caller; the feed URL only ever
 // appears in list_ics_sources.
 import { isValidTimeZone } from '../../domain/schedule';
-import { ICS_MAX_WINDOW_DAYS, syncSource, type IcsEngineDeps } from '../../ics/engine';
+import { DEFAULT_FUTURE_DAYS, DEFAULT_PAST_DAYS, ICS_MAX_WINDOW_DAYS, syncSource, type IcsEngineDeps } from '../../ics/engine';
 import { assertFetchableUrl } from '../../ics/fetch';
 import { D1IcsStore, MIN_SYNC_INTERVAL_SEC, type AddSourceInput, type IcsSource, type IcsStore } from '../../ics/store';
 import type { IcsFilter } from '../../ics/types';
@@ -114,7 +114,7 @@ export function icsTools(): ToolDef[] {
           filter: {
             type: 'object',
             description:
-              'Optional event filter: future_days (integer 1-3650), past_days (integer 0-3650), exclude_keywords (array of strings).',
+              `Optional event filter: future_days (integer 1-3650, default ${DEFAULT_FUTURE_DAYS}), past_days (integer 0-3650, default ${DEFAULT_PAST_DAYS}), exclude_keywords (array of strings). The day window applies even when filter is omitted.`,
           },
         },
       },
@@ -163,7 +163,7 @@ export function icsTools(): ToolDef[] {
     {
       name: 'sync_ics_now',
       description:
-        'Sync ICS occurrences into real tasks using stable UID and original recurrence identity. ICS controls titles, dates and managed content: an unchanged event is skipped, and manual edits to those fields are overwritten only when that event changes in the feed. Set dry_run=true to preview changes without writing; include_changes=true reports task IDs and before/after dates. With source_id, sync that source; otherwise sync all your due sources. DESTRUCTIVE: tasks whose events were removed from a complete, valid feed are moved to the trash (a pass that would remove at least 5 and more than half of the imported events is refused before any write as a safety check; sources with fewer imported events are not protected; pass allow_mass_delete=true together with source_id to override after reviewing dry_run); explicit cancellation marks tasks completed with a cancellation label. Run dry_run=true first when unsure.',
+        'Sync ICS occurrences into real tasks using stable UID and original recurrence identity. ICS controls titles, dates and managed content: an unchanged event is skipped, and manual edits to those fields are overwritten only when that event changes in the feed; such a change also reopens a completed task. Set dry_run=true to preview changes without writing; include_changes=true reports task IDs and before/after dates. With source_id, sync that source; otherwise sync all your due sources. DESTRUCTIVE: tasks whose events were removed from a complete, valid feed are moved to the trash (a pass that would remove at least 5 and more than half of the imported events is refused before any write as a safety check; sources with fewer imported events are not protected; pass allow_mass_delete=true together with source_id to override after reviewing dry_run); explicit cancellation marks tasks completed with a cancellation label. Run dry_run=true first when unsure.',
       inputSchema: {
         type: 'object',
         properties: {

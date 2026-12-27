@@ -38,6 +38,8 @@ import {
 import { FALLBACK_TIMEZONE, IcsError, type ParsedEvent, type SyncChange, type SyncStats, type TaskDraft } from './types';
 
 export const ICS_MAX_WINDOW_DAYS = 3650;
+export const DEFAULT_FUTURE_DAYS = 90;
+export const DEFAULT_PAST_DAYS = 7;
 /** Sources synced per cron run (spec/mcp.md 9.5): bounds subrequests and run time. */
 export const ICS_SOURCES_PER_RUN = 5;
 const DAY_MS = 86_400_000;
@@ -316,8 +318,8 @@ type Feed = Awaited<ReturnType<typeof readFeed>>;
 
 async function readFeed(run: SyncRun) {
   const { deps, userId, sourceId, source, nowMs } = run;
-  const futureDays = source.filter?.futureDays ?? 90;
-  const pastDays = source.filter?.pastDays ?? 7;
+  const futureDays = source.filter?.futureDays ?? DEFAULT_FUTURE_DAYS;
+  const pastDays = source.filter?.pastDays ?? DEFAULT_PAST_DAYS;
   if (
     !Number.isFinite(futureDays) ||
     !Number.isFinite(pastDays) ||

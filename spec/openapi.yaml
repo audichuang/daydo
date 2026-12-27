@@ -44,7 +44,7 @@ info:
     - Partial updates: an absent key leaves a field alone, `null` clears it.
 servers:
   - url: https://api.daydo.example/v1
-    description: Phase 2 (Cloudflare Worker) — not deployed yet
+    description: Placeholder; the Worker does not serve these REST paths (see info.description)
 security:
   - bearer: []
 paths:

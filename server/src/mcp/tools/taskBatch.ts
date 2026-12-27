@@ -128,7 +128,7 @@ export function taskBatchTools(): ToolDef[] {
     {
       name: 'complete_tasks',
       description:
-        `Mark 1 to ${MAX_BATCH_SIZE} tasks completed in one call (duplicates in \`task_ids\` are deduplicated in order). Every task is validated (live task, writable list) before anything is written. Already completed tasks are returned as-is. Non-repeating tasks are written together in one batch; repeating tasks advance one at a time via the same occurrence logic as \`complete_task\`. Returns [{task_id, result}] in deduplicated input order.`,
+        `Mark 1 to ${MAX_BATCH_SIZE} tasks completed in one call (duplicates in \`task_ids\` are deduplicated in order). Every task is validated (live task, writable list, not a paid subscription) before anything is written, so one invalid task rejects the whole call. Already completed tasks are returned as-is. Non-repeating tasks are written together in one batch; repeating tasks advance one at a time via the same occurrence logic as \`complete_task\`. Returns [{task_id, result}] in deduplicated input order.`,
       inputSchema: {
         type: 'object',
         required: ['task_ids'],

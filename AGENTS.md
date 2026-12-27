@@ -5,7 +5,7 @@
 DayDo 是待辦加日曆的 iPhone／iPad／Mac App，給自己和家人用，互動對標 TickTick。分三個階段：
 
 1. **單機 App**（已完成，在 TestFlight）：資料只存在手機的 SQLite；今天、清單、任務詳情、日期面板、時間區塊、日曆（清單／年／月／週／3日／日）、搜尋、垃圾桶。
-2. **同步與多人**（已上線，剩 WebSocket 通知）：Cloudflare Worker + D1 + Durable Objects，註冊登入、多裝置同步、共享清單、成員指派。
+2. **同步與多人**（已上線，未完成項目見 `spec/sync.md`「還沒做」）：Cloudflare Worker + D1 + Durable Objects，註冊登入、多裝置同步、共享清單、成員指派。
 3. **MCP**（已上線）：掛在 Worker 上，讓 AI 讀寫任務，工具沿用 ticktick-mcp 的名稱與欄位。
 
 設計稿在 `design/`（`design/source/*.html` 是原始設計元件，`design/shots/` 是截圖），畫面板號 1a–6b 印在 `design/shots/*.png` 的圖標題上（HTML 檔名與板號無關）；設計稿用的是舊名 Doneday。舊板只當版面參考；色彩、字級、圓角、間距以 `ios/DESIGN.md`（規則）與 `design/v3/`（設計板）為準。
