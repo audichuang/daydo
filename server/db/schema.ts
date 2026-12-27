@@ -256,6 +256,5 @@ export const icsMapping = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.sourceId, t.icsUid, t.occurrenceId] }),
-    index('icsMapping_sourceId_idx').on(t.sourceId),
   ],
 );

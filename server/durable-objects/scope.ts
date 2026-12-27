@@ -119,10 +119,13 @@ export class ScopeObject extends DurableObject<CloudBindings> {
   }
 
   pull(input: Api.ScopePullInput): Api.ScopePullResponse {
-    Relocation.assertScopeReadable(this.ctx.storage.sql);
-    const state = Relocation.getRelocationState(this.ctx.storage.sql);
+    const state = Relocation.assertScopeReadable(this.ctx.storage.sql);
     if (state === 'live' && input.expectedProjectMembers) {
       this.reconcileProjectMembers(input.expectedProjectMembers);
+    }
+    // Reconciliation can advance the counter even when the device was up to date.
+    if (input.since > 0 && input.since === new SqliteScopeStore(this.ctx.storage.sql).getCounter()) {
+      return { scope: input.scope, rows: [], cursor: input.since, hasMore: false };
     }
     return pullScope(this.ctx.storage.sql, input);
   }

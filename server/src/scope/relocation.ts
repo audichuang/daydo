@@ -76,11 +76,12 @@ export function isScopePurged(sql: SqlStorage): boolean {
 }
 
 /** Reads are refused while importing, and on a purged old DO (an empty page must never look like a complete sync). */
-export function assertScopeReadable(sql: SqlStorage): void {
+export function assertScopeReadable(sql: SqlStorage): ScopeRelocationState {
   const state = getRelocationState(sql);
   if (state === 'importing' || isScopePurged(sql)) {
     throw new ScopeRelocatingError(state);
   }
+  return state;
 }
 
 /**

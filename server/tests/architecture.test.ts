@@ -1,7 +1,9 @@
+import { ScopeClass } from './helpers/scopeWorld';
+import { createTestD1, createTestDoState } from './sqliteD1';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { signAccessToken } from '../src/auth/crypto';
 import { TOOL_DEFS } from '../src/mcp/registry';
@@ -714,4 +716,39 @@ describe('API contract', () => {
     const spec = parse(readFileSync(path.resolve(serverDir, '../spec/openapi.yaml'), 'utf8'));
     expect(Object.keys(spec.paths).length).toBeGreaterThan(0);
   });
+});
+
+it('uses the ICS mapping primary key for source lookups without a duplicate index', () => {
+  const { sqlite } = createTestD1();
+  try {
+    const duplicates = sqlite.prepare(`
+      SELECT i.name FROM pragma_index_list('icsMapping') i, pragma_index_info(i.name) c
+      WHERE i.origin = 'c' AND i.partial = 0
+      GROUP BY i.name HAVING count(*) = 1 AND max(c.name) = 'sourceId'
+    `).all();
+    expect(duplicates).toEqual([]);
+    const plan = sqlite.prepare(
+      'EXPLAIN QUERY PLAN SELECT * FROM icsMapping WHERE sourceId = ? ORDER BY icsUid, occurrenceId',
+    ).all(1);
+    expect(plan.map((row) => row.detail)).toEqual([expect.stringContaining('SEARCH icsMapping USING INDEX')]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('reads relocation flags and counter only when the pull cursor is current', () => {
+  const { ctx, sqlite } = createTestDoState();
+  try {
+    const scope = new ScopeClass(ctx, { SYNC_FAULT: 'none' });
+    sqlite.exec('INSERT INTO counter (id, value) VALUES (1, 7)');
+    const exec = vi.spyOn(ctx.storage.sql, 'exec');
+    const page = scope.pull({
+      scope: 'u:owner', scopeUserId: 'owner', requesterUserId: 'owner',
+      since: 7, limit: 100, memberships: { inbox: 'owner' }, meMemberId: null,
+    });
+    expect(page).toEqual({ scope: 'u:owner', rows: [], cursor: 7, hasMore: false });
+    expect(exec.mock.calls.length).toBeLessThanOrEqual(3);
+  } finally {
+    sqlite.close();
+  }
 });

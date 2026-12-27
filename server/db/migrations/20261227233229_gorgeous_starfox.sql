@@ -1,0 +1,1 @@
+DROP INDEX `icsMapping_sourceId_idx`;

@@ -87,7 +87,7 @@ describe('OAuth and ICS tables (spec/mcp.md 4.2, 9.2)', () => {
     expect(indexed(sqlite, 'icsSource')).toContainEqual(['userId']);
   });
 
-  it('icsMapping has composite primary key and sourceId index', () => {
+  it('icsMapping has a composite primary key ordered by source and event', () => {
     expect(columns(sqlite, 'icsMapping')).toEqual(
       expect.arrayContaining([
         'sourceId', 'icsUid', 'occurrenceId', 'taskId', 'projectId', 'fingerprint', 'sequence',
@@ -95,6 +95,6 @@ describe('OAuth and ICS tables (spec/mcp.md 4.2, 9.2)', () => {
       ]),
     );
     expect(pk(sqlite, 'icsMapping')).toEqual(['sourceId', 'icsUid', 'occurrenceId']);
-    expect(indexed(sqlite, 'icsMapping')).toContainEqual(['sourceId']);
+    expect(indexed(sqlite, 'icsMapping')).toContainEqual(['sourceId', 'icsUid', 'occurrenceId']);
   });
 });
