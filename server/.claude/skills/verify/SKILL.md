@@ -67,6 +67,7 @@ bash $S/doctor.sh --new-run     # --new-run starts a fresh evidence dir; omit to
 
 Doctor is read-only. Every check prints `ok`, `FAIL` or `info`, and it exits 1 if any check fails. It checks:
 - `node`, `claude`, `tmux` and `ego-browser` are on PATH.
+- The Claude Code profile (`CLAUDE_CONFIG_DIR`) is signed in.
 - `GET <mcp>/` returns protected-resource metadata whose `resource` equals its own origin.
 - `GET <api>/health` returns 200 with Access headers. In production, the same request without them must be rejected (401).
 - With `gmail`, ego-browser opens `mail/u/<index>` and the title names the test address. With `devmail`, `dev mailbox reachable (404)` is normal (the dev mailbox endpoint is up and currently empty for the test address).

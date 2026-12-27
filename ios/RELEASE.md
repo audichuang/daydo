@@ -2,6 +2,8 @@
 
 兩個平台都從合併後的 main 打包，不從 worktree 打。主 checkout 有別人未收的改動擋住快轉時，不動那些改動：把分支推到 `origin/main`，再從 `git worktree add --detach <路徑> origin/main` 的乾淨副本打包，打完移除。
 
+合併與打包分開跑：先確認合併和 push 成功，再打包。兩支發版腳本都要 `EXPECT_SHA`＝測過的 commit 完整 sha（取自工作分支，不取當下的 `HEAD`），不符就不打包。12-25 合併被擋下、同一支腳本照樣往下跑，發出了舊內容。
+
 - App 用到新的後端端點或欄位時，先部署後端並在正式站驗證，再發 App；反過來發，新畫面會直接報錯。後端部署要使用者明說，沒同意就連 App 也先不發。
 - App Store Connect app id `6834936769`，bundle id `com.audichuang.daydo`，team `37HFR5V2JJ`。
 - 群組：內部「自己」（使用者本人）；外部「家人」（使用者與家人，`tf distribute` 一律帶 `--group`）。新 build 只發給「自己」；要發給「家人」必須使用者明說這版已穩定。外部群組每個版本的第一個 build 要過 Apple 的 Beta App Review（審查聯絡資訊與測試說明已在 App Store Connect 設好）。`ios/ExportOptions.plist` 不能加回 `testFlightInternalTestingOnly`，加了上傳的 build 就不能送外部測試。
@@ -11,7 +13,7 @@
 - 沒有 Xcode Cloud，只有手動上傳：
 
 ```bash
-cd ios && BUILD_NUMBER=$(tf next-build --app 6834936769) ./scripts/testflight.sh
+cd ios && EXPECT_SHA=<測過的 sha> BUILD_NUMBER=$(tf next-build --app 6834936769) ./scripts/testflight.sh
 tf verify --app 6834936769 --build <N> --group "自己" --wait 20m
 ```
 
@@ -26,10 +28,10 @@ tf verify --app 6834936769 --build <N> --group "自己" --wait 20m
 Developer ID 簽章、公證後，zip 放 `audichuang/daydo` 的 GitHub Release，cask 是 `audichuang/homebrew-tap` 的 `Casks/daydo.rb`（腳本第一次會自己建）。
 
 ```bash
-cd ios && ./scripts/mac-release.sh
+cd ios && EXPECT_SHA=<測過的 sha> ./scripts/mac-release.sh
 ```
 
-- 版號 `<MARKETING_VERSION>.<main 的 commit 數>`，tag `mac-v<版號>`，與 TestFlight 的 build 號無關。腳本要求 `HEAD` 等於 `origin/main`；同一版重跑會跳過已完成的步驟（Release 已上傳就只補 cask）。
+- 版號 `<MARKETING_VERSION>.<main 的 commit 數>`，tag `mac-v<版號>`，與 TestFlight 的 build 號無關。同一版重跑會跳過已完成的步驟（Release 已上傳就只補 cask）。
 - Developer ID 私鑰在 `codexbar-signing` 鑰匙圈（密碼在 1Password Agent），鎖著時 codesign 會跳密碼視窗、xcodebuild 無聲卡住；腳本會先解鎖。公證用 notarytool profile `codexbar-notary`。
 - Release 是公開的，zip 裡含 Access service token（`spec/sync.md` 已接受 token 拆得出來）。
 - 發完在使用者實際用的 MacBook Pro 上升級（`ssh macbookpro 'zsh -lc "brew update && brew upgrade --cask audichuang/tap/daydo"'`，先 `brew update`，否則 tap 是舊的、看不到新版），Mac mini 不裝正式版（新裝會跳 Gatekeeper 確認視窗，使用者也不在那台用）。

@@ -45,11 +45,14 @@ iPhone、iPad、Mac 的 UI 一律照 `ios/DESIGN.md`：字級、灰階、圓角�
 - iPad 版面：開任務詳情一律走 `AppModel.openTask`，畫面不自己建 sheet 或自設內嵌選取；內嵌詳情、垃圾桶、設定子頁都在 iPad 上出過資料遺失或遮擋的 bug，改這幾處要用 `ios/scripts/uitest.sh ipad` 跑過。
 - 任務詳情的日期面板草稿只在按「確定」時套用：切分頁、切任務、縮成手機版面或關閉編輯器一律視為取消（與 iPhone 關掉 sheet 一致），不另做跨外殼草稿保留；標題與描述則由自動儲存保留。
 - 先改畫面、延遲寫入的樂觀更新：寫入前要重讀任務的最新狀態，否則等待期間同一任務的存檔會把這次動作吞掉。重複任務完成後 id 不變、只換成下一次，樂觀狀態要記「哪一次」，不能只記 id。
+- 編輯器存檔只送使用者改過的欄位，停用、恢復這類動作先重讀任務：送整份草稿會蓋掉別台裝置的新值，這類問題 12 月在 6 張票重複出現。新編輯器附一個「開啟後直接儲存，不產生任何 `change`」的測試。
+- `await` 回來要寫回畫面或資料前，確認目標與選取仍是發起時那一個（慢的圖示下載曾蓋掉後選的）。
+- 新增或修改外部入口（深連結、Widget、控制中心、通知）時，除了 App 停在首頁，還要驗：冷啟動、已有 sheet 開著、前一個請求還在排隊、唯讀或封存清單、登出確認中。
 - iPad 任務、搜尋、日曆的背景隔離一律走 `PadModalWorkspace`，滑入／退出的手勢走共用 `padPanelSwipeDismiss`；不要在單一 workspace 重做修飾。未遮住時不強制 `accessibilityHidden(false)`。
 - 被 `.clipped()` 裁掉的內容仍可能存在於無障礙樹；收合日曆在完全收合時只掛載選取週的日期按鈕，其他週用等高透明格保留幾何（即使加 `accessibilityHidden(true)`，iPad 的 LazyVGrid 仍曾暴露整月按鈕）。
 - 日曆和 Mac 今天時間軸拖放都走 `CalendarScheduleEdits`（pending、寫入、刷新與清除），區間及夏令時間仍由 DayDoCore 計算；各畫面保留自己查詢範圍，避免再寫一套樂觀流程。
 - 深淺色：顏色只走 `Palette`（`UIColor(dynamicProvider:)`），深色值要和改版前一致；外觀只經 `AppearanceApplier` 設視窗的 override；啟動畫面的狀態列靠 `UIStatusBarStyleLightContent` 維持白字。
-- UI 測試不要假設現在的時段（日曆測試曾因此在某些時間失敗），也不要假設通知授權已處理。要斷言短暫的載入畫面時，假伺服器延遲至少 6 秒：iPad 模擬器上 `app.open(_:)` 之後常過 3 秒才輪到斷言，延遲 2.5 秒時載入畫面早已消失。
+- UI 測試不要假設現在的時段（日曆測試曾因此在某些時間失敗），也不要假設通知授權已處理。日期格、收合、翻月的測試兩個方向都要測（首週與末週、月初與月底），不讓今天幾號決定測到哪一側：iPad 收合的 bug 因此拖到 12-01 才紅。要斷言短暫的載入畫面時，假伺服器延遲至少 6 秒：iPad 模擬器上 `app.open(_:)` 之後常過 3 秒才輪到斷言，延遲 2.5 秒時載入畫面早已消失。
 - 手機版任務／日曆／搜尋分頁造訪後常駐（`RootView` 的 `CompactTabContent`，為了切換不重建）：從別的分頁回來時畫面要和新建的一樣（選取日期、篩選、搜尋文字、捲動、鍵盤焦點都回初始），隱藏時不載入資料，查詢條件變了先清掉舊資料。第一版漏了這些，審查指出在日曆換清單後回任務頁會先顯示、也能勾到上一個清單的任務。
 - Mac 工具列不顯示 `ToolbarItem(placement: .principal)`；工具列裡的 SwiftUI `Menu` 會忽略 `.menuIndicator(.hidden)`。UIKit pan recognizer 要設 `allowedScrollTypesMask` 才收觸控板捲動。
 - iPad 的 form sheet 會隨鍵盤上下移動：表單內容放得下就不要包 `ScrollView`（點擊會被捲動吃掉），驗證碼欄位不用 `.numberPad`（iPad 是會擋按鈕的浮動小鍵盤）。

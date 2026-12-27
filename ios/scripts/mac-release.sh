@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Mac 版（Mac Catalyst）發到 Homebrew：Developer ID 簽章 → 公證 → GitHub Release → 更新 tap 的 cask。
-# 從合併後的 main 跑（見 ios/RELEASE.md）。版號 <MARKETING_VERSION>.<main 的 commit 數>，tag mac-v<版號>。
+# 從合併後的 main 跑，EXPECT_SHA 給測過的 commit（見 ios/RELEASE.md）。版號 <MARKETING_VERSION>.<main 的 commit 數>，tag mac-v<版號>。
 set -euo pipefail
 cd "${0:A:h}/.."
 # exportArchive 需要系統 rsync；Homebrew rsync 3.x 會讓它 "Copy failed"。
@@ -17,13 +17,7 @@ OUT="build/mac-release-${VERSION}"
 ASSET_NAME="DayDo-${VERSION}.zip"
 ZIP="${OUT}/${ASSET_NAME}"
 
-if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-  echo "工作區有未提交的改動，先 commit 或還原" >&2; exit 1
-fi
-git fetch -q origin
-if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
-  echo "HEAD（$(git rev-parse --short HEAD)）不是 origin/main（$(git rev-parse --short origin/main)），請切到最新的 main 再發版" >&2; exit 1
-fi
+./scripts/require-release-head.sh
 
 RELEASE_STATE=""
 if RELEASE_STATE="$(gh release view "$TAG" -R "$REPO" --json isDraft,assets \

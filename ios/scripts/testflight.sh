@@ -4,13 +4,14 @@
 # 2026-11-15 實測：帶 -authenticationKey* 時 Xcode 27.2 回 "Authentication failed: bearer token"，
 # 同一把 key 用 asc 卻正常，所以不帶 API key。
 # App Store Connect app id 6834936769。build 號必須給：
-#   BUILD_NUMBER=$(tf next-build --app 6834936769) ./scripts/testflight.sh
+#   EXPECT_SHA=<測過的 commit> BUILD_NUMBER=$(tf next-build --app 6834936769) ./scripts/testflight.sh
 set -euo pipefail
 cd "${0:A:h}/.."
 # exportArchive 需要系統 rsync；Homebrew rsync 3.x 會讓它 "Copy failed"。
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 : "${BUILD_NUMBER:?set BUILD_NUMBER (use: tf next-build --app <app id>)}"
+./scripts/require-release-head.sh
 OUT="build/testflight-${BUILD_NUMBER}"
 AUTH=(-allowProvisioningUpdates)
 

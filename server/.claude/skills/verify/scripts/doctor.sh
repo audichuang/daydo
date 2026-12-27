@@ -26,6 +26,8 @@ for t in node claude tmux ego-browser; do
   if command -v "$t" >/dev/null 2>&1; then ok "$t: $(command -v "$t")"; else bad "$t not on PATH"; fi
 done
 command -v claude >/dev/null 2>&1 && info "claude $(claude --version 2>/dev/null)"
+# The model steps run as this profile; a signed-out one fails every one of them.
+if claude auth status >/dev/null 2>&1; then ok "claude profile signed in"; else bad "claude profile ${CLAUDE_CONFIG_DIR:-~/.claude} is not signed in; point CLAUDE_CONFIG_DIR at one that is"; fi
 
 # MCP host: GET / is the protected-resource metadata for its own origin.
 js '

@@ -22,7 +22,7 @@ design/      設計稿
 
 ## 規則
 
-- UI 不直接碰資料庫：所有讀寫走 `DayDoAPI`，App 只拿得到 `DeviceStore.api`（`any DayDoAPI`）；資料庫型別在 DayDoCore 內部，開檔一律經 `DayDoStorage`。清單角色權限由 API 寫入路徑檢查，UI 只負責隱藏按鈕。新增功能時先加 API 方法與 `spec/openapi.yaml`，再接 UI。
+- UI 不直接碰資料庫：所有讀寫走 `DayDoAPI`，App 只拿得到 `DeviceStore.api`（`any DayDoAPI`）；資料庫型別在 DayDoCore 內部，開檔一律經 `DayDoStorage`。清單角色權限由 API 寫入路徑檢查，UI 只負責隱藏按鈕。新增功能時先加 API 方法與 `spec/openapi.yaml`，再接 UI。新增使用者資料欄位或功能時，計畫同時列 MCP 的寫入與查詢工具，不做要寫原因（訂閱功能曾漏排查詢）。
 - API 名稱與欄位對齊 ticktick-mcp（私有 repo `audichuang/ticktick-mcp` 的 `src/tools.ts`，本機沒有 clone，用 `gh api repos/audichuang/ticktick-mcp/contents/src/tools.ts --jq .content | base64 -d` 讀）：priority 0/1/3/5、status 0/2、`TRIGGER:` 提醒、RRULE、ISO 8601 `start`/`due` + `timezone` + `all_day`。MCP（`server/src/mcp/`）也沿用那套工具名。
 - GitHub repo 是公開的：家人與公司的帳號、信箱、非公開網址不寫進追蹤的檔（含 commit message 與測試資料），要記就放 `.memory/` 或 1Password。
 - Schema 為同步預留：id 由 client 產生（UUIDv7），時間戳是 epoch ms，刪除用 `deletedAt` 軟刪除，每次寫入在同一 transaction 寫一筆 `change`（outbox，含變更欄位名）。改 schema 用新的 migration，已有的不改。
@@ -32,7 +32,7 @@ design/      設計稿
 - 只處理正常使用會碰到的情況：需要異常 client、刻意重用 id、極端並發時序才會發生的，記進 `spec/sync.md`「已知限制」，不加新機制（權限檢查、輸入驗證、防資料遺失不在此限）。功能範圍以家人實際會用到的為準，少用的往後排。
 - 這個 App 目前是測試用：畫面照使用者給的 TickTick 截圖做齊，後端還沒做的功能也保留入口、在本機可操作；不放「尚未開放」「僅存於這台裝置」之類的說明文字。共享掛在清單上，不另開分頁。
 - API 回傳的 `schedule` 已換成裝置時區。更新任務時若送回與回傳值相同的 `schedule`，API 會忽略而不覆寫原本存的時區；真正改了日期、時間或時區才會寫入送來的值。
-- 牆鐘時間用該時區的年月日時分組件建立，不用「當天午夜＋分鐘數」：夏令時間切換日會差一小時。第二階段的 Worker 也照這條。
+- 牆鐘時間用該時區的年月日時分組件建立，不用「當天午夜＋分鐘數」：夏令時間切換日會差一小時。第二階段的 Worker 也照這條。重複任務的「今天」、下一次與 `UNTIL` 用任務自己的時區判斷，任務沒有時區才用預設；App 與 server 要得到同一天。
 
 ## 指令
 
@@ -43,6 +43,7 @@ cd ios && xcodegen generate                      # 改了 project.yml 或增刪�
 ios/scripts/uitest.sh [build|iphone|ipad] [xcodebuild 參數…]  # 編譯檢查或 UI 流程測試，單一測試加 -only-testing:DayDoUITests/<類別>/<方法>
 ios/scripts/uitest.sh mac                        # Mac 版編譯檢查（不碰模擬器、不拿鎖），印出 .app 路徑；改了 #if targetEnvironment(macCatalyst) 區塊或 project.yml 後
 cd server && npx vitest run tests/docs.test.ts     # 改了任何 .md 或搬檔後（擋失效路徑與個人信箱；先 npm ci）
+bash ios/scripts/tests/test_require_release_head.sh # 改了發版腳本的 commit 檢查後（暫存 repo，不打包）
 bash ios/scripts/tests/test_uitest_sh.sh         # 改了 uitest.sh／record-uitest.sh／flock-exec.py 後（stub，不碰模擬器）
 ```
 
@@ -79,8 +80,8 @@ App 功能、UI 或行為改動（尤其多票及三平台）的分工、審查�
 
 ## Code Review Rules
 
-- 每個問題照常回報，但標明正常使用 DayDo 會不會碰到；只有異常 client 或極端時序才會發生的，建議記進 `spec/sync.md`「已知限制」，不要求加機制。
+- 每個問題照常回報，但標明正常使用 DayDo 會不會碰到（說會碰到時附該入口的顯示條件；只查到後端缺功能，不等於使用者看得到按鈕）；只有異常 client 或極端時序才會發生的，建議記進 `spec/sync.md`「已知限制」，不要求加機制。
 - diff 新增的判斷如果別處已經有一份（同一條規則的第二份），標出來並指出該擴充哪個既有 module。
 - diff 取代既有流程時（例如 Mac 日曆浮窗改成右側詳情），只剩舊流程在用的元件、參數、狀態要在同一個 diff 刪掉；漏刪會變成沒人用卻每次照跑的程式碼，日曆錨點探針就這樣多留了兩輪。
 - 只影響實體鍵盤導覽（iPad 外接鍵盤、用 Tab 在欄位間移動）的 finding 照常列出但不修，也不為它多開一輪審查：使用者不用外接鍵盤，這類意見曾連三輪佔掉審查輪數。Mac 的鍵盤操作、觸控與 VoiceOver 照常處理。
-- 修正一類問題時要附一道護欄：server 加在 `.oxlintrc.json` 或 `tests/architecture.test.ts`，文件加在 `server/tests/docs.test.ts`，App 加在 `DayDoCore/Tests/DayDoCoreTests/ArchitectureTests.swift`，拿掉修正時它要失敗；做不到就寫明原因。
+- 修正一類問題時要附一道護欄：server 加在 `.oxlintrc.json` 或 `tests/architecture.test.ts`，文件加在 `server/tests/docs.test.ts`，App 加在 `DayDoCore/Tests/DayDoCoreTests/ArchitectureTests.swift`，拿掉修正時它要失敗；做不到就寫明原因。新的回歸測試同樣要拿掉修正看它紅一次：空資料也會過、只在某些月份會過的測試都出現過。

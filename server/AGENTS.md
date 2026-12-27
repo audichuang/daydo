@@ -9,6 +9,7 @@
 - 名詞（Scope ledger、D1 帳本、OpEnvelope、intent、purged 與 gone）見 `GLOSSARY.md`；`src/membership/` 給可組進 `db.batch()` 的 statement，永久刪除清單的原子性靠同一個 batch。
 - `middleware/01.access.ts`：正式環境的 Cloudflare Access 驗證。
 - `db/schema.ts` → `db/migrations/`：D1 schema；改完用 `npx void db generate` 產新 migration，已有的不改。
+- 新增同步欄位或改語意時，附一個「舊版 App 不帶這個欄位、改同一列」的測試：家人不會同時更新，舊版曾改掉訂閱的首次扣款日。
 
 ## 規則
 
@@ -32,4 +33,5 @@
 - `src/domain/`：從 Swift 移植的規則（重複、提醒、排程、sortKey、標籤、uuid），以 `spec/fixtures` 的向量測試，行為要和 Swift 一致，改一邊就要改另一邊。
 - `src/ics/` 與 `crons/ics-sync.ts`：ICS 訂閱同步，cron 每 5 分鐘一輪；cron 經 `productionAppDeps(env)` 拿 db 與 Scope stub，`env` 用 handler 參數。
 - MCP 環境變數、secrets 與正式環境設定見 `README.md`「MCP Server」。
-- 部署後或改了 auth／sync／OAuth／MCP 工具，要在正式環境證明行為時用 `.claude/skills/verify/`（信箱註冊、灌資料、`claude mcp login`、`claude -p` 斷言）；測試帳號的信箱在 1Password `Agent` vault「DayDo verify test account」，Gmail 在 ego-browser 的 Gmail index 8（`mail/u/8`）。
+- 部署後或改了 auth／sync／OAuth／MCP 工具，要在正式環境證明行為時用 `.claude/skills/verify/`（信箱註冊、灌資料、`claude mcp login`、`claude -p` 斷言）；測試帳號的信箱在 1Password `Agent` vault「DayDo verify test account」，Gmail 在 ego-browser 的 Gmail index 8（`mail/u/8`）。升 void 或依賴後的部署也要跑它證明登入後能同步；不用 `JWT_SECRET` 自簽 token 代替，跑不了就回報卡在哪一步。
+- Worker 新接第三方 API，從 Cloudflare 實打一次成功才算可用，本機與假資料通過不算：iTunes 搜尋介面從 Worker 送出一律回 429，上線後才發現。

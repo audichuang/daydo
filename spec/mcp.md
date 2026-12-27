@@ -56,7 +56,7 @@ server/
 
 **MCP endpoint 放在主機根目錄 `https://mcp.daydoapp.com/`**，與 REF 相同。
 - resource 等於 origin，metadata 放在 `/.well-known/oauth-protected-resource`。
-- REF 已在 Claude、ChatGPT、Codex 實測過這個形狀。
+- REF 已在 Claude、ChatGPT、Codex 實測過這個形狀（是 REF 的實測；DayDo 自己驗過的 client 看 `server/README.md`「Adding the connector」）。
 - Codex（rmcp）會 `GET <server url>`，並把 200 的 JSON 當成 protected-resource metadata 讀。所以 `GET /` 回傳的 body 同時帶 `resource`、`authorization_servers`、`ok`、`server`、`protocol`。
 
 新依賴只有 `ical.js@2.2.1`（與 REF 同版）。JSON-RPC、CORS、OAuth 都手寫，不引入 `@modelcontextprotocol/sdk`，也不引入 `hono/cors`。
@@ -622,7 +622,7 @@ UPDATE oauthCode SET usedAt=? WHERE codeHash=? AND usedAt IS NULL AND expiresAt>
 
 | 決策 | 理由 |
 |---|---|
-| MCP 掛在主機根目錄 `/` | 與 REF 相同，三家 client 已實測 |
+| MCP 掛在主機根目錄 `/` | 與 REF 相同（三家 client 是在 REF 上實測） |
 | D1 條件式寫入存 OAuth 狀態，不用 KV | 強一致，能原子消耗 code |
 | MCP 金鑰由 `JWT_SECRET` 經 HKDF 衍生，加上 `aud`／`typ` | 與 App token 互不相通，又不用多管一個 secret |
 | refresh 後繼由 HMAC(舊 token) 確定性產生 | 並發與回應遺失時拿到同一個後繼；D1 不存可還原的 token；不需要 AES-GCM。刻意與 App 的 `session.ts` 不同：它在寬限重試時發新後繼並撤銷舊的，兩個並發的 MCP 請求中拿到舊後繼的一方下次使用會撤銷整條 chain |
