@@ -815,6 +815,7 @@ components:
         folder_id: { type: string }
         view_mode: { type: string, enum: [list, kanban, timeline] }
         kind: { type: string, enum: [TASK, NOTE] }
+        show_in_smart: { type: string, enum: [all, none] }
     UpdateProjectInput:
       type: object
       properties:

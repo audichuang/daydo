@@ -195,9 +195,11 @@ public struct CreateProjectInput: Codable, Hashable, Sendable {
     public var folderId: String?
     public var viewMode: String?
     public var kind: String?
+    public var showInSmart: String?
 
-    public init(name: String, color: String? = nil, icon: String? = nil, folderId: String? = nil, viewMode: String? = nil, kind: String? = nil) {
+    public init(name: String, color: String? = nil, icon: String? = nil, folderId: String? = nil, viewMode: String? = nil, kind: String? = nil, showInSmart: String? = nil) {
         self.name = name; self.color = color; self.icon = icon; self.folderId = folderId; self.viewMode = viewMode; self.kind = kind
+        self.showInSmart = showInSmart
     }
 }
 

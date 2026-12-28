@@ -270,12 +270,12 @@ struct EditListSheet: View {
     }
 
     func save() {
-        let n = name, c = color, v = viewMode, f = folderId, k = kind
+        let n = name, c = color, v = viewMode, f = folderId, k = kind, s = showInSmart
         let update = original.map { draft($0.id).changes(from: baseline ?? UpdateProjectInput(projectId: $0.id)) }
         Task {
             if let input = update {
                 if await model.perform({ try await $0.updateProject(input) }) != nil { dismiss() }
-            } else if let p = await model.perform({ try await $0.createProject(CreateProjectInput(name: n, color: c, folderId: f, viewMode: v, kind: k)) }) {
+            } else if let p = await model.perform({ try await $0.createProject(CreateProjectInput(name: n, color: c, folderId: f, viewMode: v, kind: k, showInSmart: s)) }) {
                 model.scope = .project(p.id)
                 model.tab = .tasks
                 dismiss()

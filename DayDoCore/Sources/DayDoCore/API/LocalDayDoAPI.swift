@@ -438,7 +438,7 @@ extension LocalDayDoAPI {
             let last = try String.fetchOne(db, sql: "SELECT MAX(sortKey) FROM project")
             let p = ProjectRecord(id: ID.make(), name: name, color: input.color, icon: input.icon, folderId: input.folderId,
                                   viewMode: input.viewMode ?? "list", kind: input.kind ?? "TASK", isInbox: false, ownerId: me.id,
-                                  sortKey: SortKey.after(last), showInSmart: "all", notifyMode: "all", archivedAt: nil, createdAt: now, updatedAt: now)
+                                  sortKey: SortKey.after(last), showInSmart: input.showInSmart ?? "all", notifyMode: "all", archivedAt: nil, createdAt: now, updatedAt: now)
             try Outbox.save(p, entity: "project", id: p.id, in: db, now: now)
             let pm = ProjectMemberRecord(projectId: p.id, memberId: me.id, role: "owner", createdAt: now, updatedAt: now)
             try Outbox.save(pm, entity: "projectMember", id: "\(p.id):\(me.id)", key: ["projectId": p.id, "memberId": me.id], in: db, now: now)

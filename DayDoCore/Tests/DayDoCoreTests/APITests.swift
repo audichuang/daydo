@@ -408,6 +408,12 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         }
     }
 
+    @Test func createProjectKeepsShowInSmart() async throws {
+        let api = try await makeAPI()
+        #expect(try await api.createProject(CreateProjectInput(name: "隱藏", showInSmart: "none")).showInSmart == "none")
+        #expect(try await api.createProject(CreateProjectInput(name: "預設")).showInSmart == "all")
+    }
+
     /// The list editor saves `draft.changes(from: baseline)`.
     @Test func projectDraftSavesOnlyChangedFields() async throws {
         let api = try await makeAPI()
