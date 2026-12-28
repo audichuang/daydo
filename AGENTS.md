@@ -47,7 +47,7 @@ bash ios/scripts/tests/test_require_release_head.sh # 改了發版腳本的 comm
 bash ios/scripts/tests/test_uitest_sh.sh         # 改了 uitest.sh／record-uitest.sh／flock-exec.py 後（stub，不碰模擬器）
 ```
 
-repo 沒有 GitHub Actions：push 後不等 CI，合併前以實際測試結果為準。
+GitHub Actions（`.github/workflows/ci.yml`）在每個分支 push 後跑 server 的 `npm run check`、`swift test`、App 編譯與 `DayDoTests`。改動程式時先推工作分支，用 `gh-wait` 等它綠了才合併。CI 不跑 UI 流程測試（模擬器偶發失敗多），動到畫面仍照上面的指令在本機跑。
 
 App 功能、UI 或行為改動（尤其多票及三平台）的分工、審查、資源規劃與發版流程讀 `.claude/skills/daydo-dev-loop/SKILL.md`（未自動載入該技能的 harness 也要讀）；只讀審計、文件／技能維護不走 App 發版迴圈。
 
@@ -76,7 +76,7 @@ App 功能、UI 或行為改動（尤其多票及三平台）的分工、審查�
 多張票或要跨 session 接續的工作，計畫檔放 `docs/plans/<名稱>.md`：所有 agent 與之後的 session 共用這份，每張票做完記下 commit 範圍與偏離；工作結束就刪掉，該留的決策寫進 commit message 或 spec；GLOSSARY、AGENTS.md、spec 與程式註解不引用計畫檔。
 
 - 只在使用者要求發版或部署時才 `void deploy`。
-- 改了 App 的 Record 或 outbox 編碼，要用 `DAYDO_WRITE_FIXTURE=1 swift test` 重新產生 `spec/fixtures/sync-ops.json`，再跑 server 的測試。
+- 改了 App 的 Record 或 outbox 編碼，要用 `DAYDO_WRITE_FIXTURE=1 swift test` 重新產生 `spec/fixtures/sync-ops.json`，再跑 server 的測試（忘了重產 `swift test` 會失敗）。
 
 ## Code Review Rules
 

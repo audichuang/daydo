@@ -82,6 +82,13 @@ private let guards: [Guard] = [
         bad: ["let p = QuickAddParser.parse(text, today: today)"]
     ),
     Guard(
+        name: "no unconditional .numberPad; on iPad it is a floating popover that covers buttons and eats the first tap",
+        directories: ["ios/DayDo"],
+        pattern: #"\.keyboardType\(\s*\.numberPad\b"#,
+        allow: [],
+        bad: [".keyboardType(.numberPad)"]
+    ),
+    Guard(
         name: "next Monday is computed only by LocalDay.nextMonday",
         directories: ["DayDoCore/Sources", "ios/DayDo"],
         pattern: #"\(8 - (\w+\.)?weekday\)"#,
@@ -1019,6 +1026,28 @@ private let guards: [Guard] = [
         }
         let regular = try codeLines("ios/DayDo/Screens/Root/RegularSplitView.swift")
         #expect(regular.contains("PadSearchColumns(") && regular.contains("SettingsScreen()"), "iPad shell must host PadSearchColumns and the shared SettingsScreen")
+    }
+
+    /// The generated pbxproj is committed; restoring it as noise once dropped the DayDoTests target,
+    /// and those tests silently never ran.
+    @Test func xcodeProjectListsEveryTargetAndSwiftFile() throws {
+        let pbx = try String(contentsOf: repoRoot.appendingPathComponent("ios/DayDo.xcodeproj/project.pbxproj"), encoding: .utf8)
+        let yml = try String(contentsOf: repoRoot.appendingPathComponent("ios/project.yml"), encoding: .utf8)
+        let targetSection = try #require(yml.firstMatch(of: /\ntargets:\n([\s\S]*?)\nschemes:/)).output.1
+        let declared = Set(targetSection.matches(of: /(?m)^  (\w+):$/).map { String($0.output.1) })
+        let built = Set(pbx.matches(of: /isa = PBXNativeTarget;[\s\S]*?\n\t\t\tname = (\w+);/).map { String($0.output.1) })
+        #expect(declared.contains("DayDoTests"))
+        #expect(declared == built, "run xcodegen generate and commit the pbxproj")
+        let missing = swiftFiles(in: declared.sorted().map { "ios/\($0)" })
+            .filter { !pbx.contains("/* \(($0 as NSString).lastPathComponent) in Sources */") }
+        #expect(missing.isEmpty, "not in the Xcode project (run xcodegen generate): \(missing)")
+    }
+
+    /// Editors send only edited fields; a whole draft overwrites newer edits from another device.
+    @Test func listEditorSavesOnlyChanges() throws {
+        let editor = try codeLines("ios/DayDo/Screens/Lists/EditListSheet.swift")
+        #expect(editor.contains("draft(o.id).changes(from: $0)"))
+        #expect(editor.components(separatedBy: "UpdateProjectInput(projectId:").count - 1 == 2, "only draft() and archive build an UpdateProjectInput")
     }
 
     /// A UIUserInterfaceStyle key in the generated Info.plist pins the app to one appearance and

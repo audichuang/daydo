@@ -624,17 +624,39 @@ import Testing
         var data = try encoder.encode(FixtureFile(ops: ops))
         data.append(contentsOf: "\n".utf8)
 
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let fixtureURL = repoRoot.appendingPathComponent("spec/fixtures/sync-ops.json")
         if ProcessInfo.processInfo.environment["DAYDO_WRITE_FIXTURE"] == "1" {
-            let repoRoot = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-            let fixtureURL = repoRoot.appendingPathComponent("spec/fixtures/sync-ops.json")
             try FileManager.default.createDirectory(at: fixtureURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: fixtureURL, options: .atomic)
+        } else {
+            // The server tests read the committed file; a stale one hides an App encoding change from them.
+            let current = numberingUUIDs(String(decoding: data, as: UTF8.self))
+            let committed = numberingUUIDs(try String(contentsOf: fixtureURL, encoding: .utf8))
+            let firstDiff = zip(current, committed).first { $0 != $1 }
+            if current != committed {
+                Issue.record("spec/fixtures/sync-ops.json is stale; run DAYDO_WRITE_FIXTURE=1 swift test. First difference: \(String(describing: firstDiff))")
+            }
         }
     }
+}
+
+/// Lines of `text` with each UUID replaced by its order of appearance. Ids differ on every run, and so
+/// does the member's avatar color, which is picked from the id.
+private func numberingUUIDs(_ text: String) -> [String] {
+    var numbers: [String: Int] = [:]
+    let text = Member.avatarColors.reduce(text) { $0.replacing($1, with: "avatar") }
+    let uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
+    return text.replacing(uuid) { m in
+        let id = String(m.output)
+        let n = numbers[id] ?? numbers.count
+        numbers[id] = n
+        return "id\(n)"
+    }.components(separatedBy: "\n")
 }
 
 @Suite struct SyncApplierSchemaGuardTests {

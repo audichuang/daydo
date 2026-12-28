@@ -391,6 +391,49 @@ func makeAPI(now: Date = noon) async throws -> LocalDayDoAPI {
         await #expect(throws: DayDoError.self) { try await api.moveProject(id: f1.id, beforeProjectId: work.id) }
     }
 
+    @Test func moveProjectBeforeListWithEqualSortKeyDoesNotTrap() async throws {
+        let appDB = try AppDatabase.inMemory()
+        let api = LocalDayDoAPI(database: appDB, clock: .fixed(noon, timeZone: taipei), attachmentsDirectory: FileManager.default.temporaryDirectory)
+        try await api.bootstrap()
+        let lists = try await api.listProjects(includeArchived: false)
+        let work = lists[1], personal = lists[2], shop = lists[3]
+        // A shared list keeps its owner's sortKey, so two lists in one drawer can hold the same key.
+        try await appDB.writer.write { db in
+            try db.execute(sql: "UPDATE project SET sortKey = ? WHERE id = ?", arguments: [work.sortKey, personal.id])
+        }
+        for target in [work, personal] {
+            _ = try await api.moveProject(id: shop.id, beforeProjectId: target.id)
+            #expect(try await api.listProjects(includeArchived: false)[1].id == shop.id)
+            _ = try await api.moveProject(id: shop.id, beforeProjectId: nil)
+        }
+    }
+
+    /// The list editor saves `draft.changes(from: baseline)`.
+    @Test func projectDraftSavesOnlyChangedFields() async throws {
+        let api = try await makeAPI()
+        let list = try await api.listProjects(includeArchived: false)[1]
+        var baseline = UpdateProjectInput(projectId: list.id)
+        baseline.name = list.name
+        baseline.color = list.color.map { .set($0) } ?? .clear
+        baseline.icon = .clear
+        baseline.folderId = .clear
+        baseline.viewMode = "list"
+        baseline.kind = "TASK"
+        baseline.showInSmart = "all"
+        baseline.notifyMode = "all"
+        baseline.archived = false
+        #expect(baseline.changes(from: baseline) == UpdateProjectInput(projectId: list.id))
+
+        var remote = UpdateProjectInput(projectId: list.id)
+        remote.name = "另一台改的名字"
+        _ = try await api.updateProject(remote)
+        var draft = baseline
+        draft.color = .set("#123456")
+        let saved = try await api.updateProject(draft.changes(from: baseline))
+        #expect(saved.name == "另一台改的名字")
+        #expect(saved.color == "#123456")
+    }
+
     @Test func remindersAreScheduledInTheFuture() async throws {
         let api = try await makeAPI()
         _ = try await api.createTask(CreateTaskInput(title: "簡報", start: "2026-11-15T18:00", due: "2026-11-15T18:30", timeZone: "Asia/Taipei", reminders: ["TRIGGER:-PT15M", "TRIGGER:-P1D"]))

@@ -499,11 +499,11 @@ extension LocalDayDoAPI {
                 guard !target.isInbox, target.folderId == p.folderId else {
                     throw DayDoError.invalid("Target list must be in the same group")
                 }
-                guard let idx = siblings.firstIndex(where: { $0.id == targetId }) else {
+                guard let nextKey = siblings.first(where: { $0.id == targetId })?.sortKey else {
                     throw DayDoError.invalid("Target list is archived")
                 }
-                let prevKey = idx > 0 ? siblings[idx - 1].sortKey : nil
-                let nextKey = siblings[idx].sortKey
+                // Lists from different accounts can share a sortKey; SortKey.between traps on equal keys.
+                let prevKey = siblings.last { $0.sortKey < nextKey }?.sortKey
                 if (prevKey == nil || prevKey! < p.sortKey) && p.sortKey < nextKey {
                     return try self.project(db, p)
                 }

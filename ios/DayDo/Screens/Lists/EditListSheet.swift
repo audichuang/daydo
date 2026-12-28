@@ -17,6 +17,8 @@ struct EditListSheet: View {
     @State private var showInSmart = "all"
     @State private var notifyMode = "all"
     @State private var original: Project?
+    /// The draft as loaded; `original` is replaced while the sheet is open, so it cannot be the baseline.
+    @State private var baseline: UpdateProjectInput?
     @State private var confirmDelete = false
     @State private var showTransferOwner = false
     @State private var showSharing = false
@@ -28,9 +30,16 @@ struct EditListSheet: View {
 
     var dirty: Bool {
         guard !isViewer else { return false }
-        guard let o = original else { return !name.trimmingCharacters(in: .whitespaces).isEmpty }
-        return o.name != name || o.color != color || o.viewMode != viewMode || o.folderId != folderId
-            || o.kind != kind || o.showInSmart != showInSmart || o.notifyMode != notifyMode
+        guard let original, let baseline else { return !name.trimmingCharacters(in: .whitespaces).isEmpty }
+        return draft(original.id) != baseline
+    }
+
+    func draft(_ id: String) -> UpdateProjectInput {
+        var u = UpdateProjectInput(projectId: id)
+        u.name = name; u.color = color.map { .set($0) } ?? .clear
+        u.viewMode = viewMode; u.folderId = folderId.map { .set($0) } ?? .clear
+        u.kind = kind; u.showInSmart = showInSmart; u.notifyMode = notifyMode
+        return u
     }
 
     var body: some View {
@@ -247,6 +256,7 @@ struct EditListSheet: View {
             original = p
             name = p.name; color = p.color; viewMode = p.viewMode == "kanban" ? "kanban" : "list"; folderId = p.folderId
             kind = p.kind; showInSmart = p.showInSmart; notifyMode = p.notifyMode
+            baseline = draft(p.id)
         }
     }
 
@@ -260,14 +270,10 @@ struct EditListSheet: View {
     }
 
     func save() {
-        let n = name, c = color, v = viewMode, f = folderId, k = kind, s = showInSmart, nm = notifyMode
+        let n = name, c = color, v = viewMode, f = folderId, k = kind
+        let update = original.flatMap { o in baseline.map { draft(o.id).changes(from: $0) } }
         Task {
-            if let original {
-                var u = UpdateProjectInput(projectId: original.id)
-                u.name = n; u.color = c.map { .set($0) } ?? .clear
-                u.viewMode = v; u.folderId = f.map { .set($0) } ?? .clear
-                u.kind = k; u.showInSmart = s; u.notifyMode = nm
-                let input = u
+            if let input = update {
                 if await model.perform({ try await $0.updateProject(input) }) != nil { dismiss() }
             } else if let p = await model.perform({ try await $0.createProject(CreateProjectInput(name: n, color: c, folderId: f, viewMode: v, kind: k)) }) {
                 model.scope = .project(p.id)

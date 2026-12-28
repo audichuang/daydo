@@ -215,6 +215,21 @@ public struct UpdateProjectInput: Codable, Hashable, Sendable {
 
     public init(projectId: String) { self.projectId = projectId }
 
+    /// Only the fields that differ from `baseline`: sending a whole draft overwrites another device's newer edits.
+    public func changes(from baseline: UpdateProjectInput) -> UpdateProjectInput {
+        var u = self
+        if name == baseline.name { u.name = nil }
+        if color == baseline.color { u.color = .unset }
+        if icon == baseline.icon { u.icon = .unset }
+        if folderId == baseline.folderId { u.folderId = .unset }
+        if viewMode == baseline.viewMode { u.viewMode = nil }
+        if kind == baseline.kind { u.kind = nil }
+        if showInSmart == baseline.showInSmart { u.showInSmart = nil }
+        if notifyMode == baseline.notifyMode { u.notifyMode = nil }
+        if archived == baseline.archived { u.archived = nil }
+        return u
+    }
+
     enum CodingKeys: String, CodingKey { case projectId, name, color, icon, folderId, viewMode, kind, showInSmart, notifyMode, archived }
 
     public init(from decoder: Decoder) throws {

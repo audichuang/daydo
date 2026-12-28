@@ -1,5 +1,5 @@
-// Guards for the repo's docs and agent rules (AGENTS.md, skills, spec): the repo is public, and
-// a moved file must not leave a dead pointer behind.
+// Guards for the repo's docs, agent rules (AGENTS.md, skills, spec) and shell scripts: the repo is
+// public, and a moved file must not leave a dead pointer behind.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -42,6 +42,14 @@ describe('docs guards', () => {
     expect(PERSONAL_EMAIL.test('no-reply@daydoapp.com')).toBe(false);
     const hits = tracked.filter((rel) => !FAKE_DATA.test(rel) && PERSONAL_EMAIL.test(read(rel)));
     expect(hits, 'move the address to 1Password').toEqual([]);
+  });
+
+  it('shell scripts write ${VAR} before non-ASCII text (bash 3.2 reads the bytes as part of the name)', () => {
+    const unbraced = /\$[A-Za-z_]\w*[\u0080-\uFFFF]/;
+    expect(unbraced.test('echo "（$lock）"')).toBe(true);
+    const scripts = tracked.filter((rel) => rel.endsWith('.sh'));
+    expect(scripts).toContain('ios/scripts/uitest.sh');
+    expect(scripts.filter((rel) => unbraced.test(read(rel)))).toEqual([]);
   });
 
   it('files named in markdown docs exist', () => {
