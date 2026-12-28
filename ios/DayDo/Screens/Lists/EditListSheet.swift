@@ -30,7 +30,7 @@ struct EditListSheet: View {
 
     var dirty: Bool {
         guard !isViewer else { return false }
-        guard let original, let baseline else { return !name.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let original else { return !name.trimmingCharacters(in: .whitespaces).isEmpty }
         return draft(original.id) != baseline
     }
 
@@ -271,7 +271,7 @@ struct EditListSheet: View {
 
     func save() {
         let n = name, c = color, v = viewMode, f = folderId, k = kind
-        let update = original.flatMap { o in baseline.map { draft(o.id).changes(from: $0) } }
+        let update = original.map { draft($0.id).changes(from: baseline ?? UpdateProjectInput(projectId: $0.id)) }
         Task {
             if let input = update {
                 if await model.perform({ try await $0.updateProject(input) }) != nil { dismiss() }

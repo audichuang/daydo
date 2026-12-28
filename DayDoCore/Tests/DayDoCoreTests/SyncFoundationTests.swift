@@ -649,7 +649,7 @@ import Testing
 /// does the member's avatar color, which is picked from the id.
 private func numberingUUIDs(_ text: String) -> [String] {
     var numbers: [String: Int] = [:]
-    let text = Member.avatarColors.reduce(text) { $0.replacing($1, with: "avatar") }
+    let text = text.replacing(/"color" : "#\w+"(?=[^}]*"isMe")/, with: "avatar")
     let uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
     return text.replacing(uuid) { m in
         let id = String(m.output)

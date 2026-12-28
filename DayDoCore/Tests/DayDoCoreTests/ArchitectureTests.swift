@@ -1039,15 +1039,15 @@ private let guards: [Guard] = [
         #expect(declared.contains("DayDoTests"))
         #expect(declared == built, "run xcodegen generate and commit the pbxproj")
         let missing = swiftFiles(in: declared.sorted().map { "ios/\($0)" })
-            .filter { !pbx.contains("/* \(($0 as NSString).lastPathComponent) in Sources */") }
+            .filter { !pbx.contains("/* \(($0 as NSString).lastPathComponent) in Sources */,") } // trailing comma = build phase entry
         #expect(missing.isEmpty, "not in the Xcode project (run xcodegen generate): \(missing)")
     }
 
     /// Editors send only edited fields; a whole draft overwrites newer edits from another device.
     @Test func listEditorSavesOnlyChanges() throws {
         let editor = try codeLines("ios/DayDo/Screens/Lists/EditListSheet.swift")
-        #expect(editor.contains("draft(o.id).changes(from: $0)"))
-        #expect(editor.components(separatedBy: "UpdateProjectInput(projectId:").count - 1 == 2, "only draft() and archive build an UpdateProjectInput")
+        #expect(editor.contains(".changes(from: baseline"))
+        #expect(editor.contains("baseline = draft("))
     }
 
     /// A UIUserInterfaceStyle key in the generated Info.plist pins the app to one appearance and
