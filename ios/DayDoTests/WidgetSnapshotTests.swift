@@ -11,12 +11,13 @@ final class WidgetSnapshotTests: XCTestCase {
     private let taipei = TimeZone(identifier: "Asia/Taipei")!
 
     func testRenderAllNineWidgetLayoutsWithDemoData() async throws {
+        let zone = TimeZone.current // DemoData schedules in the device time zone
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("daydo-widget-shots-db-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let now = LocalDay(year: 2026, month: 11, day: 15).date(minute: 17 * 60 + 30, in: taipei)
-        let clock = Clock.fixed(now, timeZone: taipei)
+        let now = LocalDay(year: 2026, month: 11, day: 15).date(minute: 17 * 60 + 30, in: zone)
+        let clock = Clock.fixed(now, timeZone: zone)
 
         do {
             let store = try DayDoStorage.openForApp(in: dir, clock: clock)
@@ -25,13 +26,13 @@ final class WidgetSnapshotTests: XCTestCase {
         }
 
         let readAPI = try DayDoStorage.openReadOnly(in: dir, clock: clock)
-        let today = LocalDay(date: now, in: taipei)
+        let today = LocalDay(date: now, in: zone)
         let projects = try await readAPI.listProjects(includeArchived: false)
         let projectsById = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
 
         let todayData = try await WidgetTodayData.load(from: readAPI, today: today)
-        let nextData = try await WidgetNextData.loadTimeline(from: readAPI, now: now, timeZone: taipei).first?.data
-        let calData = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: taipei).first?.data
+        let nextData = try await WidgetNextData.loadTimeline(from: readAPI, now: now, timeZone: zone).first?.data
+        let calData = try await WidgetCalendarData.loadTimeline(from: readAPI, now: now, timeZone: zone).first?.data
 
         XCTAssertEqual(todayData.totalCount, 6)
         XCTAssertEqual(todayData.completedItems.count, 2)
@@ -57,8 +58,8 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(nextData?.currentOrNext?.task.title, "準備週一產品會議簡報")
         XCTAssertNotNil(calData)
 
-        let midWeekNow = LocalDay(year: 2026, month: 11, day: 18).date(minute: 12 * 60, in: taipei)
-        let midWeekCalData = try await WidgetCalendarData.loadTimeline(from: readAPI, now: midWeekNow, timeZone: taipei).first?.data
+        let midWeekNow = LocalDay(year: 2026, month: 11, day: 18).date(minute: 12 * 60, in: zone)
+        let midWeekCalData = try await WidgetCalendarData.loadTimeline(from: readAPI, now: midWeekNow, timeZone: zone).first?.data
         XCTAssertNotNil(midWeekCalData)
 
         let denseToday = LocalDay(year: 2026, month: 11, day: 18) // Wednesday
@@ -580,25 +581,25 @@ final class WidgetSnapshotTests: XCTestCase {
 #if os(iOS) && !targetEnvironment(macCatalyst)
         // Lock Screen accessory widget layouts rendered over a dark wallpaper-like backdrop.
         let emptyTodayData = WidgetTodayData(today: today, overdueItems: [], todayItems: [])
-        let ongoingNow = LocalDay(year: 2026, month: 11, day: 15).date(minute: 18 * 60 + 10, in: taipei)
+        let ongoingNow = LocalDay(year: 2026, month: 11, day: 15).date(minute: 18 * 60 + 10, in: zone)
         let ongoingNextData = WidgetNextData.build(
             tasks: [
                 denseTask("on-1", "準備週一產品會議簡報", "w", today, 18 * 60, 18 * 60 + 30),
             ],
             projectsById: denseProjects,
             now: ongoingNow,
-            timeZone: taipei
+            timeZone: zone
         )
-        let overnightNow = LocalDay(year: 2026, month: 11, day: 16).date(minute: 2 * 60, in: taipei)
+        let overnightNow = LocalDay(year: 2026, month: 11, day: 16).date(minute: 2 * 60, in: zone)
         let overnightNextData = WidgetNextData.build(
             tasks: [
                 denseTask("ov-1", "夜班值勤與系統巡檢", "w", today, 23 * 60, 7 * 60),
             ],
             projectsById: denseProjects,
             now: overnightNow,
-            timeZone: taipei
+            timeZone: zone
         )
-        let emptyNextData = WidgetNextData.build(tasks: [], projectsById: [:], now: now, timeZone: taipei)
+        let emptyNextData = WidgetNextData.build(tasks: [], projectsById: [:], now: now, timeZone: zone)
 
         let accessorySpecs: [(String, CGSize, Bool, AnyView)] = [
             ("today-accessory-circular", CGSize(width: 56, height: 56), true, AnyView(TodayWidgetView(data: todayData, family: .accessoryCircular, accent: accent))),

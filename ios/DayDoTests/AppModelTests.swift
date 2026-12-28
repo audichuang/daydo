@@ -2810,7 +2810,7 @@ final class AppModelTests: XCTestCase {
         let api = store.api
         let project = try await api.createProject(CreateProjectInput(name: "工作"))
 
-        let tz = TimeZone(identifier: "Asia/Taipei")!
+        let tz = TimeZone.current // the model localizes schedules to the device time zone
         let timedSchedule = Schedule.timed(model.today, start: 14 * 60, end: 15 * 60 + 30, timeZone: tz.identifier)
         let timed = try await api.createTask(CreateTaskInput(
             projectId: project.id,
